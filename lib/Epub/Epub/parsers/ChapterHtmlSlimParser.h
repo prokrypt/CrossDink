@@ -247,6 +247,7 @@ class ChapterHtmlSlimParser {
 
   struct BufferedTable {
     BlockStyle blockStyle;
+    TableColumnLayout::Plan columnPlan;
     std::vector<BufferedTableRow> rows;
     uint16_t maxCols = 0;
     uint16_t totalCells = 0;
