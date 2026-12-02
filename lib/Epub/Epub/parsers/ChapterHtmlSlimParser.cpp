@@ -1861,8 +1861,7 @@ bool ChapterHtmlSlimParser::flushCompactTableFragment() {
   return true;
 }
 
-bool ChapterHtmlSlimParser::emitCompactTableRow(TableFragmentRow& row,
-                                                const std::vector<FootnoteEntry>& footnotes,
+bool ChapterHtmlSlimParser::emitCompactTableRow(TableFragmentRow& row, const std::vector<FootnoteEntry>& footnotes,
                                                 const uint32_t rowVisibleOffset, const uint8_t fragmentColumnCount,
                                                 const bool flatten) {
   if (!currentCompactTable) return false;
@@ -1883,10 +1882,9 @@ bool ChapterHtmlSlimParser::emitCompactTableRow(TableFragmentRow& row,
   }
   const uint8_t columnCount = fragmentColumnCount;
   const bool startsNewFragment =
-      !compactFragmentRows.empty() &&
-      (compactFragmentColumnCount != columnCount ||
-       compactFragmentRows.size() >= PageTableFragment::MAX_SERIALIZED_ROWS ||
-       currentPageNextY + compactFragmentHeight + row.height > viewportHeight);
+      !compactFragmentRows.empty() && (compactFragmentColumnCount != columnCount ||
+                                       compactFragmentRows.size() >= PageTableFragment::MAX_SERIALIZED_ROWS ||
+                                       currentPageNextY + compactFragmentHeight + row.height > viewportHeight);
   if (startsNewFragment && !flushCompactTableFragment()) return false;
 
   if (compactFragmentRows.empty() && currentPageNextY + 1 + row.height > viewportHeight &&
@@ -1923,8 +1921,7 @@ bool ChapterHtmlSlimParser::emitCompactTableParagraphLine(const std::shared_ptr<
     stopPreviewIfPageLimitReached();
     if (previewStopRequested || !startNewPage("compact table paragraph page break")) return false;
   }
-  auto pageLine = makeUniqueNoThrow<PageLine>(line, currentCompactTable->tableStyle().leftInset(),
-                                              currentPageNextY);
+  auto pageLine = makeUniqueNoThrow<PageLine>(line, currentCompactTable->tableStyle().leftInset(), currentPageNextY);
   if (!pageLine) {
     LOG_ERR("EHP", "Failed to create compact table paragraph line");
     lowMemoryAbort = true;
@@ -2726,9 +2723,8 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
         const auto measure = TableColumnLayout::measureSimpleTable(
             [&](char* buffer, const unsigned count) { return self->parseFile_.read(buffer, count); },
             [&](const char* word, const bool bold) {
-              return self->renderer.getTextAdvanceX(self->fontId, word,
-                                                    bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR, 0,
-                                                    self->characterSpacing);
+              return self->renderer.getTextAdvanceX(
+                  self->fontId, word, bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR, 0, self->characterSpacing);
             },
             width, std::max(0, self->renderer.getSpaceWidth(self->fontId, EpdFontFamily::REGULAR)));
         if (TableColumnLayout::shouldUseMeasuredPlan(measure)) {

@@ -207,17 +207,14 @@ TEST(EpubTextGrayscaleTest, RealTextRasterMatchesFullAndStripTargets) {
                                                   : feature == 2 ? EpdFontFamily::SUP
                                                   : feature == 3 ? EpdFontFamily::SUB
                                                                  : 0));
-          TextBlock line(words, offsets, variants,
-                         feature == 1 ? std::vector<uint8_t>(words.size(), 1) : std::vector<uint8_t>{},
-                         feature == 1 ? std::vector<uint16_t>(words.size(), 12) : std::vector<uint16_t>{},
-                         std::vector<uint16_t>(words.size(), 6),
-                         // Gray passes skip black-background words, so keep plain words in the mix.
-                         std::vector<uint8_t>{TextBlock::WORD_FLAG_BACKGROUND_BLACK, 0,
-                                              TextBlock::WORD_FLAG_BACKGROUND_BLACK, 0,
-                                              TextBlock::WORD_FLAG_BACKGROUND_BLACK, 0,
-                                              TextBlock::WORD_FLAG_BACKGROUND_BLACK},
-                         {}, blockStyle,
-                         feature == 4 ? std::vector<std::string>(words.size(), "Ab") : std::vector<std::string>{});
+          TextBlock line(
+              words, offsets, variants, feature == 1 ? std::vector<uint8_t>(words.size(), 1) : std::vector<uint8_t>{},
+              feature == 1 ? std::vector<uint16_t>(words.size(), 12) : std::vector<uint16_t>{},
+              std::vector<uint16_t>(words.size(), 6),
+              // Gray passes skip black-background words, so keep plain words in the mix.
+              std::vector<uint8_t>{TextBlock::WORD_FLAG_BACKGROUND_BLACK, 0, TextBlock::WORD_FLAG_BACKGROUND_BLACK, 0,
+                                   TextBlock::WORD_FLAG_BACKGROUND_BLACK, 0, TextBlock::WORD_FLAG_BACKGROUND_BLACK},
+              {}, blockStyle, feature == 4 ? std::vector<std::string>(words.size(), "Ab") : std::vector<std::string>{});
           ASSERT_TRUE(line.valid());
           auto draw = [&] {
             for (int y : {-8, 65, 79, 145, 159, 230, 310, 390, 470}) line.render(renderer, 1, 7, y, true);
