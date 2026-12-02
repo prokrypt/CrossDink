@@ -1679,7 +1679,7 @@ TEST_F(ChapterHtmlSlimParserTest, BodyNormalizationPreservesDirectTextAndDescend
   ASSERT_NE(parser.currentPage, nullptr);
   ASSERT_FALSE(parser.currentPage->elements.empty());
   const auto& directLine = static_cast<const PageLine&>(*parser.currentPage->elements.front());
-  EXPECT_EQ(directLine.getBlock()->wordFontSize(0), 20);
+  EXPECT_EQ(directLine.getBlock()->wordFontSize(0), 0);  // 0 = the block font size (20)
   ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
   EXPECT_EQ(parser.currentTextBlock->getBlockStyle().fontSize, 20);
   EXPECT_EQ(parser.blockStyleBuf_[0].publisherAlignment, CssTextAlign::Right);
