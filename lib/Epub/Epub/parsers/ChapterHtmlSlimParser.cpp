@@ -2728,7 +2728,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
             [&](const char* word, const bool bold) {
               return self->renderer.getTextAdvanceX(self->fontId, word,
                                                     bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR, 0,
-                                                    self->characterSpacing, word);
+                                                    self->characterSpacing);
             },
             width, std::max(0, self->renderer.getSpaceWidth(self->fontId, EpdFontFamily::REGULAR)));
         if (TableColumnLayout::shouldUseMeasuredPlan(measure)) {

@@ -499,77 +499,6 @@ TEST_F(ChapterHtmlSlimParserTest, BufferedRichTableUsesLogicalSpansAndPadsOrdina
   EXPECT_EQ(paddedRaggedRow[5].rightEdge, 480u);
 }
 
-TEST_F(ChapterHtmlSlimParserTest, CompactSdFontTableBoundsLinesAcrossColspanFragmentsAndKeepsRowsAtomic) {
-  std::vector<std::unique_ptr<Page>> pages;
-  std::vector<uint32_t> visibleOffsets;
-  parser.completePageFn = [&](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t visibleOffset, uint32_t) {
-    pages.push_back(std::move(page));
-    visibleOffsets.push_back(visibleOffset);
-  };
-  parser.currentCompactTable = std::make_unique<CompactTableLayout>(renderer, 0, 480, 800, 16, 6, BlockStyle{});
-  ASSERT_TRUE(parser.currentCompactTable->valid());
-  parser.compactTablePageLineLimitEnabled = true;
-  parser.compactTableTopSpacingApplied = true;
-  parser.currentPage = std::make_unique<Page>();
-
-  auto makeRow = [](const size_t cellCount, const size_t linesPerCell, const uint16_t height) {
-    TableFragmentRow row;
-    row.height = height;
-    row.cells.resize(cellCount);
-    for (auto& cell : row.cells) cell.lines.resize(linesPerCell);
-    return row;
-  };
-
-  auto colspanHeading = makeRow(1, 1, 28);
-  colspanHeading.cells[0].isHeader = true;
-  colspanHeading.cells[0].colSpan = 8;
-  ASSERT_TRUE(parser.emitCompactTableRow(colspanHeading, 10, 1, false));
-
-  auto denseDataRow = makeRow(8, 6, 108);  // 48 line blocks across eight cells.
-  ASSERT_TRUE(parser.emitCompactTableRow(denseDataRow, 20, 8, false));
-  auto followingRow = makeRow(8, 1, 28);
-  ASSERT_TRUE(parser.emitCompactTableRow(followingRow, 30, 8, false));
-
-  // A row may exceed the normal page budget when it fits by itself. The next
-  // row must then start a fresh page, keeping that oversized source row atomic.
-  auto oversizedRow = makeRow(8, 7, 124);
-  ASSERT_TRUE(parser.emitCompactTableRow(oversizedRow, 40, 8, false));
-  auto rowAfterOversized = makeRow(8, 1, 28);
-  ASSERT_TRUE(parser.emitCompactTableRow(rowAfterOversized, 50, 8, false));
-
-  ASSERT_TRUE(parser.flushCompactTableFragment());
-  parser.completeCurrentPage();
-  ASSERT_EQ(pages.size(), 5u);
-  EXPECT_EQ(visibleOffsets, (std::vector<uint32_t>{0, 20, 30, 40, 50}));
-
-  auto fragmentForPage = [](const Page& page) -> const PageTableFragment& {
-    EXPECT_EQ(page.elements.size(), 1u);
-    EXPECT_EQ(page.elements[0]->getTag(), TAG_PageTableFragment);
-    return *static_cast<const PageTableFragment*>(page.elements[0].get());
-  };
-  const auto& headingPage = fragmentForPage(*pages[0]);
-  ASSERT_EQ(headingPage.rows.size(), 1u);
-  ASSERT_EQ(headingPage.rows[0].cells.size(), 1u);
-  EXPECT_EQ(headingPage.rows[0].cells[0].colSpan, 8u);
-  EXPECT_EQ(headingPage.rows[0].cells[0].lines.size(), 1u);
-
-  const auto& densePage = fragmentForPage(*pages[1]);
-  ASSERT_EQ(densePage.rows.size(), 1u);
-  ASSERT_EQ(densePage.rows[0].cells.size(), 8u);
-  for (const auto& cell : densePage.rows[0].cells) EXPECT_EQ(cell.lines.size(), 6u);
-
-  const auto& followingPage = fragmentForPage(*pages[2]);
-  ASSERT_EQ(followingPage.rows.size(), 1u);
-  ASSERT_EQ(followingPage.rows[0].cells.size(), 8u);
-  const auto& oversizedPage = fragmentForPage(*pages[3]);
-  ASSERT_EQ(oversizedPage.rows.size(), 1u);
-  ASSERT_EQ(oversizedPage.rows[0].cells.size(), 8u);
-  for (const auto& cell : oversizedPage.rows[0].cells) EXPECT_EQ(cell.lines.size(), 7u);
-  const auto& lastPage = fragmentForPage(*pages[4]);
-  ASSERT_EQ(lastPage.rows.size(), 1u);
-  ASSERT_EQ(lastPage.rows[0].cells.size(), 8u);
-}
-
 TEST_F(ChapterHtmlSlimParserTest, BuiltInFontCompactTableKeepsExistingPageGeometry) {
   std::vector<std::unique_ptr<Page>> pages;
   parser.completePageFn = [&](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t, uint32_t) {
@@ -577,7 +506,6 @@ TEST_F(ChapterHtmlSlimParserTest, BuiltInFontCompactTableKeepsExistingPageGeomet
   };
   parser.currentCompactTable = std::make_unique<CompactTableLayout>(renderer, 0, 480, 800, 16, 6, BlockStyle{});
   ASSERT_TRUE(parser.currentCompactTable->valid());
-  parser.compactTablePageLineLimitEnabled = false;
   parser.compactTableTopSpacingApplied = true;
   parser.currentPage = std::make_unique<Page>();
 
@@ -590,11 +518,11 @@ TEST_F(ChapterHtmlSlimParserTest, BuiltInFontCompactTableKeepsExistingPageGeomet
   };
   auto colspanHeading = makeRow(1, 1, 28);
   colspanHeading.cells[0].colSpan = 8;
-  ASSERT_TRUE(parser.emitCompactTableRow(colspanHeading, 10, 1, false));
+  ASSERT_TRUE(parser.emitCompactTableRow(colspanHeading, {}, 10, 1, false));
   auto denseDataRow = makeRow(8, 6, 108);
-  ASSERT_TRUE(parser.emitCompactTableRow(denseDataRow, 20, 8, false));
+  ASSERT_TRUE(parser.emitCompactTableRow(denseDataRow, {}, 20, 8, false));
   auto followingRow = makeRow(8, 1, 28);
-  ASSERT_TRUE(parser.emitCompactTableRow(followingRow, 30, 8, false));
+  ASSERT_TRUE(parser.emitCompactTableRow(followingRow, {}, 30, 8, false));
 
   ASSERT_TRUE(parser.flushCompactTableFragment());
   parser.completeCurrentPage();
@@ -605,7 +533,6 @@ TEST_F(ChapterHtmlSlimParserTest, BuiltInFontCompactTableKeepsExistingPageGeomet
   ASSERT_EQ(heading->rows.size(), 1u);
   EXPECT_EQ(heading->rows[0].cells[0].colSpan, 8u);
   ASSERT_EQ(grid->rows.size(), 2u);
-  EXPECT_EQ(parser.compactTablePageLineCount, 0u);
 }
 
 TEST_F(ChapterHtmlSlimParserTest, InheritsBodyTextIndentAndPreservesExplicitParagraphZero) {

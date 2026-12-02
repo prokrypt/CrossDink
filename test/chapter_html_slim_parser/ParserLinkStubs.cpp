@@ -109,8 +109,8 @@ bool CompactTableLayout::appendWord(std::string_view, EpdFontFamily::Style, bool
   return true;
 }
 bool CompactTableLayout::endCell(const std::vector<std::pair<int, FootnoteEntry>>&) { return true; }
-CompactTableLayout::RowResult CompactTableLayout::finishRow(TableFragmentRow&, std::vector<std::shared_ptr<TextBlock>>&,
-                                                            std::vector<FootnoteEntry>&, uint32_t&) {
+bool CompactTableLayout::visitCapturedParagraphs(ParagraphVisitor, void*) { return true; }
+CompactTableLayout::RowResult CompactTableLayout::finishRow(TableFragmentRow&, std::vector<FootnoteEntry>&, uint32_t&) {
   return RowResult::Ok;
 }
 
