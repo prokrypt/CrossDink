@@ -9365,7 +9365,7 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
   int baseline = 0;
   forEachVisiblePageWord(page, [&](const uint16_t pageWordIndex, const PageTextLine& line, const TextBlock& block,
                                    const size_t i) {
-    if (i >= block.wordCount() || !isHighlightedWord(pageWordIndex, line)) return true;
+    if (i >= block.wordCount() || !isHighlightedWord(pageWordIndex, line, static_cast<uint16_t>(i))) return true;
     const auto wordIndex = static_cast<uint16_t>(i);
     const char* wordText = block.visibleWordText(wordIndex);
     const bool hasEmSpace = hasEmSpacePrefix(wordText);
