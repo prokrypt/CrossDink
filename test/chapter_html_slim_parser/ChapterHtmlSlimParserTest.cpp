@@ -246,7 +246,7 @@ TEST_F(ChapterHtmlSlimParserTest, BlockquoteUsesDefaultMarginsWithoutPublisherSp
   cssParser.rulesBySelector_["blockquote"] = CssParser::parseInlineStyle("margin: 0");
   for (const bool embeddedStyle : {true, false}) {
     parser.embeddedStyle = embeddedStyle;
-    parser.renderMode = embeddedStyle ? EpubRenderMode::Light : EpubRenderMode::CrossInkDefault;
+    parser.renderMode = embeddedStyle ? EpubRenderMode::Light : EpubRenderMode::CrossDinkDefault;
     ChapterHtmlSlimParser::startElement(&parser, "blockquote", nullptr);
     const auto paragraph = parseParagraph("plain");
     const int quoteMargin = renderer.getFontAscenderSize(0);
