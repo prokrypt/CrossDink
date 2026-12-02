@@ -2463,7 +2463,7 @@ bool CssParser::demoteHydratedRulesForLowMemory() {
   cachedRules_ = nullptr;
   cachedRuleTableCount_ = 0;
   LOG_INF("CSS", "Released %u-byte hydrated CSS rules for low heap; preserving %u rules through SD lookup",
-          static_cast<unsigned>(ruleCount * sizeof(CachedRule)), static_cast<unsigned>(ruleCount));
+          static_cast<unsigned>(entryCount * sizeof(CachedRule)), static_cast<unsigned>(entryCount));
   return true;
 }
 
