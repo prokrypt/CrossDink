@@ -7,6 +7,8 @@
 #include <Serialization.h>
 #include <Utf8.h>
 
+#include <algorithm>
+
 #include "PageDeserializationBudget.h"
 #include "tables/TableColumnLayout.h"
 #include "tables/TableTextLineOrder.h"
@@ -795,8 +797,9 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(FsFile& file,
       }
       if (before != width || spans != columnCount) return nullptr;
     } else {
-      for (const auto& cell : row.cells) {
-        if (cell.rightEdge != 0) return nullptr;
+      if (std::any_of(row.cells.begin(), row.cells.end(),
+                      [](const TableFragmentCell& cell) { return cell.rightEdge != 0; })) {
+        return nullptr;
       }
     }
     rows.push_back(std::move(row));

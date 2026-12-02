@@ -4235,6 +4235,7 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
           overflowReferenceOffset++;
         }
         const auto prefixCharacters = overflowSourceOffset - self->partWordSourceOffset;
+        // cppcheck-suppress useStlAlgorithm ; conditional sum, clearer as a loop
         for (const auto& gap : self->partWordSourceGaps)
           if (gap.beforeCharacter <= prefixCharacters) overflowSourceOffset += gap.length;
         char saved[4];

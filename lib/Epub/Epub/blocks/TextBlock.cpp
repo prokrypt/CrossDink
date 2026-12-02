@@ -160,12 +160,11 @@ TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<in
     isValid = false;
     return;
   }
-  for (const auto& range : sourceRanges) {
-    if (!range.wellFormed()) {
-      LOG_ERR("TXB", "Invalid source coordinates");
-      isValid = false;
-      return;
-    }
+  if (!std::all_of(sourceRanges.begin(), sourceRanges.end(),
+                   [](const SourceRange& range) { return range.wellFormed(); })) {
+    LOG_ERR("TXB", "Invalid source coordinates");
+    isValid = false;
+    return;
   }
   wordSizesPresent = !wordSizes.empty();
   if (wordSizesPresent && wordSizes.size() != words.size()) {

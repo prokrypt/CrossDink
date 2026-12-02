@@ -25,7 +25,7 @@ EpdFontFamily::Style baseStyle(const EpdFontFamily::Style style, const bool fall
 CompactTableLayout::CompactTableLayout(GfxRenderer& renderer, const int fontId, const uint16_t viewportWidth,
                                        const uint16_t viewportHeight, const uint16_t lineHeight,
                                        const uint8_t cellPadding, BlockStyle tableStyle, const int8_t characterSpacing,
-                                       const TableColumnLayout::Plan columnPlan)
+                                       const TableColumnLayout::Plan& columnPlan)
     : renderer_(renderer),
       fontId_(fontId),
       characterSpacing_(characterSpacing),
@@ -241,8 +241,8 @@ TextBlock::SourceRange CompactTableLayout::sourceRange(const uint16_t offset, co
   if (low == 0) return {};
   const Token& token = tokens_[low - 1];
   if (token.sourceOffset == UINT32_MAX || offset + length > token.offset + token.length) return {};
-  auto* cursor = reinterpret_cast<const unsigned char*>(buffer_.get() + token.offset);
-  const auto* start = reinterpret_cast<const unsigned char*>(buffer_.get() + offset);
+  auto* cursor = reinterpret_cast<const unsigned char*>(&buffer_[token.offset]);
+  const auto* start = reinterpret_cast<const unsigned char*>(&buffer_[offset]);
   const auto* finish = start + length;
   uint32_t position = token.sourceOffset;
   while (cursor < start) {
@@ -278,7 +278,7 @@ bool CompactTableLayout::emitLine(const LineStorage& line, const uint16_t lineCo
   bool anyFlags = false;
   for (uint16_t i = 0; i < lineCount; ++i) {
     sources.push_back(sourceRange(line[i].offset, line[i].length()));
-    words.emplace_back(buffer_.get() + line[i].offset, line[i].length());
+    words.emplace_back(&buffer_[line[i].offset], line[i].length());
     styles.push_back(line[i].style);
     flags.push_back(line[i].flags);
     if (line[i].paint()) {

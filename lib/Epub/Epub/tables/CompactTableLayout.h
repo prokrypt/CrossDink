@@ -33,7 +33,7 @@ class CompactTableLayout final {
 
   CompactTableLayout(GfxRenderer& renderer, int fontId, uint16_t viewportWidth, uint16_t viewportHeight,
                      uint16_t lineHeight, uint8_t cellPadding, BlockStyle tableStyle, int8_t characterSpacing = 0,
-                     TableColumnLayout::Plan columnPlan = {});
+                     const TableColumnLayout::Plan& columnPlan = {});
   ~CompactTableLayout() = default;
 
   CompactTableLayout(const CompactTableLayout&) = delete;

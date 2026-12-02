@@ -237,10 +237,11 @@ class ReaderPreviewModel {
     uint8_t focusBoundary = 0;
     bool hasSpaceBefore = false;
     bool mayBreakBefore = false;
-    bool insertedHyphenAfter : 1 = false;
-    bool hidden : 1 = false;
-    bool blackBackground : 1 = false;
-    bool backgroundSpace : 1 = false;
+    // No bit-field initializers (cppcheck); words{} and word = {} zero these.
+    bool insertedHyphenAfter : 1;
+    bool hidden : 1;
+    bool blackBackground : 1;
+    bool backgroundSpace : 1;
   };
 
   struct Line {

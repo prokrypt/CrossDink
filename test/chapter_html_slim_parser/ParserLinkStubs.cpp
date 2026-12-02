@@ -94,7 +94,7 @@ bool PreviewBlockLocator::feed(const char*, int, bool) { return false; }
 
 CompactTableLayout::CompactTableLayout(GfxRenderer& renderer, int, uint16_t, uint16_t, uint16_t, uint8_t,
                                        BlockStyle tableStyle, int8_t characterSpacing,
-                                       TableColumnLayout::Plan columnPlan)
+                                       const TableColumnLayout::Plan& columnPlan)
     : renderer_(renderer), characterSpacing_(characterSpacing), tableStyle_(tableStyle), columnPlan_(columnPlan) {
   buffer_ = makeUniqueNoThrow<char[]>(INITIAL_ROW_TEXT_BYTES);
   if (buffer_) {
