@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
   size_t doubleRoundedSteps = 0;
   size_t shapedGlyphs = 0;
   for (size_t i = 0; i < builtin.size(); ++i) {
-    checkRuntimeAdvances(builtin[i], bytes[i], doubleRoundedSteps, shapedGlyphs);
+    checkRuntimeAdvances(builtin[i], bytes[faceFile[i]], doubleRoundedSteps, shapedGlyphs);
   }
   assert(doubleRoundedSteps > 0);
   assert(shapedGlyphs > 0);
