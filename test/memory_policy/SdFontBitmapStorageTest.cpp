@@ -7,6 +7,8 @@
 #include <cstring>
 
 namespace {
+// CrossDink findGlyph decodes compact records into caller storage; miss-path pointers are returned as-is.
+EpdGlyph gScratchGlyph;
 void put16(std::vector<uint8_t>& b, size_t o, uint16_t v) {
   b[o] = v;
   b[o + 1] = v >> 8;
@@ -258,7 +260,7 @@ TEST_F(SdFontBitmapStorageTest, ContentGlyphsSurviveRedrawsAndReleaseTheirPsram)
   for (unsigned pass = 0; pass < 10; ++pass) {
     const size_t reads = Storage.data("font.cpfont").readCalls;
     for (unsigned i = 0; i < 3; ++i) {
-      const auto* glyph = font.getEpdFont()->findGlyph('A' + i);
+      const auto* glyph = font.getEpdFont()->findGlyph(gScratchGlyph, 'A' + i);
       ASSERT_NE(glyph, nullptr);
       EXPECT_TRUE(font.isOverflowGlyph(glyph));
       const auto* pixels = font.getOverflowBitmap(glyph);
@@ -271,7 +273,7 @@ TEST_F(SdFontBitmapStorageTest, ContentGlyphsSurviveRedrawsAndReleaseTheirPsram)
     font.clearCache();
     {
       SdCardFont::MetricsScope measure(&font);
-      EXPECT_EQ(font.getEpdFont()->findGlyph('C'), last);
+      EXPECT_EQ(font.getEpdFont()->findGlyph(gScratchGlyph, 'C'), last);
     }
   }
   const size_t attempts = fakeheap::external.attempts;
@@ -280,13 +282,13 @@ TEST_F(SdFontBitmapStorageTest, ContentGlyphsSurviveRedrawsAndReleaseTheirPsram)
   EXPECT_EQ(font.getOverflowBitmap(last), nullptr);
   ASSERT_EQ(font.prewarm("ABC", 1), 0);
   EXPECT_EQ(fakeheap::external.attempts, attempts + 1);
-  const auto* glyph = font.getEpdFont()->findGlyph('A');
+  const auto* glyph = font.getEpdFont()->findGlyph(gScratchGlyph, 'A');
   ASSERT_NE(glyph, nullptr);
   ASSERT_NE(font.getOverflowBitmap(glyph), nullptr);
   EXPECT_EQ(font.getOverflowBitmap(glyph)[0], 0);
   font.clearPersistentCache();
   EXPECT_EQ(font.getOverflowBitmap(glyph), nullptr);
-  glyph = font.getEpdFont()->findGlyph('B');
+  glyph = font.getEpdFont()->findGlyph(gScratchGlyph, 'B');
   ASSERT_NE(glyph, nullptr);
   EXPECT_EQ(font.getOverflowBitmap(glyph)[0], 8);
   ASSERT_TRUE(font.load("font.cpfont", budget));
@@ -303,7 +305,7 @@ TEST_F(SdFontBitmapStorageTest, ContentCacheNeverFallsBackToInternalRamOrRetries
     if (failure == 3) fakeheap::external.fail = 1;
     for (unsigned pass = 0; pass < 3; ++pass) {
       ASSERT_EQ(font.prewarm("ABC", 1), 0);
-      const auto* glyph = font.getEpdFont()->findGlyph('B');
+      const auto* glyph = font.getEpdFont()->findGlyph(gScratchGlyph, 'B');
       ASSERT_NE(glyph, nullptr);
       ASSERT_NE(font.getOverflowBitmap(glyph), nullptr);
       EXPECT_EQ(font.getOverflowBitmap(glyph)[0], 8);
@@ -322,10 +324,10 @@ TEST_F(SdFontBitmapStorageTest, ContentBitmapReadFailureDoesNotPublishPartialPix
   // A's eight-byte bitmap begins after the 4-glyph metadata table.
   auto& file = Storage.data("font.cpfont");
   file.readFailAt = 64 + 2 * sizeof(EpdUnicodeInterval) + 4 * sizeof(EpdGlyph) + 3;
-  EXPECT_EQ(font.getEpdFont()->findGlyph('A'), nullptr);
+  EXPECT_EQ(font.getEpdFont()->findGlyph(gScratchGlyph, 'A'), nullptr);
   EXPECT_EQ(Storage.openHandles("font.cpfont"), 0);
   file.readFailAt = std::numeric_limits<size_t>::max();
-  const auto* glyph = font.getEpdFont()->findGlyph('A');
+  const auto* glyph = font.getEpdFont()->findGlyph(gScratchGlyph, 'A');
   ASSERT_NE(glyph, nullptr);
   const auto* pixels = font.getOverflowBitmap(glyph);
   ASSERT_NE(pixels, nullptr);
@@ -340,7 +342,7 @@ TEST_F(SdFontBitmapStorageTest, ContentBitmapsKeepStylesAndSupplementaryCharacte
   for (unsigned pass = 0; pass < 3; ++pass) {
     for (uint8_t style = 0; style < 4; ++style) {
       for (uint32_t cp = 0x10000; cp < 0x10003; ++cp) {
-        const auto* glyph = font.getEpdFont(style)->findGlyph(cp);
+        const auto* glyph = font.getEpdFont(style)->findGlyph(gScratchGlyph, cp);
         ASSERT_NE(glyph, nullptr);
         EXPECT_EQ(glyph->advanceX, 128 + style * 16);
         const auto* bitmap = font.getOverflowBitmap(glyph);
@@ -385,13 +387,13 @@ TEST_F(SdFontBitmapStorageTest, ContentCacheCollisionsAndOversizedGlyphsPreserve
   for (unsigned pass = 0; pass < 2; ++pass) {
     // More distinct keys than slots forces eviction without knowing the hash.
     for (uint32_t i = 0; i < count; ++i) {
-      const auto* glyph = font.getEpdFont()->findGlyph(0x100 + i);
+      const auto* glyph = font.getEpdFont()->findGlyph(gScratchGlyph, 0x100 + i);
       ASSERT_NE(glyph, nullptr);
       const auto* bitmap = font.getOverflowBitmap(glyph);
       ASSERT_NE(bitmap, nullptr);
       for (unsigned j = 0; j < 8; ++j) EXPECT_EQ(bitmap[j], uint8_t(i));
     }
-    const auto* large = font.getEpdFont()->findGlyph(0x10000);
+    const auto* large = font.getEpdFont()->findGlyph(gScratchGlyph, 0x10000);
     ASSERT_NE(large, nullptr);
     ASSERT_EQ(large->dataLength, largeBytes);
     const auto* bitmap = font.getOverflowBitmap(large);
