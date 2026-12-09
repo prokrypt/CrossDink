@@ -43,6 +43,7 @@
 #include "components/OptionPopup.h"
 #include "components/Toast.h"
 #include "sync/KeptPosition.h"
+#include "util/ReaderBookProgress.h"
 #if CROSSDINK_APP_CAP_TOUCH
 #include "activities/reader/ReaderPinchGesture.h"
 #endif
@@ -248,6 +249,8 @@ class EpubReaderActivity final : public Activity {
   StableReadingPace stableReadingPace;
   // A display fallback while fresh text pace or chapter density is unavailable.
   mutable uint32_t lastBookTimeLeftSeconds = 0;
+  mutable uint32_t lastChapterTimeLeftSeconds = 0;
+  mutable int lastChapterTimeLeftSpine = -1;
   double stableTextPosition = 0;
   double stableTextTotal = 0;
   double pendingStableReadStart = 0;
@@ -618,6 +621,7 @@ class EpubReaderActivity final : public Activity {
   void refreshBookPageEstimate();
   bool estimateRemainingTimeLeftPages(bool bookEstimate, float& remainingPages) const;
   bool estimateTimeLeftSeconds(bool bookEstimate, uint32_t& seconds) const;
+  ReaderTimeLeftLabels getSummaryTimeLeft() const;
   bool formatTimeLeftLabel(char* buf, size_t len, bool bookEstimate) const;
   void refreshCachedTimeLeftEstimate();
   void applyBookStatsEditsFromDisk();
@@ -628,6 +632,7 @@ class EpubReaderActivity final : public Activity {
   void startClipSelection(const DictionaryClippingRequest* dictionaryRequest = nullptr,
                           bool ignoreInitialBackRelease = false);
   void resetReadingPaceData();
+  void resetPageReadingPace();
   void captureGlobalReaderSettings();
   void restoreGlobalReaderSettings();
   void loadBookReaderSettings();

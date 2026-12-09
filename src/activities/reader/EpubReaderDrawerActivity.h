@@ -20,6 +20,7 @@
 #include "activities/Activity.h"
 #include "components/UiAppHost.h"
 #include "util/ButtonNavigator.h"
+#include "util/ReaderBookProgress.h"
 #if CROSSDINK_SCALABLE_FONTS
 #include "TtfRenderProfileStore.h"
 #include "components/OptionPopup.h"
@@ -49,6 +50,7 @@ class EpubReaderDrawerActivity final : public Activity {
       std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel = nullptr);
 
   // Button menu only: shown under the book title. Set before the activity starts.
+  void setTimeLeft(const ReaderTimeLeftLabels& labels) { timeLeft = labels; }
   void setChapterTitle(std::string title) { chapterTitle = std::move(title); }
 #if CROSSDINK_SCALABLE_FONTS
   using PublisherBodyFontProbe = uint32_t (*)(void* context);
@@ -120,6 +122,7 @@ class EpubReaderDrawerActivity final : public Activity {
   const bool chapterPageCountEstimated = false;
   const uint32_t stablePageSeed = 0;
   std::string chapterTitle;
+  ReaderTimeLeftLabels timeLeft;
 #if CROSSDINK_SCALABLE_FONTS
   uint32_t publisherBodyFontFamily = 0;
   PublisherBodyFontProbe publisherBodyFontProbe = nullptr;
