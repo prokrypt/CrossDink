@@ -25,6 +25,7 @@
 #include "ReadingSessionStats.h"
 #include "activities/Activity.h"
 #include "components/OptionPopup.h"
+#include "util/ReaderBookProgress.h"
 
 class XtcReaderActivity final : public Activity {
   PluginReaderEvents pluginEvents;
@@ -90,6 +91,7 @@ class XtcReaderActivity final : public Activity {
   bool forwardPageReadElapsed(uint32_t& seconds, const char* source) const;
   void recordCurrentPageReadingTime(const char* source = "unknown");
   void recordForwardPageTurn(uint32_t seconds, bool recordPace);
+  ReaderTimeLeftLabels getSummaryTimeLeft(uint32_t page) const;
   bool formatTimeLeftLabel(char* buf, size_t len, uint32_t pageToRender, bool bookEstimate) const;
   void commitReadingStats();
   uint32_t globalStatsResetRevisionAtPanelOpen = 0;

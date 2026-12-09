@@ -2050,7 +2050,9 @@ bool EpubReaderActivity::estimateRemainingTimeLeftPages(const bool bookEstimate,
 
 void EpubReaderActivity::refreshStableTextProgress() {
   hasStableTextPosition = false;
-  if (!epub || !section || activeFootnotePreview || section->currentPage < 0 || !epub->hasStablePageNumbers()) {
+  // Image placeholders insert alt text absent from the reference manifest.
+  if (SETTINGS.imageRendering == CrossPointSettings::IMAGES_PLACEHOLDER || !epub || !section || activeFootnotePreview ||
+      section->currentPage < 0 || !epub->hasStablePageNumbers()) {
     pendingStableReadSeconds = 0;
     return;
   }
@@ -2077,8 +2079,7 @@ bool EpubReaderActivity::estimateTimeLeftSeconds(const bool bookEstimate, uint32
       lastBookTimeLeftSeconds = seconds;
       return true;
     }
-    // Reopening starts text-pace learning again. Keep the previous estimate
-    // visible until it is ready instead of repeatedly showing Calculating.
+    // Keep the previous estimate visible until the new text pace is ready.
     if (lastBookTimeLeftSeconds > 0) {
       seconds = lastBookTimeLeftSeconds;
       return true;
@@ -2088,8 +2089,13 @@ bool EpubReaderActivity::estimateTimeLeftSeconds(const bool bookEstimate, uint32
   const char* paceSource = "none";
   uint16_t paceSampleCount = 0;
   float remainingPages = 0;
-  if (getTimeLeftPaceSeconds(paceSeconds, paceSource, paceSampleCount) &&
-      estimateRemainingTimeLeftPages(bookEstimate, remainingPages)) {
+  const bool hasPace = getTimeLeftPaceSeconds(paceSeconds, paceSource, paceSampleCount);
+  // A relearning pace keeps this chapter's last estimate on screen meanwhile.
+  const bool hasChapterFallback =
+      !bookEstimate && !activeFootnotePreview && lastChapterTimeLeftSpine == currentSpineIndex;
+  const bool hasRemainingPages =
+      (hasPace || hasChapterFallback) && estimateRemainingTimeLeftPages(bookEstimate, remainingPages);
+  if (hasPace && hasRemainingPages) {
     const double estimate = static_cast<double>(remainingPages) * paceSeconds;
     seconds = estimate >= UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(estimate + 0.5);
   }
@@ -2098,6 +2104,11 @@ bool EpubReaderActivity::estimateTimeLeftSeconds(const bool bookEstimate, uint32
       lastBookTimeLeftSeconds = seconds;
     else
       seconds = lastBookTimeLeftSeconds;
+  } else if (seconds > 0) {
+    lastChapterTimeLeftSeconds = seconds;
+    lastChapterTimeLeftSpine = currentSpineIndex;
+  } else if (hasChapterFallback && hasRemainingPages) {
+    seconds = lastChapterTimeLeftSeconds;
   }
   return seconds > 0;
 }
@@ -2112,21 +2123,27 @@ bool EpubReaderActivity::formatTimeLeftLabel(char* buf, const size_t len, const 
     return true;
   }
 
-  float paceSeconds = 0;
-  const char* paceSource = "none";
-  uint16_t paceSampleCount = 0;
-  if ((bookEstimate && hasStableTextPosition) || !getTimeLeftPaceSeconds(paceSeconds, paceSource, paceSampleCount) ||
-      (bookEstimate && bookPageEstimate.pagesPerByte() <= 0)) {
-    float remainingPages = 0.0f;
-    if (!estimateRemainingTimeLeftPages(bookEstimate, remainingPages) &&
-        !(bookEstimate && section && section->pageCount > 0)) {
-      return false;
-    }
-    snprintf(buf, len, "%s", tr(STR_TIME_LEFT_CALCULATING));
-    return true;
+  // A first estimate can need more indexed pages as well as a reading pace.
+  float remainingPages = 0.0f;
+  if (!(bookEstimate && section && section->pageCount > 0) &&
+      !estimateRemainingTimeLeftPages(bookEstimate, remainingPages)) {
+    buf[0] = '\0';
+    return false;
   }
+  snprintf(buf, len, "%s", tr(STR_TIME_LEFT_CALCULATING));
+  return true;
+}
 
-  return false;
+ReaderTimeLeftLabels EpubReaderActivity::getSummaryTimeLeft() const {
+  ReaderTimeLeftLabels labels;
+  if (activeFootnotePreview) return labels;
+  const auto uses = [](const ReaderStatusBarItem item) {
+    return SETTINGS.readerStatusBar(ReaderStatusBarPosition::Top).contains(item) ||
+           SETTINGS.readerStatusBar(ReaderStatusBarPosition::Bottom).contains(item);
+  };
+  if (uses(ReaderStatusBarItem::TimeLeftBook)) formatTimeLeftLabel(labels.book, sizeof(labels.book), true);
+  if (uses(ReaderStatusBarItem::TimeLeftChapter)) formatTimeLeftLabel(labels.chapter, sizeof(labels.chapter), false);
+  return labels;
 }
 
 void EpubReaderActivity::refreshCachedTimeLeftEstimate() {
@@ -2899,6 +2916,7 @@ void EpubReaderActivity::openReaderMenu() {
   // Only the button menu has a book header to show it in.
   const bool showChapterTitle = !mappedInput.hasTouchHardware();
   std::string chapterTitle;
+  ReaderTimeLeftLabels timeLeft;
   {
     // Serialize EPUB metadata/file access with the render task.
     RenderLock lock(*this);
@@ -2925,6 +2943,7 @@ void EpubReaderActivity::openReaderMenu() {
     isBookCompleted = stats.isCompleted;
     bookProgress = getCurrentBookProgressPercent();
     if (showChapterTitle && !previewActive) chapterTitle = currentChapterTitle();
+    timeLeft = getSummaryTimeLeft();
   }
   pauseReadingPaceTimer("reader_menu");
   const BookReaderSettingsData bookSettings = loadBookReaderSettingsFile(epub->getCachePath());
@@ -2967,6 +2986,7 @@ void EpubReaderActivity::openReaderMenu() {
     return;
   }
   menuActivity->setChapterTitle(std::move(chapterTitle));
+  menuActivity->setTimeLeft(timeLeft);
 #if CROSSDINK_SCALABLE_FONTS
   menuActivity->setPublisherBodyFontProbe(
       [](void* context) -> uint32_t {
@@ -5457,6 +5477,7 @@ bool EpubReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetail
   details.chapterPage = static_cast<uint32_t>(chapterPage);
   details.chapterPageCount = static_cast<uint32_t>(chapterPageCount);
   details.chapterPageCountEstimated = chapterPageCountEstimated;
+  details.timeLeft = getSummaryTimeLeft();
   return true;
 }
 
@@ -5968,22 +5989,31 @@ void EpubReaderActivity::startClipSelection(const DictionaryClippingRequest* dic
   });
 }
 
-void EpubReaderActivity::resetReadingPaceData() {
-  stableReadingPace = {};
-  lastBookTimeLeftSeconds = 0;
-  pendingStableReadSeconds = 0;
-#if defined(ENABLE_SERIAL_LOG) && LOG_LEVEL >= 2
-  const uint16_t oldAvg = stats.avgSecondsPerForwardPage;
-  const uint16_t oldCount = stats.paceSampleCount;
-#endif
+// Page pace counts screenfuls, so it is learned again for a new layout; the
+// last book estimate stays on screen until the new pace is ready.
+void EpubReaderActivity::resetPageReadingPace() {
+  const uint32_t retainedEstimate = stats.isCompleted ? 0 : lastBookTimeLeftSeconds;
+  paceDirty = paceDirty || stats.paceSampleCount > 0 || stats.estimatedTimeLeftSeconds != retainedEstimate;
   stats.setAverageForwardPageMillis(0);
   stats.paceSampleCount = 0;
-  stats.estimatedTimeLeftSeconds = 0;
+  stats.estimatedTimeLeftSeconds = retainedEstimate;
   sessionPaceSampleSeconds = 0;
   sessionPaceSampleCount = 0;
   sessionStartPaceMillis = 0;
   sessionStartPaceSampleCount = 0;
   armReadingPaceWarmup("reading_pace_reset");
+}
+
+void EpubReaderActivity::resetReadingPaceData() {
+  stableReadingPace = {};
+  lastBookTimeLeftSeconds = 0;
+  lastChapterTimeLeftSpine = -1;
+  pendingStableReadSeconds = 0;
+#if defined(ENABLE_SERIAL_LOG) && LOG_LEVEL >= 2
+  const uint16_t oldAvg = stats.avgSecondsPerForwardPage;
+  const uint16_t oldCount = stats.paceSampleCount;
+#endif
+  resetPageReadingPace();
   if (epub) {
     epub->setupCacheDir();
     ReaderExitSave::flushStats();  // held stats from the last close land first
@@ -6001,6 +6031,7 @@ void EpubReaderActivity::resetCurrentBookStatsAfterDelete() {
   stats = BookReadingStats{};
   stableReadingPace = {};
   lastBookTimeLeftSeconds = 0;
+  lastChapterTimeLeftSpine = -1;
   pendingStableReadSeconds = 0;
   sessionReadingSeconds = 0;
   dailyReadingSession.reset();
@@ -8541,6 +8572,8 @@ void EpubReaderActivity::prepareCurrentSectionForRelayout() {
   hasStableTextPosition = false;
   pendingStableReadSeconds = 0;
   bookPageEstimate = {};
+  // Screenfuls change with pagination. Pace measured against source text is still valid.
+  resetPageReadingPace();
   if (!section) return;
   cacheCurrentSectionPosition();
 }

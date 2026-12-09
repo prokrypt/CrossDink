@@ -49,6 +49,7 @@ class FrontlightPanelActivity final : public Activity {
   int panelBottom = 0;
   freeink::ui::Rect drawerHandleRect{};
   std::vector<std::string> readerTitleLines;
+  std::vector<std::string> readerProgressLines;
   // Cleared by computePanelBottom() when the chapter line cannot fit beside
   // the controls.
   bool showChapterLine = false;
