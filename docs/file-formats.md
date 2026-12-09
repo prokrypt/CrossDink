@@ -1787,14 +1787,22 @@ in little-endian order, without struct padding:
 
 | Field | Bytes |
 |---|---:|
-| Format version (1) | 1 |
+| Format version (1 or 2) | 1 |
 | Session ID, ASCII hex without terminator | 32 |
 | Document ID, ASCII hex without terminator | 32 |
 | UTC start timestamp, seconds | 8 |
 | UTC end timestamp, seconds | 8 |
 | Active reading seconds | 4 |
 | Signed UTC offset, minutes | 2 |
+| Start progress, signed permille (v2 only) | 2 |
+| End progress, signed permille (v2 only) | 2 |
 | CRC32 over preceding bytes | 4 |
+
+Version 2 stores the displayed book progress of the first and last accepted
+reading intervals: 0 to 1000 (100%), or -1 when unavailable. The end may precede
+the start when reading backwards. Version 1 records load with both unknown.
+Session uploads send `start_progress_permille` and `end_progress_permille` as
+integers or JSON null.
 
 Uploads run after the global stats upload, with the same credentials and
 privacy switches, one `PUT /api/v1/stats/sessions` per record. A record is

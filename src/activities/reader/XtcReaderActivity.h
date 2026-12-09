@@ -43,6 +43,7 @@ class XtcReaderActivity final : public Activity {
   GlobalReadingStats globalStats;
   ReadingSessionDates readingSessionDates;
   ReadingSessionJournal::Session readingSessionJournal;
+  int16_t renderedProgressPermille = ReadingSessionJournal::UNKNOWN_PROGRESS;  // last shown page, for sessions
   bool bookStatsEnabled = true;
   bool statsTrackingActive = true;
   bool paceDirty = false;

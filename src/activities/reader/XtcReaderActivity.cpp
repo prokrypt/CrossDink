@@ -1382,6 +1382,13 @@ void XtcReaderActivity::renderStatusBarOverlay(const StatusBarOverlayPosition po
 }
 
 void XtcReaderActivity::renderPage(const uint32_t pageToRender) {
+  renderedProgressPermille = ReadingSessionJournal::UNKNOWN_PROGRESS;
+  const auto pageRendered = [&]() {
+    // render() checks the page bounds before entering renderPage().
+    const int basisPoints = static_cast<int>((pageToRender + 1ULL) * 10000 / xtc->getPageCount());
+    renderedProgressPermille = static_cast<int16_t>((basisPoints + 5) / 10);
+    pluginEvents.rendered(basisPoints);
+  };
   const uint16_t pageWidth = xtc->getPageWidth();
   const uint16_t pageHeight = xtc->getPageHeight();
   const uint8_t bitDepth = xtc->getBitDepth();
@@ -1452,8 +1459,7 @@ void XtcReaderActivity::renderPage(const uint32_t pageToRender) {
     }
     renderOverlays(true);
     renderer.cleanupGrayscaleWithFrameBuffer();
-    pluginEvents.rendered(xtc->getPageCount() ? static_cast<int>((pageToRender + 1ULL) * 10000 / xtc->getPageCount())
-                                              : 0);
+    pageRendered();
     return;
   }
 
@@ -1517,8 +1523,7 @@ void XtcReaderActivity::renderPage(const uint32_t pageToRender) {
 
   // Display with appropriate refresh
   ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh);
-  pluginEvents.rendered(xtc->getPageCount() ? static_cast<int>((pageToRender + 1ULL) * 10000 / xtc->getPageCount())
-                                            : 0);
+  pageRendered();
 }
 
 bool XtcReaderActivity::saveProgress(const uint32_t page, const bool hold) {
@@ -1687,7 +1692,7 @@ void XtcReaderActivity::startDailyReadingInterval() {
   if (pageShownAtMs != 0) getCurrentLocalDailyReadingDateTime(local);
   dailyReadingSession.start(local, SETTINGS.clockUtcOffsetQ);
   readingSessionDates.start(local, SETTINGS.clockUtcOffsetQ);
-  readingSessionJournal.start(local, SETTINGS.clockUtcOffsetQ);
+  readingSessionJournal.start(local, SETTINGS.clockUtcOffsetQ, renderedProgressPermille);
 }
 
 ScreenshotInfo XtcReaderActivity::getScreenshotInfo() const {
