@@ -87,3 +87,17 @@ TEST_F(ClippingDownloadTransport, RejectsInvalidServerUrl) {
   EXPECT_EQ(client.get("/clippings", PATH, LIMIT), Result::Network);
   EXPECT_EQ(testHttp.streamedRequests, 0U);
 }
+
+TEST_F(ClippingDownloadTransport, KeepsHttpCodesForFailureDetails) {
+  StatsUploadClient client;
+  char detail[96];
+  testHttp.status = 503;
+  EXPECT_EQ(client.get("/clippings", PATH, LIMIT), Result::Server);
+  EXPECT_EQ(StatsUploadClient::lastHttpCode, 503);
+  EXPECT_STREQ(StatsUploadClient::formatResult(detail, sizeof(detail), Result::Server, 503), "Server error (HTTP 503)");
+  ESP.free = 1;
+  EXPECT_EQ(client.get("/clippings", PATH, LIMIT), Result::LowMemory);
+  EXPECT_EQ(StatsUploadClient::lastHttpCode, 0);  // never an earlier request's status
+  EXPECT_STREQ(StatsUploadClient::formatResult(detail, sizeof(detail), Result::InvalidResponse, 0),
+               "Invalid sync data");
+}

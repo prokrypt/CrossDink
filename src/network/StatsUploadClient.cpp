@@ -19,6 +19,8 @@
 #include "CrossPointSettings.h"
 #include "activities/reader/GlobalReadingStats.h"
 
+int StatsUploadClient::lastHttpCode = 0;
+
 namespace {
 // Only definitive answers update the persisted capability; transient failures keep it.
 void recordMissingApi(const int status) {
@@ -46,6 +48,7 @@ bool StatsUploadClient::deviceId(char* out, const size_t capacity) {
 
 StatsUploadClient::Result StatsUploadClient::put(const char* endpoint, const char* payload, const unsigned bookCount,
                                                  const bool daily, const char* sessionId) {
+  lastHttpCode = 0;  // until this request gets a response
   if (!impl) {
     LOG_ERR("StatsSync", "Cannot allocate HTTP client");
     return Result::LowMemory;
@@ -90,6 +93,7 @@ StatsUploadClient::Result StatsUploadClient::put(const char* endpoint, const cha
                                       });
   complete = http.responseComplete();
 #endif
+  lastHttpCode = status;
   LOG_INF("StatsSync", "PUT %s: HTTP %d", endpoint, status);
   // A missing sessions endpoint on an older Sync server does not invalidate
   // support for the existing stats endpoints. Keep the outbox for an upgrade.
@@ -120,6 +124,7 @@ StatsUploadClient::Result StatsUploadClient::put(const char* endpoint, const cha
 
 StatsUploadClient::Result StatsUploadClient::get(const char* endpoint, const char* responsePath,
                                                  const size_t maxBytes) {
+  lastHttpCode = 0;  // until this request gets a response
   if (!impl) {
     LOG_ERR("StatsSync", "Cannot allocate download HTTP client");
     return Result::LowMemory;
@@ -165,6 +170,7 @@ StatsUploadClient::Result StatsUploadClient::get(const char* endpoint, const cha
   complete = http.responseComplete();
 #endif
   http.end();
+  lastHttpCode = status;
   LOG_INF("StatsSync", "Download response: HTTP %d", status);
   if (status <= 0) return Result::Network;
   if (status == 401) return Result::Auth;
@@ -178,6 +184,7 @@ StatsUploadClient::Result StatsUploadClient::get(const char* endpoint, const cha
 }
 
 StatsUploadClient::Result StatsUploadClient::probe(const bool trustHtml) {
+  lastHttpCode = 0;  // until this request gets a response
   if (!impl) {
     LOG_ERR("StatsSync", "Cannot allocate HTTP client");
     return Result::LowMemory;
@@ -218,6 +225,7 @@ StatsUploadClient::Result StatsUploadClient::probe(const bool trustHtml) {
   });
 #endif
   http.end();
+  lastHttpCode = status;
   LOG_INF("StatsSync", "Capability probe: HTTP %d", status);
   recordMissingApi(status);
   if (status <= 0) return Result::Network;
@@ -236,6 +244,7 @@ StatsUploadClient::Result StatsUploadClient::probe(const bool trustHtml) {
 }
 
 StatsUploadClient::Result StatsUploadClient::downloadStreak() {
+  lastHttpCode = 0;  // until this request gets a response
   if (!impl) {
     LOG_ERR("StatsSync", "Cannot allocate streak HTTP client");
     return Result::LowMemory;
@@ -279,6 +288,7 @@ StatsUploadClient::Result StatsUploadClient::downloadStreak() {
   complete = http.responseComplete();
 #endif
   http.end();
+  lastHttpCode = status;
   LOG_INF("StatsSync", "Streak download: HTTP %d", status);
   // Do not downgrade the existing stats API when just the new endpoint is absent.
   if (status == 404 || status == 405) return Result::Skipped;
@@ -330,7 +340,21 @@ const char* StatsUploadClient::errorString(Result result) {
       return tr(STR_KOREADER_SYNC_LOW_MEMORY);
     case Result::Network:
       return tr(STR_CONNECTION_FAILED);
+    case Result::Server:
+      return tr(STR_SYNC_SERVER_ERROR_SHORT);
+    case Result::InvalidResponse:
+      return tr(STR_SYNC_INVALID_DATA_SHORT);
     default:
       return tr(STR_SYNC_FAILED_MSG);
   }
+}
+
+const char* StatsUploadClient::formatResult(char* buffer, const size_t capacity, const Result result,
+                                            const int httpCode) {
+  const char* text = resultString(result);
+  if (result != Result::Ok && result != Result::Skipped && result != Result::Cancelled && httpCode > 0) {
+    snprintf(buffer, capacity, "%s (HTTP %d)", text, httpCode);
+    return buffer;
+  }
+  return text;
 }

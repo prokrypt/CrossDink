@@ -974,3 +974,7 @@ STR_STATUS_BAR_TEXT_SIZE: "Размер текста строки состоян
 STR_BATTERY_ICON_AND_PERCENT: "Значок + %"
 STR_BATTERY_ICON_ONLY: "Только значок"
 STR_BATTERY_PERCENT_ONLY: "Только %"
+STR_FOLDER_SYNC_COUNTS: "Синхронизировано: %u · Пропущено: %u · Неудачные попытки: %u"
+STR_SYNC_SERVER_ERROR_SHORT: "Ошибка сервера"
+STR_SYNC_INVALID_DATA_SHORT: "Неверные данные синхронизации"
+STR_SYNC_MORE_FAILURES_FORMAT: "Ещё %u неудачных попыток"
