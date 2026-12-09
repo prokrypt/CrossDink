@@ -844,6 +844,13 @@ void KOReaderSyncClient::endSession() {
 }
 
 std::string KOReaderSyncClient::errorString(Error error) {
+  // Name the status the server sent with a rejection or an unreadable reply.
+  if (lastHttpCode > 0 && (error == AUTH_FAILED || error == JSON_ERROR || error == INVALID_AUTH_RESPONSE)) {
+    char status[24];
+    snprintf(status, sizeof(status), "HTTP %d: ", lastHttpCode);
+    return std::string(status) +
+           (error == AUTH_FAILED ? tr(STR_KOREADER_SYNC_AUTH_REJECTED) : tr(STR_KOREADER_SYNC_BAD_RESPONSE));
+  }
   switch (error) {
     case OK:
       return "Success";

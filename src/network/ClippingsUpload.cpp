@@ -88,6 +88,7 @@ bool writeCursor(const std::string& path, const char* scope, const uint64_t curs
 
 StatsUploadClient::Result ClippingsUpload::upload(const std::string& path, const std::string& document, Cancel cancel,
                                                   void* context) {
+  StatsUploadClient::lastHttpCode = 0;
   using Result = StatsUploadClient::Result;
   if (document.size() != 32 || document.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
     return Result::InvalidResponse;
@@ -181,6 +182,7 @@ StatsUploadClient::Result ClippingsUpload::upload(const std::string& path, const
 
 StatsUploadClient::Result ClippingsUpload::download(const std::string& path, const std::string& document, Cancel cancel,
                                                     void* context) {
+  StatsUploadClient::lastHttpCode = 0;
   using Result = StatsUploadClient::Result;
   if (document.size() != 32 || document.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
     return Result::InvalidResponse;
@@ -309,6 +311,7 @@ StatsUploadClient::Result ClippingsUpload::download(const std::string& path, con
 
 StatsUploadClient::Result ClippingsUpload::sync(const std::string& path, const std::string& document, Cancel cancel,
                                                 void* context) {
+  StatsUploadClient::lastHttpCode = 0;
   using Result = StatsUploadClient::Result;
   const auto sent = upload(path, document, cancel, context);
   if (!StatsUploadClient::settled(sent)) return sent;

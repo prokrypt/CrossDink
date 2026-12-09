@@ -111,6 +111,7 @@ struct NetJob {
   ReadingSyncUpload::GlobalStatsStep globalFailedStep = ReadingSyncUpload::GlobalStatsStep::None;
   ReadingSyncUpload::ExtrasResult extras{};
   StatsUploadClient::Result global = StatsUploadClient::Result::Skipped;
+  int globalHttpCode = 0;
   uint32_t elapsedMs = 0;
 };
 NetJob netJob;
@@ -133,7 +134,10 @@ void runNetJob() {
     return result;
   };
   if (job.kind == NetJobKind::Extras) {
-    if (job.includeGlobal) job.global = ReadingSyncUpload::globalStats(&job.globalFailedStep);
+    if (job.includeGlobal) {
+      job.global = ReadingSyncUpload::globalStats(&job.globalFailedStep);
+      job.globalHttpCode = StatsUploadClient::lastHttpCode;
+    }
     job.extras = ReadingSyncUpload::extras(job.path, job.hash, [](void*) { return netJobCancel.load(); }, nullptr);
   } else if (job.kind == NetJobKind::Upload) {
     job.result = retriedOnce("Upload", [&job]() { return KOReaderSyncClient::updateProgress(job.progress); });
@@ -333,11 +337,14 @@ void KOReaderSyncActivity::drawExtrasResults(const Rect textArea, int y, const b
   // Folder runs report overall stats once in their own summary, not per book.
   if (includeGlobalStats) {
     char status[128];
-    drawRow(tr(STR_ALL_TIME_STATS),
-            ReadingSyncUpload::globalStatusLabel(status, sizeof(status), globalStatsResult, globalStatsFailedStep));
+    drawRow(tr(STR_ALL_TIME_STATS), ReadingSyncUpload::globalStatusLabel(status, sizeof(status), globalStatsResult,
+                                                                         globalStatsFailedStep, globalStatsHttpCode));
   }
-  drawRow(tr(STR_READING_STATS), ReadingSyncUpload::statusLabel(extrasResult.stats, false));
-  drawRow(tr(STR_CLIPPINGS), ReadingSyncUpload::statusLabel(extrasResult.clippings, true));
+  char detail[128];
+  drawRow(tr(STR_READING_STATS), ReadingSyncUpload::statusLabel(detail, sizeof(detail), extrasResult.stats, false,
+                                                                extrasResult.statsHttpCode));
+  drawRow(tr(STR_CLIPPINGS), ReadingSyncUpload::statusLabel(detail, sizeof(detail), extrasResult.clippings, true,
+                                                            extrasResult.clippingsHttpCode));
 }
 
 void KOReaderSyncActivity::uploadExtras(const AfterExtras next) {
@@ -380,6 +387,7 @@ void KOReaderSyncActivity::finishExtras() {
   logSyncTiming();
   globalStatsResult = netJob.global;
   globalStatsFailedStep = netJob.globalFailedStep;
+  globalStatsHttpCode = netJob.globalHttpCode;
   extrasResult = netJob.extras;
   if (!StatsUploadClient::failed(globalStatsResult) && extrasResult.success()) {
     continueAfterExtras();
@@ -393,7 +401,14 @@ void KOReaderSyncActivity::finishExtras() {
   {
     RenderLock lock(*this);
     state = SYNC_FAILED;
-    statusMessage.clear();  // the heading and result rows say what failed
+    char detail[128];
+    const bool statsFailed = StatsUploadClient::failed(extrasResult.stats);
+    statusMessage = StatsUploadClient::formatResult(
+        detail, sizeof(detail), statsFailed ? extrasResult.stats : extrasResult.clippings,
+        statsFailed ? extrasResult.statsHttpCode : extrasResult.clippingsHttpCode);
+    if (StatsUploadClient::failed(globalStatsResult))
+      statusMessage = ReadingSyncUpload::globalStatusLabel(detail, sizeof(detail), globalStatsResult,
+                                                           globalStatsFailedStep, globalStatsHttpCode);
   }
   requestUpdate(true);
 }
@@ -1125,23 +1140,25 @@ void KOReaderSyncActivity::render(RenderLock&&) {
     const bool statsFailed = extrasAttempted && (StatsUploadClient::failed(extrasResult.stats) ||
                                                  StatsUploadClient::failed(globalStatsResult));
     const bool clippingsFailed = extrasAttempted && StatsUploadClient::failed(extrasResult.clippings);
-    top += UITheme::drawCenteredWrappedText(
-               renderer, textArea, UI_10_FONT_ID, top,
-               ReadingSyncUpload::failureHeading(progressFailed, statsFailed, clippingsFailed), 2, true,
-               EpdFontFamily::BOLD, 4) +
+    // A synced position is the headline even when stats or clippings failed.
+    const char* resultHeading = progressSucceeded
+                                    ? tr(STR_NEARBY_POSITION_SYNCED)
+                                    : ReadingSyncUpload::failureHeading(progressFailed, statsFailed, clippingsFailed);
+    top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, resultHeading, 2, true,
+                                            EpdFontFamily::BOLD, 4) +
            8;
     const std::string book = bookTitle.empty() ? ReadingSyncUpload::displayName(epubPath) : bookTitle;
     top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, book.c_str(), 2, true,
                                             EpdFontFamily::REGULAR, 4) +
            16;
-    // The reason, e.g. "Sync server returned HTTP 500".
-    if (!statusMessage.empty()) {
+    // The reason, e.g. "Sync server returned HTTP 500"; the rows below carry extras failures.
+    if (!statusMessage.empty() && !extrasAttempted) {
       top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, statusMessage.c_str(), 3, true,
                                               EpdFontFamily::REGULAR, 4) +
              16;
     }
     top += 8;
-    drawExtrasResults(textArea, top, true);
+    drawExtrasResults(textArea, top, !progressSucceeded);
     if (folderSync && mappedInput.hasTouchHardware()) {
       const auto actions = bottomActionLayout(screen, metrics, 1);
       const char* actionLabels[] = {tr(STR_SKIP_BOOK)};

@@ -272,21 +272,15 @@ bool toggleBookCompleted(const std::string& fullPath, const std::string& display
   Epub epub(fullPath, "/.crossdink");
   Xtc xtc(fullPath, "/.crossdink");
   std::string cachePath;
-  std::string title;
-  std::string author;
   if (isEpub) {
     epub.setupCacheDir();
     cachePath = epub.getCachePath();
-    title = epub.getTitle();
-    author = epub.getAuthor();
   } else {
     if (!xtc.load()) {
       return false;
     }
     xtc.setupCacheDir();
     cachePath = xtc.getCachePath();
-    title = xtc.getTitle();
-    author = xtc.getAuthor();
   }
 
   BookReadingStats stats = BookReadingStats::load(cachePath);
@@ -321,6 +315,14 @@ bool toggleBookCompleted(const std::string& fullPath, const std::string& display
   if (SETTINGS.removeReadBooksFromRecents && completed) RECENT_BOOKS.removeByPath(fullPath);
 
   if (isEpub && completed && SETTINGS.moveFinishedToReadFolder && fullPath.rfind("/Read/", 0) != 0) {
+    // The EPUB was never loaded here, so getTitle()/getAuthor() are empty.
+    // Read only its metadata so the moved bookmarks and clippings keep their titles.
+    std::string title;
+    std::string author;
+    if (!epub.loadMetadata(title, author)) {
+      LOG_ERR("BookActions", "Could not load metadata for completed book: %s", fullPath.c_str());
+    }
+    if (title.empty()) title = displayName.empty() ? fullPath.substr(fullPath.find_last_of('/') + 1) : displayName;
     const std::string oldCachePath = epub.getCachePath();
     const std::string dstPath = BookMoveUtils::buildReadFolderDestination(fullPath);
     LOG_INF("BookActions", "Moving completed epub: %s -> %s", fullPath.c_str(), dstPath.c_str());
@@ -347,10 +349,12 @@ bool runSharedAction(const FileBrowserAction action, const std::string& fullPath
   switch (action) {
     case FileBrowserAction::ToggleBookStatsTracking: {
       bool enabled = false;
-      if (!toggleBookStatsTracking(fullPath, enabled)) {
-        const std::string error = std::string(tr(STR_TRACK_READING_STATS)) + " " + tr(STR_FAILED_LOWER);
-        Toast::show(host.renderer, error.c_str());
-      }
+      const bool toggled = toggleBookStatsTracking(fullPath, enabled);
+      const std::string message = std::string(tr(STR_TRACK_READING_STATS)) + " " +
+                                  (!toggled  ? tr(STR_FAILED_LOWER)
+                                   : enabled ? tr(STR_ENABLED)
+                                             : tr(STR_DISABLED));
+      Toast::show(host.renderer, message.c_str());
       host.refresh();
       return true;
     }
