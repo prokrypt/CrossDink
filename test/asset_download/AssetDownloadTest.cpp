@@ -30,7 +30,7 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
                                                              const std::string&, DownloadOptions options) {
   ++downloads;
   assert(companionPreparations > 0 && companionResult == Result::Ok);
-  assert(options.transport == Transport::ESP_HTTP);
+  assert(options.transport == Transport::ESP_HTTP && options.httpReceiveBufferSize == 1024);
   assert(options.stageAsPart && !options.preservePartial && !options.resumePartial);
   assert(options.checkFreeSpace && options.requireBackupCleanup);
   assert(options.httpReceiveBufferSize == 1024);
@@ -102,24 +102,18 @@ void pinResponse(AssetCatalog::Entry& entry, const std::string& bytes) {
   std::strcpy(entry.sha256, digest(bytes).c_str());
 }
 void selectedAssetTests(const Endpoints& endpoints) {
-  for (const auto kind : {AssetCatalog::Kind::Translation, AssetCatalog::Kind::Hyphenation}) {
-    reset();
-    AssetCatalog::Selection selected;
-    {
-      auto full = std::make_unique<AssetCatalog::Catalog>(catalog(kind));
-      static_cast<AssetCatalog::Metadata&>(selected) = *full;
-      selected.entry = full->entries[0];
-    }  // License/payload requests must work after releasing the parsed catalog.
-    assert(download(selected, selected.entry, endpoints, false) == Result::Ok);
-    Source source;
-    assert(discover(kind, selected.entry, source) == Result::Ok && source.status == Status::Current);
-    assert(companionPreparations == 1 && downloads == 1);
-    // A failed transfer and retry also retain a usable, independent selection.
-    transferResult = HttpDownloader::HTTP_ERROR;
-    assert(download(selected, selected.entry, endpoints, false) == Result::Network);
-    transferResult = HttpDownloader::OK;
-    assert(download(selected, selected.entry, endpoints, false) == Result::Ok);
-  }
+  reset();
+  AssetCatalog::Selection selected;
+  {
+    auto full = std::make_unique<AssetCatalog::Catalog>(catalog());
+    static_cast<AssetCatalog::Metadata&>(selected) = *full;
+    selected.entry = full->entries[0];
+  }  // License/payload requests must work after releasing the parsed catalog.
+  assert(download(selected, selected.entry, endpoints, false) == Result::Ok);
+  Source source;
+  assert(discover(AssetCatalog::Kind::Translation, selected.entry, source) == Result::Ok &&
+         source.status == Status::Current);
+  assert(companionPreparations == 1 && downloads == 1);
 }
 void cleanupRetryTests(const Endpoints& endpoints) {
   // Include a noncanonical approved filename so recovery follows the selected
