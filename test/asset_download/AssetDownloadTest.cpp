@@ -13,6 +13,7 @@
 using namespace AssetDownloadService;
 std::string response;
 std::function<void()> beforeValidation;
+std::function<void()> duringCompanions;
 int downloads = 0;
 bool cancelledTransfer = false;
 int companionPreparations = 0;
@@ -20,6 +21,7 @@ Result companionResult = Result::Ok;
 Result AssetCompanionStore::prepare(const AssetCatalog::Metadata&, const AssetCatalog::Entry&, const Endpoints&,
                                     const Callbacks&) {
   ++companionPreparations;
+  if (duringCompanions) duringCompanions();
   assert(downloads == 0 || companionResult == Result::Ok);
   return companionResult;
 }
@@ -31,6 +33,7 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
   assert(options.transport == Transport::ESP_HTTP);
   assert(options.stageAsPart && !options.preservePartial && !options.resumePartial);
   assert(options.checkFreeSpace && options.requireBackupCleanup);
+  assert(options.httpReceiveBufferSize == 1024);
   assert(options.bufferSize == 1024 && options.maxBytes == 262144 && options.maxRedirects == 2);
   assert(options.allowUrl(url, options.urlContext));
   if (options.shouldCancel && options.shouldCancel()) return ABORTED;
@@ -69,6 +72,7 @@ void reset() {
   downloads = 0;
   response = yaml;
   beforeValidation = {};
+  duringCompanions = {};
   cancelledTransfer = false;
   companionPreparations = 0;
   companionResult = Result::Ok;
