@@ -331,6 +331,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - SD card startup errors explain what went wrong (card not responding or unreadable filesystem) and how to recover, instead of only "SD card error".
 - Clipping highlights stay on the exact passage after font or layout changes, and synced highlights keep their position across devices.
 - EPUB layout: grouped and centered headings keep their spacing, drop caps work in nested spans and mixed-case classes and stay sharp at large sizes, image dividers show, small body font declarations keep the reader size, blockquotes indent, words stay joined across page markers, contents jumps keep reading, and wide or numeric tables stay a grid without dropping overflow text.
+- Sync screens name failures with the server's HTTP status, a synced position is shown as synced even when stats or clippings fail, the sync summary merges repeat failures per book, CrossPoint Sync sends book metadata by default, turning reading stats on or off for a book shows a confirmation, and marking a book finished keeps the saved title of its bookmarks and clippings.
 
 ### Added
 
