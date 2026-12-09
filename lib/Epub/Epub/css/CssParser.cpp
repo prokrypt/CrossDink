@@ -718,9 +718,9 @@ void CssParser::parseDeclarationIntoStyle(std::string_view decl, CssStyle& style
           const size_t unitLength = std::strlen(units[i]);
           if (sizeValue.size() > unitLength &&
               iequalsAscii(sizeValue.substr(sizeValue.size() - unitLength), units[i])) {
-            float value = 0;
-            valid = tryParseNumber(sizeValue.substr(0, sizeValue.size() - unitLength), value);
-            size = CssLength(value, unitKinds[i]);
+            float number = 0;
+            valid = tryParseNumber(sizeValue.substr(0, sizeValue.size() - unitLength), number);
+            size = CssLength(number, unitKinds[i]);
             break;
           }
         }
