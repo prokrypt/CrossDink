@@ -9,6 +9,7 @@
 // the reader's existing stats flush points (exit, tracking toggle, restart) or
 // when a pause ends it and the next accepted interval starts a new one.
 namespace ReadingSessionJournal {
+constexpr int16_t UNKNOWN_PROGRESS = -1;
 struct Record {
   char id[33]{};
   char document[33]{};
@@ -16,6 +17,8 @@ struct Record {
   uint64_t endedAt = 0;
   uint32_t seconds = 0;
   int16_t utcOffsetMinutes = 0;
+  int16_t startProgressPermille = UNKNOWN_PROGRESS;
+  int16_t endProgressPermille = UNKNOWN_PROGRESS;
 };
 using Upload = bool (*)(void*, const Record&);
 bool uploadPending(Upload upload, void* context);
@@ -24,10 +27,12 @@ bool save(const Record& record);
 class Session {
   Record pending{};
   ReadingStatsDateTime intervalStart{};
+  int16_t intervalProgress = UNKNOWN_PROGRESS;
   uint8_t intervalOffset = 255;
 
  public:
-  void start(const ReadingStatsDateTime& local, uint8_t offset) {
+  void start(const ReadingStatsDateTime& local, uint8_t offset, int16_t progressPermille = UNKNOWN_PROGRESS) {
+    intervalProgress = progressPermille;
     intervalStart = local;
     intervalOffset = offset;
   }

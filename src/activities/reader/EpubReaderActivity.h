@@ -280,6 +280,7 @@ class EpubReaderActivity final : public Activity {
   bool pendingStatsCommit = false;
   ReadingSessionDates readingSessionDates;
   ReadingSessionJournal::Session readingSessionJournal;
+  int16_t renderedProgressPermille = ReadingSessionJournal::UNKNOWN_PROGRESS;  // last shown page, for sessions
   void syncStatsTrackingState();
   void commitReadingStatsSession();
   uint32_t globalStatsResetRevisionAtPanelOpen = 0;
@@ -693,7 +694,7 @@ class EpubReaderActivity final : public Activity {
   void finishManualPageTurnBrakeIfReady();
   bool isAtBookStart() const;
   void pageTurn(bool isForwardTurn, const char* source = "unknown");
-  float getCurrentBookProgressPercent() const;
+  float getCurrentBookProgressPercent(float unavailable = 0.0f) const;
   // Caller holds RenderLock. Matches the status bar's chapter-group title.
   std::string currentChapterTitle() const;
   void initializeCompletionPromptTrigger();
