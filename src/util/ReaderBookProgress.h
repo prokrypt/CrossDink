@@ -8,12 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
-struct ReaderTimeLeftLabels {
-  char book[24]{};
-  char chapter[24]{};
-
-  bool empty() const { return !book[0] && !chapter[0]; }
-};
+#include "ReaderTimeLeftLabels.h"
 
 inline void appendReaderTimeLeft(char* buffer, size_t size, const ReaderTimeLeftLabels& labels) {
   if (size == 0) return;

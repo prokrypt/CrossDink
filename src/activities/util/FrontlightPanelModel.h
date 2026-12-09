@@ -4,7 +4,7 @@
 #include <memory>
 #include <string>
 
-#include "util/ReaderBookProgress.h"
+#include "util/ReaderTimeLeftLabels.h"
 
 class Activity;
 
