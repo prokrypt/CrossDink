@@ -164,6 +164,14 @@ struct ImageFolderIndexRecord {
 
 ## `/.crossdink/library.idx`
 
+### Version 10
+
+Version 10 keeps the version 9 layout and rebuilds the index to exclude root
+resource folders (`fonts`, `dictionaries`, `plugins`, `sleep`, and
+`sleep-overlay`) case-insensitively. Nested folders with those names stay
+indexable. Version 9 remains readable for reconciliation, preserving arrival
+history and reusable metadata; no source files are removed.
+
 ### Version 9
 
 Version 9 keeps the version 8 layout and rebuilds the index to exclude

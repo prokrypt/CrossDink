@@ -22,6 +22,7 @@
 #include "../../src/util/BookCacheUtils.h"
 #include "LibraryFileTypes.h"
 #include "LibraryIndexFile.h"
+#include "LibraryScanPolicy.h"
 #include "LibraryText.h"
 
 namespace library {
@@ -812,6 +813,8 @@ bool openScanDirectory(HalFile& dir, const std::string& path) {
 
 // The caller owns and closes dir.
 void walk(WalkState& st, HalFile& dir, const std::string& path, const int depth) {
+  // Root resource folders (fonts, dictionaries, plugins, sleep) never hold books; nested ones may.
+  if (isLibraryResourceDirectory(path)) return;
   const uint16_t dedupBase = st.activeDedupCount;
   const DedupFrame dedupFrame{st, dedupBase};
 
@@ -1978,6 +1981,7 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, const bool readM
   // the same result. The Library repairs heap-caused degradation on its own
   // visit, which is keyed by Storage.libraryScanCurrent(), not by this flag.
   indexDirty.exchange(false, std::memory_order_relaxed);
+  if (rootPath && *rootPath && normalizeLibraryRootAliases(rootPath).empty()) rootPath = "/";
   const bool ok = rebuildLibraryIndex(rootPath, stats, readMetadata, control, retryFailedMetadata);
   if (!ok) invalidateLibraryIndex();
   return ok;
