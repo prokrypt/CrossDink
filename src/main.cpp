@@ -3474,8 +3474,14 @@ static void loopPass() {
 #endif
 
   if (!buttonShortcutController.isQuickLocked()) {
+#ifdef SIMULATOR
+    // The pinned simulator's HalTiltSensor shim predates the sensitivity argument.
+    halTiltSensor.update(SETTINGS.tiltPageTurn, SETTINGS.tiltPageTurnDirection, SETTINGS.orientation,
+                         activityManager.isReaderActivity());
+#else
     halTiltSensor.update(SETTINGS.tiltPageTurn, SETTINGS.tiltPageTurnDirection, SETTINGS.orientation,
                          activityManager.isReaderActivity(), SETTINGS.tiltSensitivity);
+#endif
   }
 
   renderer.setFadingFix(SETTINGS.fadingFix);
