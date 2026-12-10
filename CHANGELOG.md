@@ -336,6 +336,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Sync screens name failures with the server's HTTP status, a synced position is shown as synced even when stats or clippings fail, the sync summary merges repeat failures per book, CrossPoint Sync sends book metadata by default, turning reading stats on or off for a book shows a confirmation, and marking a book finished keeps the saved title of its bookmarks and clippings.
 - SD fonts: optional EPUB sizes keep stable layouts and scan each file once, publisher font styles and font prewarm use less memory, and scalable font files named -Regular/-Bold/-Italic/-BoldItalic get those styles even when their metadata disagrees.
 - Dictionary finds words that share a prefix with their neighbours and resolves synonyms on dictionaries without desktop indexes, and the Library no longer lists files from the root fonts, dictionaries, plugins, sleep and sleep-overlay folders.
+- Language downloads free the catalog and payload scratch before fetching licenses and use smaller receive buffers, font downloads reuse one TLS record buffer, and the web uploader keeps artwork detail with Inky-style contrast and portrait sizing.
 
 ### Added
 
