@@ -76,6 +76,65 @@ bool inspectContentGlyphs(HalFile& file, const uint32_t offset, const uint32_t c
   return true;
 }
 
+// Allocation-free description of the compact interval table for one style.
+struct ContentIntervals {
+  uint32_t offset = 0;
+  uint32_t count = 0;
+  uint32_t glyphs = 0;
+  uint16_t bmpCount = 0;
+};
+
+bool sameContentIntervals(HalFile& file, const ContentIntervals& a, const ContentIntervals& b, bool& same) {
+  same = false;
+  if (a.count != b.count) return true;
+  // Two 96-byte batches compare on-disk records exactly, without opening a
+  // second reader or allocating the tables that admission is trying to budget.
+  EpdUnicodeInterval left[8], right[8];
+  for (uint32_t i = 0; i < a.count; i += 8) {
+    const size_t bytes = std::min<uint32_t>(8, a.count - i) * sizeof(EpdUnicodeInterval);
+    if (!file.seekSet(a.offset + i * sizeof(EpdUnicodeInterval)) || file.read(left, bytes) != int(bytes) ||
+        !file.seekSet(b.offset + i * sizeof(EpdUnicodeInterval)) || file.read(right, bytes) != int(bytes)) {
+      LOG_ERR("SDCF", "Cannot compare content-size intervals");
+      return false;
+    }
+    if (memcmp(left, right, bytes) != 0) return true;
+  }
+  same = true;
+  return true;
+}
+
+bool inspectContentIntervals(HalFile& file, ContentIntervals* tables, const uint8_t index, size_t& bytes) {
+  auto& table = tables[index];
+  if (uint64_t(table.offset) + uint64_t(table.count) * sizeof(EpdUnicodeInterval) > file.fileSize() ||
+      !file.seekSet(table.offset)) {
+    LOG_ERR("SDCF", "Invalid content-size interval extent");
+    return false;
+  }
+  uint32_t expected = 0, previous = 0;
+  for (uint32_t i = 0; i < table.count; ++i) {
+    EpdUnicodeInterval iv{};
+    if (file.read(&iv, sizeof(iv)) != sizeof(iv) || iv.first > iv.last || (i && iv.first <= previous) ||
+        uint64_t(iv.last) - iv.first + 1 > table.glyphs || iv.offset != expected ||
+        uint64_t(iv.offset) + iv.last - iv.first + 1 > table.glyphs) {
+      LOG_ERR("SDCF", "Invalid content-size interval");
+      return false;
+    }
+    if (i == table.bmpCount && iv.last <= UINT16_MAX && iv.offset <= UINT16_MAX) ++table.bmpCount;
+    expected += iv.last - iv.first + 1;
+    previous = iv.last;
+  }
+  for (uint8_t i = 0; i < index; ++i) {
+    bool same = false;
+    if (!sameContentIntervals(file, table, tables[i], same)) return false;
+    if (same) {
+      bytes = 0;
+      return true;
+    }
+  }
+  bytes = size_t(table.bmpCount) * 6 + size_t(table.count - table.bmpCount) * sizeof(EpdUnicodeInterval);
+  return true;
+}
+
 // Walks a null-terminated UTF-8 string and adds each codepoint to `codepoints`.
 // Returns true if the set's capacity was reached (cap hit).
 bool collectUniqueCodepoints(const char* text, UniqueCodepointSet& codepoints) {
@@ -267,9 +326,23 @@ void SdCardFont::freeAll() {
   contentHash_ = 0;
   loaded_ = false;
   contentBitmap_.reset();
+  contentScratchOwner_ = nullptr;
+  contentScratchUser_ = nullptr;
+  contentBitmaps_.reset();
+  contentBitmapStride_ = 0;
+  contentBitmapsAttempted_ = false;
   contentMetrics_.reset();
   contentBitmapBytes_ = 0;
   leanContent_ = false;
+}
+
+void SdCardFont::shareContentScratchWith(SdCardFont& owner) {
+  if (&owner == this || !leanContent_ || !owner.leanContent_ || contentScratchOwner_ || owner.contentScratchOwner_ ||
+      owner.contentBitmapBytes_ < contentBitmapBytes_)
+    return;
+  clearOverflow();
+  contentBitmap_.reset();
+  contentScratchOwner_ = &owner;
 }
 
 void SdCardFont::clearOverflow() {
@@ -621,6 +694,7 @@ size_t SdCardFont::contentResidentBytes(const char* path, const size_t limit) {
     if (resident > limit) return 0;
     uint16_t bitmapBytes = 0;
     uint8_t styles = 0;
+    ContentIntervals tables[MAX_STYLES]{};
     for (uint8_t i = 0; i < header[12]; ++i) {
       uint8_t toc[STYLE_TOC_ENTRY_SIZE];
       if (!file.seekSet(HEADER_SIZE + i * STYLE_TOC_ENTRY_SIZE) || file.read(toc, sizeof(toc)) != sizeof(toc) ||
@@ -636,9 +710,10 @@ size_t SdCardFont::contentResidentBytes(const char* path, const size_t limit) {
         LOG_ERR("SDCF", "Invalid content-font counts");
         return 0;
       }
-      // Budget full-width, unshared tables: compact/shared tables can only
-      // reduce actual residency. Kerning and page caches stay disabled.
-      resident += size_t(intervals) * sizeof(EpdUnicodeInterval) + size_t(toc[23]) * sizeof(EpdLigaturePair);
+      tables[i] = {readU32(toc + 24), intervals, glyphs};
+      size_t intervalBytes = 0;
+      if (!inspectContentIntervals(file, tables, i, intervalBytes)) return 0;
+      resident += intervalBytes + size_t(toc[23]) * sizeof(EpdLigaturePair);
       if (resident > limit) return 0;
       const uint64_t offset = uint64_t(readU32(toc + 24)) + uint64_t(intervals) * sizeof(EpdUnicodeInterval);
       if (offset > UINT32_MAX || !inspectContentGlyphs(file, static_cast<uint32_t>(offset), glyphs, bitmapBytes))
@@ -650,7 +725,8 @@ size_t SdCardFont::contentResidentBytes(const char* path, const size_t limit) {
   return bytes;
 }
 
-bool SdCardFont::load(const char* path, const size_t residentLimit) {
+bool SdCardFont::load(const char* path, const size_t residentLimit, const size_t freeHeapReserve,
+                      const size_t maxAllocHeapReserve) {
   freeAll();
   leanContent_ = residentLimit != 0;
   size_t residentBytes = sizeof(SdCardFont);
@@ -712,8 +788,8 @@ bool SdCardFont::load(const char* path, const size_t residentLimit) {
     hash = fnv1a(tocBuf, STYLE_TOC_ENTRY_SIZE, hash);
 
     uint8_t styleId = tocBuf[0];
-    if (styleId >= MAX_STYLES) {
-      LOG_ERR("SDCF", "Invalid styleId %u in TOC", styleId);
+    if (styleId >= MAX_STYLES || styles_[styleId].present) {
+      LOG_ERR("SDCF", "Invalid or duplicate styleId %u in TOC", styleId);
       file.close();
       freeAll();
       return false;
@@ -746,11 +822,18 @@ bool SdCardFont::load(const char* path, const size_t residentLimit) {
     }
 
     uint32_t dataOffset = readU32(tocBuf + 24);
+    if (leanContent_ &&
+        uint64_t(dataOffset) + uint64_t(s.header.intervalCount) * sizeof(EpdUnicodeInterval) > UINT32_MAX) {
+      LOG_ERR("SDCF", "Content-size glyph offset overflow");
+      file.close();
+      freeAll();
+      return false;
+    }
     computeStyleFileOffsets(s, dataOffset);
   }
 
-  // Optional font sizes must fit even when intervals cannot be shared. Reject
-  // before allocating, rather than temporarily loading a large CJK table.
+  // Count the actual compact, shared interval storage before allocating. This
+  // keeps large multilingual fonts eligible without relaxing heap reserves.
   if (leanContent_) {
     residentBytes += CONTENT_METRICS_CACHE_BYTES;
     if (residentBytes > residentLimit) {
@@ -759,10 +842,18 @@ bool SdCardFont::load(const char* path, const size_t residentLimit) {
       freeAll();
       return false;
     }
+    ContentIntervals tables[MAX_STYLES]{};
+    uint8_t tableCount = 0;
     for (const auto& s : styles_) {
       if (!s.present) continue;
-      residentBytes += size_t(s.header.intervalCount) * sizeof(EpdUnicodeInterval) +
-                       size_t(s.header.ligaturePairCount) * sizeof(EpdLigaturePair);
+      tables[tableCount] = {s.intervalsFileOffset, s.header.intervalCount, s.header.glyphCount};
+      size_t intervalBytes = 0;
+      if (!inspectContentIntervals(file, tables, tableCount++, intervalBytes)) {
+        file.close();
+        freeAll();
+        return false;
+      }
+      residentBytes += intervalBytes + size_t(s.header.ligaturePairCount) * sizeof(EpdLigaturePair);
       if (residentBytes > residentLimit) {
         LOG_DBG("SDCF", "Content size exceeds %zu-byte resident budget", residentLimit);
         file.close();
@@ -777,6 +868,19 @@ bool SdCardFont::load(const char* path, const size_t residentLimit) {
     }
     if (contentBitmapBytes_ > residentLimit - residentBytes) {
       LOG_DBG("SDCF", "Content size exceeds %zu-byte resident budget", residentLimit);
+      file.close();
+      freeAll();
+      return false;
+    }
+    // Inspect once, then decide admission before any resident-table allocation.
+    // The manager already allocated this object and separately reserves registration bytes.
+    const size_t remainingBytes = residentBytes + contentBitmapBytes_ - sizeof(SdCardFont);
+    // Same pool rule as the manager: these >512 B tables land in PSRAM when it exists.
+    const bool fits = psramHeapAvailable() ? MemoryBudget::canAllocatePsram(remainingBytes)
+                                           : ESP.getFreeHeap() >= freeHeapReserve + remainingBytes &&
+                                                 ESP.getMaxAllocHeap() >= maxAllocHeapReserve + remainingBytes;
+    if (!fits) {
+      LOG_DBG("SDCF", "Skipping content size: preserving heap reserve");
       file.close();
       freeAll();
       return false;
@@ -1012,7 +1116,7 @@ bool SdCardFont::readAdvance(uint32_t codepoint, uint8_t style, uint16_t* outAdv
   if (contentMetrics_) {
     const auto* glyph = contentGlyphMetrics(codepoint, styleIdx, glyphIndex);
     if (!glyph) return false;
-    *outAdvance = glyph->advanceX;
+    *outAdvance = glyph->glyph.advanceX;
     return true;
   }
 
@@ -1035,12 +1139,12 @@ bool SdCardFont::readAdvance(uint32_t codepoint, uint8_t style, uint16_t* outAdv
   return true;
 }
 
-const EpdGlyph* SdCardFont::contentGlyphMetrics(const uint32_t codepoint, const uint8_t styleIdx,
-                                                const int32_t glyphIndex) const {
+SdCardFont::ContentMetricsEntry* SdCardFont::contentGlyphMetrics(const uint32_t codepoint, const uint8_t styleIdx,
+                                                                 const int32_t glyphIndex) const {
   // Mix Unicode and style into seven high hash bits (128 fixed slots).
   const uint32_t hash = (codepoint ^ (uint32_t(styleIdx) << 21)) * 2654435761U;
   auto& entry = contentMetrics_[hash >> 25];
-  if (entry.codepoint == codepoint && entry.style == styleIdx) return &entry.glyph;
+  if (entry.codepoint == codepoint && entry.style == styleIdx) return &entry;
   HalFile file;
   if (!Storage.openFileForRead("SDCF", filePath_, file)) {
     LOG_ERR("SDCF", "Cannot open content font metrics");
@@ -1056,7 +1160,38 @@ const EpdGlyph* SdCardFont::contentGlyphMetrics(const uint32_t codepoint, const 
   }
   if (!glyphEntryValid(styles_[styleIdx], glyph, codepoint)) glyph = EpdGlyph{};
   entry = {codepoint, glyph, styleIdx};
-  return &entry.glyph;
+  return &entry;
+}
+
+void SdCardFont::prepareContentBitmaps() {
+  if (contentBitmapsAttempted_) return;
+  contentBitmapsAttempted_ = true;
+  if (!psramHeapAvailable() || !contentBitmapBytes_) return;
+  const uint16_t stride = std::min(contentBitmapBytes_, CONTENT_BITMAP_SLOT_MAX);
+  const size_t bytes = size_t(stride) * CONTENT_METRICS_CACHE_SIZE;
+  if (!MemoryBudget::canAllocatePsram(bytes)) {
+    LOG_DBG("SDCF", "Skipping content bitmap cache: preserving PSRAM reserve");
+    return;
+  }
+  // Font-lifetime, PSRAM-only storage: stack/internal RAM cannot hold up to
+  // 64KB. Small fonts use their actual largest glyph to reduce the allocation.
+  contentBitmaps_ = makePsramByteBufferNoThrow(bytes);
+  if (!contentBitmaps_) {
+    LOG_ERR("SDCF", "Cannot allocate content bitmap cache (%zu bytes); streaming glyphs", bytes);
+    return;
+  }
+  contentBitmapStride_ = stride;
+  LOG_DBG("SDCF", "Content bitmap cache: %zu bytes in PSRAM", bytes);
+}
+
+int SdCardFont::contentMetricsIndex(const EpdGlyph* glyph) const {
+  if (!contentMetrics_ || !glyph) return -1;
+  // Compare integer addresses before deriving an index: subtracting unrelated
+  // C++ pointers would be undefined for ordinary overflow/built-in glyphs.
+  const uintptr_t offset = reinterpret_cast<uintptr_t>(glyph) - reinterpret_cast<uintptr_t>(&contentMetrics_[0].glyph);
+  return offset < CONTENT_METRICS_CACHE_BYTES && offset % sizeof(ContentMetricsEntry) == 0
+             ? static_cast<int>(offset / sizeof(ContentMetricsEntry))
+             : -1;
 }
 
 // Adapted from CrossPoint #4091: reject damaged metadata before any bitmap read.
@@ -1083,7 +1218,8 @@ int SdCardFont::prewarm(const char* utf8Text, uint8_t styleMask, bool metadataOn
     for (uint8_t style = 0; style < MAX_STYLES; ++style) {
       if ((styleMask & (1 << style)) && !loadStyleLigatures(styles_[style])) return failPrewarm(-1);
     }
-    return 0;  // Exact metrics stream from SD; bitmaps reuse the fixed scratch.
+    if (!metadataOnly) prepareContentBitmaps();
+    return 0;  // PSRAM retains small glyphs; larger glyphs reuse the fixed scratch.
   }
 
   unsigned long startMs = millis();
@@ -1713,6 +1849,12 @@ void SdCardFont::clearCache() {
 
 void SdCardFont::releaseForLowMemory(const bool preserveAdvanceTable) {
   clearOverflow();
+  contentBitmaps_.reset();
+  contentBitmapStride_ = 0;
+  contentBitmapsAttempted_ = false;
+  if (contentMetrics_) {
+    for (size_t i = 0; i < CONTENT_METRICS_CACHE_SIZE; ++i) contentMetrics_[i].bitmapValid = false;
+  }
   if (!preserveAdvanceTable) {
     clearPersistentCache();
   }
@@ -1720,7 +1862,9 @@ void SdCardFont::releaseForLowMemory(const bool preserveAdvanceTable) {
   for (uint8_t i = 0; i < MAX_STYLES; i++) {
     if (!styles_[i].present) continue;
     freeStyleMiniData(styles_[i]);
-    freeStyleLigatures(styles_[i]);
+    // Optional-size ligatures belong to its budgeted resident data. Layout reads
+    // them without prewarming; dropping them here would change widths after a redraw.
+    if (!leanContent_) freeStyleLigatures(styles_[i]);
     freeStyleKernClasses(styles_[i]);
     applyGlyphMissCallback(i);
   }
@@ -2130,21 +2274,52 @@ const EpdGlyph* SdCardFont::onGlyphMiss(void* ctx, uint32_t codepoint) {
 
   if (self->metricsDepth_ && self->contentMetrics_) {
     const int32_t index = self->findGlobalGlyphIndex(s, codepoint);
-    return index < 0 ? nullptr : self->contentGlyphMetrics(codepoint, styleIdx, index);
+    const auto* entry = index < 0 ? nullptr : self->contentGlyphMetrics(codepoint, styleIdx, index);
+    return entry ? &entry->glyph : nullptr;
+  }
+  if (self->contentBitmaps_) {
+    const int32_t index = self->findGlobalGlyphIndex(s, codepoint);
+    auto* entry = index < 0 ? nullptr : self->contentGlyphMetrics(codepoint, styleIdx, index);
+    if (!entry) return nullptr;
+    const auto& glyph = entry->glyph;
+    if (glyph.dataLength <= self->contentBitmapStride_) {
+      if (!entry->bitmapValid) {
+        const size_t slot = static_cast<size_t>(entry - self->contentMetrics_.get());
+        HalFile file;
+        if (!Storage.openFileForRead("SDCF", self->filePath_, file)) {
+          LOG_ERR("SDCF", "Cannot open content bitmap");
+          return nullptr;
+        }
+        const bool ok = file.seekSet(s.bitmapFileOffset + glyph.dataOffset) &&
+                        file.read(self->contentBitmaps_.get() + slot * self->contentBitmapStride_, glyph.dataLength) ==
+                            glyph.dataLength;
+        file.close();
+        if (!ok) {
+          LOG_ERR("SDCF", "Cannot read content bitmap for U+%04X style %u", codepoint, styleIdx);
+          return nullptr;
+        }
+        entry->bitmapValid = true;
+      }
+      return &entry->glyph;
+    }
   }
 
   // The lean path shares one bitmap: only the most recently read slot still
   // owns valid pixels. Repeated metric/draw queries for that glyph reuse it.
+  auto* scratchOwner = self->contentScratchOwner_ ? self->contentScratchOwner_ : self;
   const uint32_t latest = (self->overflowNext_ + OVERFLOW_CAPACITY - 1) % OVERFLOW_CAPACITY;
   for (uint32_t i = 0; i < self->overflowCount_; i++) {
-    if (self->leanContent_ && i != latest) continue;
+    if (self->leanContent_ && (i != latest || scratchOwner->contentScratchUser_ != self)) continue;
     if (self->overflow_[i].codepoint == codepoint && self->overflow_[i].styleIdx == styleIdx) {
       return &self->overflow_[i].glyph;
     }
   }
 
   // A failed read may overwrite the shared scratch; do not reuse its old key.
-  if (self->leanContent_ && self->overflowCount_) self->overflow_[latest].codepoint = 0;
+  if (self->leanContent_) {
+    if (self->overflowCount_) self->overflow_[latest].codepoint = 0;
+    scratchOwner->contentScratchUser_ = nullptr;
+  }
 
   // Look up global glyph index via full intervals
   int32_t globalIdx = self->findGlobalGlyphIndex(s, codepoint);
@@ -2185,7 +2360,8 @@ const EpdGlyph* SdCardFont::onGlyphMiss(void* ctx, uint32_t codepoint) {
       file.close();
       return nullptr;
     }
-    tempBitmap = self->leanContent_ ? self->contentBitmap_.get() : new (std::nothrow) uint8_t[tempGlyph.dataLength];
+    tempBitmap =
+        self->leanContent_ ? scratchOwner->contentBitmap_.get() : new (std::nothrow) uint8_t[tempGlyph.dataLength];
     if (!tempBitmap) {
       LOG_ERR("SDCF", "Overflow: failed to allocate %u bytes for U+%04" PRIX32 " bitmap", tempGlyph.dataLength,
               codepoint);
@@ -2216,11 +2392,13 @@ const EpdGlyph* SdCardFont::onGlyphMiss(void* ctx, uint32_t codepoint) {
   self->overflow_[slot].bitmap = tempBitmap;
   self->overflow_[slot].codepoint = codepoint;
   self->overflow_[slot].styleIdx = styleIdx;
+  if (self->leanContent_) scratchOwner->contentScratchUser_ = self;
 
   return &self->overflow_[slot].glyph;
 }
 
 bool SdCardFont::isOverflowGlyph(const EpdGlyph* glyph) const {
+  if (contentMetricsIndex(glyph) >= 0) return true;
   for (uint32_t i = 0; i < overflowCount_; i++) {
     if (&overflow_[i].glyph == glyph) return true;
   }
@@ -2228,8 +2406,19 @@ bool SdCardFont::isOverflowGlyph(const EpdGlyph* glyph) const {
 }
 
 const uint8_t* SdCardFont::getOverflowBitmap(const EpdGlyph* glyph) const {
+  const int slot = contentMetricsIndex(glyph);
+  if (slot >= 0) {
+    return contentBitmaps_ && contentMetrics_[slot].bitmapValid
+               ? contentBitmaps_.get() + size_t(slot) * contentBitmapStride_
+               : nullptr;
+  }
   for (uint32_t i = 0; i < overflowCount_; i++) {
     if (&overflow_[i].glyph == glyph) {
+      if (leanContent_) {
+        const auto* owner = contentScratchOwner_ ? contentScratchOwner_ : this;
+        const uint32_t latest = (overflowNext_ + OVERFLOW_CAPACITY - 1) % OVERFLOW_CAPACITY;
+        if (owner->contentScratchUser_ != this || i != latest) return nullptr;
+      }
       return overflow_[i].bitmap;
     }
   }

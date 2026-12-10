@@ -975,6 +975,14 @@ Binary layout:
 - `[41-68]` `dayOfWeekSeconds[7]` (`uint32_t` LE each)
 - `[69-72]` `estimatedTimeLeftSeconds` (`uint32_t` LE, `0` means unavailable)
 
+## SD bitmap content-size identity
+
+SD `.cpfont` families with optional EPUB sizes include content-layout revision `1`
+in their combined reader font identity. Secondary-size ligatures remain resident
+through cache cleanup, so measurement and drawing use the same glyph substitutions.
+The new identity rebuilds existing full and partial layouts for these families;
+body-only and built-in font identities stay unchanged. No binary payload changes.
+
 ## `section.bin`
 
 ### Version 111
@@ -1719,7 +1727,7 @@ limits and lifecycle.
 
 ## `/.crossdink/font-catalog.bin`
 
-### Versions 1–2
+### Versions 1–3
 
 Disposable font metadata cache, shared by reader, settings and web font controls.
 The 24-byte little-endian header contains magic `0x46434931`, version, a 64-bit
@@ -1751,7 +1759,11 @@ including failed dedicated font uploads; USB Drive invalidates before handing
 the card to the host. Manage Fonts performs a full rescan; alternatively remove
 this cache to force reinspection after external same-length font changes.
 
-EPUB layout cache versions and identities are unchanged by this catalog.
+The reader's font identity includes the selected faces and their styles, so a
+change in the selected faces invalidates the affected EPUB layout cache.
+
+Version 3 rebuilds catalogs on scalable-font builds to apply filename style
+selection. Bitmap-only builds stay on version 2. The binary layout is unchanged.
 
 ## Server reading streak
 

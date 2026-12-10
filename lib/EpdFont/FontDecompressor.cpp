@@ -579,7 +579,11 @@ int FontDecompressor::prewarmGlyphTable(const EpdFontData* fontData, std::unique
     }
   }
 
-  // Step 4: For each unique group, decompress to temp buffer and extract needed glyphs
+  // Step 4: Reuse one call-local scratch buffer, bounded by the largest requested
+  // group (up to 64 KiB in generated fonts). Heap storage avoids a large stack or
+  // permanent RAM reservation; release before growing so two groups never coexist.
+  HeapByteBuffer tempBuf;
+  uint32_t tempCapacity = 0;
   uint32_t writeOffset = 0;
   int missed = 0;
 
@@ -587,7 +591,11 @@ int FontDecompressor::prewarmGlyphTable(const EpdFontData* fontData, std::unique
     uint16_t groupIdx = neededGroups[g];
     const EpdFontGroup& group = fontData->groups[groupIdx];
 
-    auto* tempBuf = static_cast<uint8_t*>(malloc(group.uncompressedSize));
+    if (!tempBuf || tempCapacity < group.uncompressedSize) {
+      tempBuf.reset();
+      tempBuf = makeDefaultByteBufferNoThrow(group.uncompressedSize);
+      tempCapacity = tempBuf ? group.uncompressedSize : 0;
+    }
     if (!tempBuf) {
       LOG_ERR("FDC", "Failed to allocate temp buffer (%lu bytes) for group %u", group.uncompressedSize, groupIdx);
       missed++;
@@ -597,8 +605,7 @@ int FontDecompressor::prewarmGlyphTable(const EpdFontData* fontData, std::unique
       stats.peakTempBytes = group.uncompressedSize;
     }
 
-    if (!decompressGroup(fontData, groupIdx, tempBuf, group.uncompressedSize)) {
-      free(tempBuf);
+    if (!decompressGroup(fontData, groupIdx, tempBuf.get(), group.uncompressedSize)) {
       missed++;
       continue;
     }
@@ -614,8 +621,6 @@ int FontDecompressor::prewarmGlyphTable(const EpdFontData* fontData, std::unique
       slot.glyphs[i].bufferOffset = writeOffset;
       writeOffset += glyph.dataLength;
     }
-
-    free(tempBuf);
   }
 
   LOG_DBG("FDC", "Prewarm: %u glyphs in %" PRIu32 " bytes from %u groups (%d missed)", glyphCount, writeOffset,
