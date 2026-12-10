@@ -43,7 +43,7 @@ struct Workspace {
   uint64_t uniqueBytes = 0;
   uint64_t progressDone = 0;
   uint64_t progressTotal = 0;
-  const AssetCatalog::Catalog* catalog = nullptr;
+  const AssetCatalog::Metadata* catalog = nullptr;
   const AssetCatalog::Entry* entry = nullptr;
   const AssetDownloadService::Endpoints* endpoints = nullptr;
   AssetDownloadService::Callbacks callbacks;
@@ -194,6 +194,7 @@ bool download(Workspace& w, const char* relative, uint32_t expected = 0, bool ve
   options.stageAsPart = true;
   options.requireBackupCleanup = true;
   options.checkFreeSpace = true;
+  options.httpReceiveBufferSize = 1024;
   options.maxBytes = FILE_LIMIT;
   options.expectedBytes = expected;
   options.maxRedirects = 2;
@@ -234,6 +235,7 @@ bool downloadIndex(Workspace& w, size_t index) {
     return false;
   }
   HttpDownloader::DownloadOptions options(false, false, [&] { return stopped(w); }, 1024);
+  options.httpReceiveBufferSize = 1024;
   options.maxBytes = FILE_LIMIT;
   options.maxRedirects = 2;
   options.allowUrl = AssetDownloadService::allowUrl;
@@ -438,7 +440,7 @@ bool complete(Workspace& w) {
   return ok && readClosed;
 }
 }  // namespace
-Result prepare(const AssetCatalog::Catalog& catalog, const AssetCatalog::Entry& entry,
+Result prepare(const AssetCatalog::Metadata& catalog, const AssetCatalog::Entry& entry,
                const AssetDownloadService::Endpoints& endpoints, const AssetDownloadService::Callbacks& callbacks) {
   // One bounded cold-operation workspace, not task-stack storage. Never contains
   // an archive/index body or a reference array; all are streamed/spooled to SD.

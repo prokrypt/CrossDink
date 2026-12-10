@@ -13,13 +13,15 @@
 using namespace AssetDownloadService;
 std::string response;
 std::function<void()> beforeValidation;
+std::function<void()> duringCompanions;
 int downloads = 0;
 bool cancelledTransfer = false;
 int companionPreparations = 0;
 Result companionResult = Result::Ok;
-Result AssetCompanionStore::prepare(const AssetCatalog::Catalog&, const AssetCatalog::Entry&, const Endpoints&,
+Result AssetCompanionStore::prepare(const AssetCatalog::Metadata&, const AssetCatalog::Entry&, const Endpoints&,
                                     const Callbacks&) {
   ++companionPreparations;
+  if (duringCompanions) duringCompanions();
   assert(downloads == 0 || companionResult == Result::Ok);
   return companionResult;
 }
@@ -28,9 +30,10 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
                                                              const std::string&, DownloadOptions options) {
   ++downloads;
   assert(companionPreparations > 0 && companionResult == Result::Ok);
-  assert(options.transport == Transport::ESP_HTTP);
+  assert(options.transport == Transport::ESP_HTTP && options.httpReceiveBufferSize == 1024);
   assert(options.stageAsPart && !options.preservePartial && !options.resumePartial);
   assert(options.checkFreeSpace && options.requireBackupCleanup);
+  assert(options.httpReceiveBufferSize == 1024);
   assert(options.bufferSize == 1024 && options.maxBytes == 262144 && options.maxRedirects == 2);
   assert(options.allowUrl(url, options.urlContext));
   if (options.shouldCancel && options.shouldCancel()) return ABORTED;
@@ -69,6 +72,7 @@ void reset() {
   downloads = 0;
   response = yaml;
   beforeValidation = {};
+  duringCompanions = {};
   cancelledTransfer = false;
   companionPreparations = 0;
   companionResult = Result::Ok;
@@ -96,6 +100,20 @@ void pinResponse(AssetCatalog::Entry& entry, const std::string& bytes) {
   response = bytes;
   entry.bytes = bytes.size();
   std::strcpy(entry.sha256, digest(bytes).c_str());
+}
+void selectedAssetTests(const Endpoints& endpoints) {
+  reset();
+  AssetCatalog::Selection selected;
+  {
+    auto full = std::make_unique<AssetCatalog::Catalog>(catalog());
+    static_cast<AssetCatalog::Metadata&>(selected) = *full;
+    selected.entry = full->entries[0];
+  }  // License/payload requests must work after releasing the parsed catalog.
+  assert(download(selected, selected.entry, endpoints, false) == Result::Ok);
+  Source source;
+  assert(discover(AssetCatalog::Kind::Translation, selected.entry, source) == Result::Ok &&
+         source.status == Status::Current);
+  assert(companionPreparations == 1 && downloads == 1);
 }
 void cleanupRetryTests(const Endpoints& endpoints) {
   // Include a noncanonical approved filename so recovery follows the selected
@@ -244,6 +262,7 @@ void macMetadataTests() {
 }
 
 int main() {
+  selectedAssetTests(Endpoints{"https://assets.example/", ""});
   macMetadataTests();
   sourceDiagnosticsTests();
   assert(digest("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");

@@ -870,6 +870,9 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
 
       downloadOptions.transport = useWolfSsl ? HttpDownloader::Transport::WOLFSSL : HttpDownloader::Transport::ESP_HTTP;
       downloadOptions.connection = useWolfSsl ? connection.get() : nullptr;
+      // Reuse a full TLS record buffer for bulk font payloads, as OPDS does.
+      // The SDK falls back to normal growth if the reservation cannot fit.
+      downloadOptions.reserveFullRecord = useWolfSsl;
       const unsigned long startMs = millis();
       result = HttpDownloader::downloadToFile(
           url, tempPath,
