@@ -435,12 +435,11 @@ bool ClipSelectionActivity::hasTextBuildMemory(const int from, const int to, con
   // snapshot() is internal RAM only. Buffers over 512 B try PSRAM first
   // (CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL), so a long clipping's text can live there.
   const auto psram = MemoryBudget::psramSnapshot();
-  if (budget.textCapacity >= 1024 && psram.maxAllocHeap > budget.textCapacity &&
-      heap.freeHeap > budget.temporaryBytes + 1024) {
+  if (budget.textCapacity >= 1024 && psram.maxAllocHeap > budget.textCapacity && heap.freeHeap > 1024) {
     return true;
   }
-  LOG_ERR("CLIP", "Low heap assembling selection (%u free, %u largest; %u text + %u temporary)", heap.freeHeap,
-          heap.maxAllocHeap, static_cast<unsigned>(budget.textCapacity), static_cast<unsigned>(budget.temporaryBytes));
+  LOG_ERR("CLIP", "Low heap assembling selection (%u free, %u largest; %u text)", heap.freeHeap, heap.maxAllocHeap,
+          static_cast<unsigned>(budget.textCapacity));
   return false;
 }
 
