@@ -13,6 +13,7 @@
 #include <PersistableStore.h>
 #include <ScalableBuiltins.h>
 #include <Serialization.h>
+#include <TiltSensitivity.h>
 #include <WifiTransmitPower.h>
 
 #include <algorithm>
@@ -645,7 +646,11 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
                                          info.valuePtr == &CrossPointSettings::displayStatusBarTextSize
                                      ? uint8_t{0}
                                      : this->*(info.valuePtr);
-    uint8_t value = doc[info.key] | fieldDefault;
+    // Sensitivity restores Normal for older exports and invalid values.
+    const uint8_t importDefault = info.valuePtr == &CrossPointSettings::tiltSensitivity
+                                      ? static_cast<uint8_t>(TiltSensitivity::NORMAL)
+                                      : fieldDefault;
+    uint8_t value = doc[info.key] | importDefault;
     // CrossPoint stores normal spacing as 100%; CrossDink stores it as level 0.
     // Keep native levels intact, including files at the legacy path.
     if (importingCrossPoint && info.valuePtr == &CrossPointSettings::wordSpacing && value == 100) {
@@ -675,7 +680,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
                !(strcmp(info.key, "fontSize") == 0 && doc["sdFontFamilyName"].is<const char*>() &&
                  doc["sdFontFamilyName"].as<const char*>()[0] != '\0' && value >= MIN_READER_FONT_POINT_SIZE) &&
                !isEnumRawValueAllowed(info, value)) {
-      value = defaultEnumRawValue(info, fieldDefault);
+      value = defaultEnumRawValue(info, importDefault);
       needsResave = true;
     } else if (info.type == SettingType::TOGGLE) {
       value = clamp(value, 2, fieldDefault);

@@ -43,6 +43,11 @@ Version 5 adds signed `characterSpacing` (-5..5) after the source file size in
 the index header. A changed spacing value or older version rebuilds pagination.
 ## `/.crossdink/home_carousel_cache_<index>.bin`
 
+### Version 10
+
+Lift the carousel artwork to leave room for the reading details above the menu.
+Version 9 snapshots rebuild automatically; the binary layout is unchanged.
+
 ### Version 9
 
 Each Lyra Carousel position has a disposable snapshot containing only cover

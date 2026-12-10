@@ -635,7 +635,7 @@ void ActivityManager::renderTaskLoop() {
     } else if (currentActivity) {
       HalPowerManager::Lock powerLock;  // Ensure we don't go into low-power mode while rendering
       // Apply Night Mode to each activity's normal-polarity frame. SleepActivity
-      // preserves it only for Quick Resume and clears it for other sleep screens.
+      // preserves it for retained pages and clears it for generated sleep screens.
       display.setInverted(SETTINGS.screenInverted != 0);
       taskENTER_CRITICAL(&renderStateMux);
       const bool waiterPending = waitingTaskHandle != nullptr;
@@ -889,6 +889,10 @@ void ActivityManager::loop() {
     mappedInput.setPowerAsConfirmInReaderMode(false);
   }
 
+  processPendingActivities();
+}
+
+void ActivityManager::processPendingActivities() {
   // A deferred full-stack replace waits until its requester has popped and every
   // result handler has settled, then runs as an ordinary Replace.
   while (pendingAction != PendingAction::None || (afterReturnActivity && afterReturnOwnerExited)) {
@@ -1469,7 +1473,10 @@ void ActivityManager::goToSleep(bool fromTimeout) {
     return;
   }
   replaceActivity(std::move(sleepActivity));
-  loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this returns
+  // Input capture has stopped. Do not poll the outgoing activity again: the
+  // fallback input state can still hold the Power press from boot, turning a
+  // short sleep press into a long-press shortcut. onExit still saves progress.
+  processPendingActivities();  // Sleep renders synchronously in onEnter before the caller powers down.
 }
 
 void ActivityManager::exitAllActivities() {

@@ -1043,10 +1043,16 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
   };
 
   constexpr int itemGap = 8;
-  const int leftEdge =
-      (top ? std::max(marginLeft, StatusBarMetrics::sideInset) : marginLeft + metrics.statusBarHorizontalMargin + 1);
-  const int rightEdge = screenWidth - (top ? std::max(marginRight, StatusBarMetrics::sideInset)
-                                           : marginRight + metrics.statusBarHorizontalMargin);
+  int leftEdge =
+      top ? std::max(marginLeft, StatusBarMetrics::sideInset) : marginLeft + metrics.statusBarHorizontalMargin + 1;
+  int rightEdge = screenWidth - (top ? std::max(marginRight, StatusBarMetrics::sideInset)
+                                     : marginRight + metrics.statusBarHorizontalMargin);
+  if (content.horizontalBounds) {
+    // A header can be narrower than the screen because of button-hint gutters.
+    leftEdge = std::max(leftEdge, content.horizontalBounds->x + StatusBarMetrics::sideInset);
+    rightEdge = std::min(rightEdge,
+                         content.horizontalBounds->x + content.horizontalBounds->width - StatusBarMetrics::sideInset);
+  }
   const int available = std::max(0, rightEdge - leftEdge);
 
   if (config.centered) {
@@ -1056,8 +1062,10 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
     std::array<int, ReaderStatusBarConfig::SLOT_COUNT> itemWidths{};
     for (unsigned i = 0; i < itemWidths.size(); ++i) itemWidths[i] = measureItem(items[i], available);
     const char* glyph = readerStatusBarSeparatorGlyph(config.separator);
+    const int groupCenterX =
+        content.horizontalBounds ? content.horizontalBounds->x + content.horizontalBounds->width / 2 : screenWidth / 2;
     const int separatorWidth = renderer.getTextWidth(fontId, glyph);
-    auto group = layoutCenteredReaderStatusBarItems(leftEdge, rightEdge, screenWidth / 2, itemWidths, separatorWidth,
+    auto group = layoutCenteredReaderStatusBarItems(leftEdge, rightEdge, groupCenterX, itemWidths, separatorWidth,
                                                     bookmarkReserve);
     // Ellipsized text ends short of its trimmed slot; lay out again on the drawn widths so no gap is left.
     bool trimmed = false;
@@ -1078,7 +1086,7 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
       trimmed = true;
     }
     if (trimmed) {
-      group = layoutCenteredReaderStatusBarItems(leftEdge, rightEdge, screenWidth / 2, itemWidths, separatorWidth,
+      group = layoutCenteredReaderStatusBarItems(leftEdge, rightEdge, groupCenterX, itemWidths, separatorWidth,
                                                  bookmarkReserve);
     }
     for (unsigned i = 0; i < items.size(); ++i) {
@@ -1112,7 +1120,10 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
   if (centerWidth > 0) {
     const int width = measureItem(centerItem, centerWidth);
     if (width > 0) {
-      const int centeredX = std::clamp((screenWidth - width) / 2, placement.centerLeft, placement.centerRight - width);
+      const int centerX = content.horizontalBounds
+                              ? content.horizontalBounds->x + (content.horizontalBounds->width - width) / 2
+                              : (screenWidth - width) / 2;
+      const int centeredX = std::clamp(centerX, placement.centerLeft, placement.centerRight - width);
       drawItem(centerItem, centeredX, width, false);
     }
   }

@@ -48,6 +48,8 @@ struct ReaderStatusBarContent {
   bool darkMode = false;
   int edgePadding = 0;
   int previewOriginY = -1;
+  // Narrows the bar to a header that leaves room for button-hint gutters.
+  const Rect* horizontalBounds = nullptr;
 };
 
 enum class ThemeTabBarAppearance : uint8_t {
