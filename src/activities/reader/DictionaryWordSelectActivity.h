@@ -154,8 +154,18 @@ class DictionaryWordSelectActivity final : public Activity {
   void showTouchSelectionActions(std::string phrase, size_t wordCount);
   TextSelectionOverlay::Layout touchSelectionLayout() const;
   bool handleTouchSelection();
+  bool beginTouchPress(const TextSelectionOverlay::Layout& layout, int x, int y);
+  void resetTouchDragTracking(int x, int y);
+  void sampleTouchDrag();
+  void updateTouchDrag();
+  bool isWithinSelectedPageEndDwellSlop(int x, int y) const;
   void performTouchSelectionAction(int action);
   void drawTouchSelection() const;
+  int touchDragX_ = 0;
+  int touchDragY_ = 0;
+  bool touchDragReleased_ = false;
+  bool touchPressPending_ = false;
+  bool touchTapPending_ = false;
 #endif
   bool touchDragLookup_ = false;
   bool touchDragHasMoved_ = false;
@@ -223,5 +233,5 @@ class DictionaryWordSelectActivity final : public Activity {
   bool appendText(const char* text, size_t length, uint16_t& offset);
   bool appendMergedText(const char* first, size_t firstLength, const char* second, size_t secondLength,
                         uint16_t& offset);
-  bool appendWord(WordSelectNavigator::WordInfo word);
+  bool appendWord(WordSelectNavigator::WordInfo word, int16_t rowY);
 };
