@@ -1,2 +1,0 @@
-Fixed:
-A short Power press at sleep no longer fires a long-press shortcut from a stale boot hold; Page Overlay sleep keeps Night Mode colors; reading-stats icons show on rotated screens; reader status bars are easier to tap; Back swipe works in Browse Files; Back from a footnote no longer exits to Home while the page is redrawing, and button devices show a Back hint in footnotes; slider button hints show their step size.

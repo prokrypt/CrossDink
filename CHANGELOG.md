@@ -97,6 +97,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - EPUB preformatted verse keeps its line breaks and indentation, and inline redactions render as black bars.
 - Reader menus and the frontlight panel show the book or chapter time left after book progress when that estimate is on the status bar; the estimate relearns reading pace after a layout change while keeping the last estimate on screen, and changing the image mode lays the chapter out again.
 - Reading sessions sent to the stats server now include the book position where each session started and ended.
+- Tilt Sensitivity (Low, Normal, High) in Controls for tilt page turns; Normal keeps the current threshold.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
@@ -337,6 +338,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - SD fonts: optional EPUB sizes keep stable layouts and scan each file once, publisher font styles and font prewarm use less memory, and scalable font files named -Regular/-Bold/-Italic/-BoldItalic get those styles even when their metadata disagrees.
 - Dictionary finds words that share a prefix with their neighbours and resolves synonyms on dictionaries without desktop indexes, and the Library no longer lists files from the root fonts, dictionaries, plugins, sleep and sleep-overlay folders.
 - Language downloads free the catalog and payload scratch before fetching licenses and use smaller receive buffers, font downloads reuse one TLS record buffer, and the web uploader keeps artwork detail with Inky-style contrast and portrait sizing.
+- A short Power press at sleep no longer fires a long-press shortcut from a stale boot hold; Page Overlay sleep keeps Night Mode colors; reading-stats icons show on rotated screens; reader status bars are easier to tap; Back swipe works in Browse Files; Back from a footnote no longer exits to Home while the page is redrawing, and button devices show a Back hint in footnotes; slider button hints show their step size.
+- Lyra Carousel artwork sits higher so reading details clear the menu, and the Bookmarks icon on Home is an outline that matches the other menu icons.
 
 ### Added
 
