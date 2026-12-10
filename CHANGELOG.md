@@ -340,6 +340,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Language downloads free the catalog and payload scratch before fetching licenses and use smaller receive buffers, font downloads reuse one TLS record buffer, and the web uploader keeps artwork detail with Inky-style contrast and portrait sizing.
 - A short Power press at sleep no longer fires a long-press shortcut from a stale boot hold; Page Overlay sleep keeps Night Mode colors; reading-stats icons show on rotated screens; reader status bars are easier to tap; Back swipe works in Browse Files; Back from a footnote no longer exits to Home while the page is redrawing, and button devices show a Back hint in footnotes; slider button hints show their step size.
 - Lyra Carousel artwork sits higher so reading details clear the menu, and the Bookmarks icon on Home is an outline that matches the other menu icons.
+- Clippings keep authored spaces (including after line-end hyphens and between tracked style fragments) and authored hyphens; Delete is offered while viewing a clipping (Previous button, or a Delete button on touch); text selection handles are easier to grab and follow the finger while the screen refreshes.
 
 ### Added
 
