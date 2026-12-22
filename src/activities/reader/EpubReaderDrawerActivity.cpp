@@ -2786,6 +2786,8 @@ void EpubReaderDrawerActivity::renderPreviewWithAntiAliasing(const int previewFo
   if (!previewModel || !previewModel->valid()) return;
 
   const ReaderSettingsDraft previewSettings = draft;
+  // A Night Mode page with gray images leaves this on: it would read text masks as images.
+  renderer.setInvertedImageGray(false);
   // The BW refresh has already drawn the reader preview and drawer. Re-render
   // only preview text into the grayscale planes so the drawer stays crisp.
   ReaderUtils::renderAntiAliased(
