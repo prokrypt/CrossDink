@@ -338,9 +338,8 @@ void drawPerBookStatsCard(const GfxRenderer& renderer, const int x, const int y,
   }
   drawStatCell(renderer, x + thirdW, thirdW, y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_TIME_LEFT));
 
-  snprintf(buf, sizeof(buf), "%.1f", readingPagesPerMinute(stats.totalPagesTurned, stats.totalReadingSeconds));
-  drawStatCell(renderer, x + thirdW * 2, thirdW, y + layout.topCardTitleH + rowH, rowH, buf,
-               tr(STR_STATS_PAGES_PER_MIN));
+  const char* const speedLabel = stats.formatReadingSpeed(buf, sizeof(buf));
+  drawStatCell(renderer, x + thirdW * 2, thirdW, y + layout.topCardTitleH + rowH, rowH, buf, speedLabel);
 
   if (!showRtcStats) {
     return;

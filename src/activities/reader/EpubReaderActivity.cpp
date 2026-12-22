@@ -711,6 +711,32 @@ uint16_t countVisiblePageWords(const Page& page) {
   return count;
 }
 
+// Words on a page for the WPM estimate: laid-out text only, no SD or heap work. None for a page
+// with table text or a script that needs segmentation, where layout tokens are not words.
+ReadingSpeedPageWords countReadingSpeedWords(const Page& page, const bool continuesWord) {
+  ReadingSpeedWordCounter counter(continuesWord);
+  const bool complete = forEachPageTextLine(page, [&counter](const PageTextLine& line) {
+    if (line.isTableText) return false;
+    counter.beginLine();
+    const auto& block = *line.block;
+    for (uint16_t i = 0; i < block.wordCount(); ++i) {
+      if (block.wordHidden(i)) continue;
+      const char* text = block.wordText(i);
+      const auto* cursor = reinterpret_cast<const uint8_t*>(text);
+      bool spaceOnly = *cursor != 0;
+      while (*cursor) {
+        const uint32_t cp = utf8NextCodepoint(&cursor);
+        if (readingSpeedNeedsSegmentation(cp)) return false;
+        spaceOnly &= cp <= ' ' || cp == 0x00A0 || (cp >= 0x2000 && cp <= 0x200A) || cp == 0x202F || cp == 0x3000;
+      }
+      counter.addToken((i > 0 && block.wordHasSpaceBefore(i)) || spaceOnly, utf8ContainsLookupCharacter(text),
+                       block.wordEndsWithInsertedHyphen(i));
+    }
+    return true;
+  });
+  return complete ? counter.result() : ReadingSpeedPageWords{};
+}
+
 // A view over two already-loaded pages; words are visited without copying text.
 struct AdjacentClippingPages {
   const Page& first;
@@ -1836,7 +1862,8 @@ void EpubReaderActivity::pauseReadingPaceTimer(const char* reason) {
     recordCurrentPageReadingTime(reason);
   }
   pageShownAtMs = 0UL;
-  paceSampleWarmupPending = true;
+  // The resumed timer covers only part of the page, but WPM counts all its words.
+  armReadingPaceWarmup(reason);
 }
 
 void EpubReaderActivity::commitReadingStatsSession() {
@@ -1861,6 +1888,7 @@ void EpubReaderActivity::syncStatsTrackingState() {
     }
   }
   statsTrackingActive = enabled;
+  sessionReadingSpeed = {};
   sessionReadingSeconds = 0;
   dailyReadingSession.reset();
   readingSessionDates.reset();
@@ -1934,7 +1962,11 @@ bool EpubReaderActivity::handleQuickLockUnlock(const QuickLockTrigger trigger) {
   return false;
 }
 
-void EpubReaderActivity::armReadingPaceWarmup(const char*) { paceSampleWarmupPending = true; }
+void EpubReaderActivity::armReadingPaceWarmup(const char*) {
+  paceSampleWarmupPending = true;
+  readingSpeedWarmupPending = true;
+  readingSpeedContinuation = false;
+}
 
 bool EpubReaderActivity::forwardPageReadElapsed(uint32_t& seconds, const char*) const {
   seconds = 0;
@@ -2654,7 +2686,7 @@ void EpubReaderActivity::onEnter() {
     APP_STATE.saveToFile();
   } else {
     EpubReaderUtils::Progress progress;
-    if (EpubReaderUtils::loadProgress(*epub, progress)) {
+    if (EpubReaderUtils::loadProgressForReader(*epub, progress)) {
       progressLoaded = true;
       currentSpineIndex = progress.spineIndex;
       nextPageNumber = progress.pageNumber;
@@ -6094,6 +6126,10 @@ void EpubReaderActivity::resetReadingPaceData() {
   const uint16_t oldCount = stats.paceSampleCount;
 #endif
   resetPageReadingPace();
+  // Only an explicit reset clears the WPM totals: a layout change keeps them, they do not count pages.
+  paceDirty = paceDirty || stats.readingSpeed.samples != 0;
+  stats.readingSpeed = {};
+  sessionReadingSpeed = {};
   if (epub) {
     epub->setupCacheDir();
     ReaderExitSave::flushStats();  // held stats from the last close land first
@@ -6121,6 +6157,7 @@ void EpubReaderActivity::resetCurrentBookStatsAfterDelete() {
   sessionStartPaceSampleCount = 0;
   pendingReadFolderMove = false;
   readingSessionDates.reset();
+  sessionReadingSpeed = {};
   armReadingPaceWarmup("book_stats_delete");
   initializeCompletionPromptTrigger();
 }
@@ -7144,9 +7181,21 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn, const char* source) {
     const bool paceWarmup = paceSampleWarmupPending;
     uint32_t forwardReadSeconds = 0;
     const bool shouldRecordForwardRead = forwardPageReadElapsed(forwardReadSeconds, source);
+    if (statsTrackingActive && shouldRecordForwardRead && source && strcmp(source, "auto") != 0 &&
+        forwardReadSeconds >= MIN_READING_PACE_SAMPLE_SECONDS &&
+        forwardReadSeconds <= SETTINGS.getReadingIdleTimeThresholdSeconds()) {
+      // WPM includes chapter-ending pages, which the page pace below skips, so it has its own warm-up.
+      if (!readingSpeedWarmupPending) {
+        stats.readingSpeed.record(readingSpeedPageWords.words, forwardReadSeconds);
+        sessionReadingSpeed.record(readingSpeedPageWords.words, forwardReadSeconds);
+      }
+      readingSpeedWarmupPending = false;
+    }
     recordCurrentPageReadingTime(source);
     const bool exitingChapter =
         section && !section->isBuilding() && section->pageCount > 0 && section->currentPage >= section->pageCount - 1;
+    readingSpeedContinuation = !exitingChapter && readingSpeedPageWords.endsWithInsertedHyphen;
+    readingSpeedPageWords = {};  // a turn queued before the next page is drawn has no words to count
     // Advance within the section while there are (or may still be) more pages: either a built
     // page ahead, or the section is still building (windowed), in which case more pages exist
     // beyond the current watermark and render()'s ensure-built pump will lay them out. Only when
@@ -8065,6 +8114,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
 
     const int renderFontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
+    readingSpeedPageWords =
+        statsTrackingActive && !activeFootnotePreview && readingSpeedHasWordBoundaries(epub->getLanguage())
+            ? countReadingSpeedWords(*p, readingSpeedContinuation)
+            : ReadingSpeedPageWords{};
     const uint32_t pageStartMs = millis();
     const bool pageShown = renderContents(std::move(p), renderFontId, layout.marginTop, layout.marginRight,
                                           layout.marginBottom, layout.marginLeft, /*updatePanel=*/true, prerendered);
@@ -8098,6 +8151,8 @@ void EpubReaderActivity::render(RenderLock&& lock) {
                                                                       : ReadingSessionJournal::UNKNOWN_PROGRESS;
       pluginEvents.rendered(static_cast<int>(std::max(0.0f, percent) * 100));
     }
+    // A redraw of the page being read restarts its timer: too short for all its words.
+    if (pageShownAtMs != 0UL) readingSpeedWarmupPending = true;
     pageShownAtMs = activeFootnotePreview ? 0UL : millis();
     startDailyReadingInterval();
   }
@@ -8541,6 +8596,7 @@ void EpubReaderActivity::checkpointReadingStatsBeforeRestart() {
   if (!epub || !statsTrackingActive) return;
   // A paused timer (menu, drawer) stays paused: its resume re-arms the page clock.
   const bool timerRunning = pageShownAtMs != 0UL;
+  readingSpeedWarmupPending = true;  // the page clock restarts mid-page
   recordCurrentPageReadingTime("restart_checkpoint");
   if (sessionReadingSeconds == 0 && !pendingStatsCommit) {
     if (timerRunning) pageShownAtMs = millis();
@@ -9707,6 +9763,10 @@ void EpubReaderActivity::renderStatusBar(const bool keep) const {
                                     formatTimeLeftLabel(chapterTime, sizeof(chapterTime), false)
                                 ? chapterTime
                                 : nullptr;
+  if (!activeFootnotePreview && statsTrackingActive) {
+    if (uses(ReaderStatusBarItem::SessionWpm)) content.sessionWpm = sessionReadingSpeed.wordsPerMinute();
+    if (uses(ReaderStatusBarItem::BookWpm)) content.bookWpm = stats.readingSpeed.wordsPerMinute();
+  }
   content.bookmarked = bookmarked;
   content.showProgress = !activeFootnotePreview;
   content.pageCountEstimated = pageCountEstimated;
@@ -9724,6 +9784,12 @@ void EpubReaderActivity::renderStatusBar(const bool keep) const {
         keepStatusText(renderer, content.timeLeftChapter, keptStatus.timeLeftChapter,
                        sizeof(keptStatus.timeLeftChapter));
     if (!content.bookTitle) keptStatus.content.bookTitle = nullptr;
+    if (content.sessionWpm) keptStatus.content.sessionWpm = 0;  // a reopen starts a new session
+    if (content.sessionWpm || content.bookWpm) {
+      char label[48];  // only checked: the label's glyphs must be built in too
+      keptStatus.filled =
+          keptStatus.filled && keepStatusText(renderer, tr(STR_STATUS_BAR_WPM_PENDING), label, sizeof(label));
+    }
   }
 #if !CROSSDINK_APP_CAP_TOUCH
   // After the kept copy: horizontalBounds points at this frame's local rect.

@@ -217,6 +217,12 @@ device model and build.
 
 - **Refresh Frequency**: Set how often the screen does a full refresh while reading to reduce ghosting; options are every 1, 5, 10, 15, or 30 pages.
 
+- **Dark Mode Schedule** (on devices with a real-time clock): Turn **Dark Mode**
+  on and off at set times. Pick **Turn On At** and **Turn Off At** in local time;
+  the window can cross midnight, and equal times switch nothing. A manual change
+  lasts until the next set time. A change that falls during sleep is applied when
+  the device wakes.
+
 - **UI Theme**: Set which UI theme to use:
   - "Classic" - The original CrossDink theme
   - "Minimal" - A minimal theme with a large book cover
@@ -330,6 +336,7 @@ Book Cache** does not reset these choices.
   - Progress Bar Thickness - Set the thickness of the progress bar
   - Title - Display the chapter or book title
   - Time Left - Display the estimated reading time left for the book or chapter
+  - Session WPM / Book WPM - Display your words per minute since you opened the book, or over all your reading of it (EPUB only)
   - Battery - Show/Hide the battery indicator
   - XTC Status Bar - Show/Hide a status bar for XTC files
   - Center Status Bar - Under **Options**, draw the bar's items as one centered

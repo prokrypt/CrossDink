@@ -57,6 +57,10 @@ namespace {
 //   [69-72]  estimatedTimeLeftSeconds  uint32_t LE, 0 means unavailable
 //
 // Binary layout v6 (75 bytes): v5 fields plus paceFractionMillis at [73-74].
+// This reader's file appends the EPUB reading speed totals (85 bytes): words [75-78],
+// seconds [79-82], samples [83-84]. Still version 6 under the same name: builds that
+// predate them read the first 75 bytes. They cannot order 93-byte slots, so a rollback
+// may come up one save old, never older.
 static constexpr uint8_t STATS_FILE_VERSION = 6;
 static constexpr uint8_t STATS_FILE_VERSION_V5 = 5;
 static constexpr uint8_t STATS_FILE_VERSION_V2 = 2;
@@ -68,7 +72,8 @@ static constexpr int STATS_FILE_SIZE_V2 = 12;
 static constexpr int STATS_FILE_SIZE_V3 = 16;
 static constexpr int STATS_FILE_SIZE_V4 = 69;
 static constexpr int STATS_FILE_SIZE_V5 = 73;
-static constexpr int STATS_FILE_SIZE = 75;
+static constexpr int STATS_FILE_SIZE_V6 = 75;
+static constexpr int STATS_FILE_SIZE = 85;
 static_assert(STATS_FILE_SIZE <= two_slot::MAX_PAYLOAD_BYTES, "stats slot exceeds two_slot buffers");
 static constexpr uint16_t MAX_PACE_SAMPLE_COUNT = 1000;
 static constexpr uint8_t FLAG_START_DATE_MANUAL = 1u << 0;
@@ -91,15 +96,20 @@ bool validPaceFraction(const uint8_t* data) {
   return fraction < 1000 && (readLe16(data, 12) != UINT16_MAX || fraction == 0);
 }
 
+// The part of a payload this build reads; bytes appended by a newer build are ignored.
+size_t usedSize(const size_t size) {
+  return size >= STATS_FILE_SIZE ? STATS_FILE_SIZE : std::min(size, static_cast<size_t>(STATS_FILE_SIZE_V6));
+}
+
 // Every layout load() understands; anything else falls through to the other slot.
 bool isKnownLayout(const uint8_t* data, const size_t size) {
-  const size_t n = std::min(size, static_cast<size_t>(STATS_FILE_SIZE));
+  const size_t n = usedSize(size);
   return (n == STATS_FILE_SIZE_V1 && data[0] == STATS_FILE_VERSION_V1) ||
          (n == STATS_FILE_SIZE_V2 && data[0] == STATS_FILE_VERSION_V2) ||
          (n == STATS_FILE_SIZE_V3 && data[0] == STATS_FILE_VERSION_V3) ||
          (n == STATS_FILE_SIZE_V4 && data[0] == STATS_FILE_VERSION_V4) ||
          (n == STATS_FILE_SIZE_V5 && data[0] == STATS_FILE_VERSION_V5) ||
-         (n == STATS_FILE_SIZE && data[0] == STATS_FILE_VERSION && validPaceFraction(data));
+         (n >= STATS_FILE_SIZE_V6 && data[0] == STATS_FILE_VERSION && validPaceFraction(data));
 }
 
 // This reader's copy, stats_v6_<readerId>.bin (util/StatsStorage.h); "" without a device identity.
@@ -131,10 +141,9 @@ size_t readMigrationSource(const std::string& cachePath, uint8_t* data) {
     const std::string backupPath = previousPath + ".bak";
     if (!Storage.exists(previousPath.c_str()) && !Storage.exists(backupPath.c_str())) continue;
     // Only a file of the version's own size plus the trailer is a slot record.
-    const size_t slotSize = version == STATS_FILE_VERSION ? STATS_FILE_SIZE : STATS_FILE_SIZE_V5;
+    const size_t slotSize = version == STATS_FILE_VERSION ? STATS_FILE_SIZE_V6 : STATS_FILE_SIZE_V5;
     const size_t n =
-        std::min(two_slot::read("STATS", previousPath.c_str(), backupPath.c_str(), slotSize, isKnownLayout, data),
-                 static_cast<size_t>(STATS_FILE_SIZE));
+        usedSize(two_slot::read("STATS", previousPath.c_str(), backupPath.c_str(), slotSize, isKnownLayout, data));
     if (n == 0) continue;
     LOG_DBG("STATS", "Migrating %s", previousName.c_str());
     return n;
@@ -144,7 +153,7 @@ size_t readMigrationSource(const std::string& cachePath, uint8_t* data) {
   FsFile f;
   if (!Storage.exists(legacyPath.c_str()) || !Storage.openFileForRead("STATS", legacyPath, f)) return 0;
   LOG_DBG("STATS", "Migrating legacy %s", LEGACY_STATS_FILE_NAME);
-  const int n = f.read(data, STATS_FILE_SIZE);
+  const int n = f.read(data, STATS_FILE_SIZE_V6);
   f.close();
   return n > 0 ? static_cast<size_t>(n) : 0;
 }
@@ -200,9 +209,8 @@ bool BookReadingStats::loadForUpload(const std::string& cachePath, BookReadingSt
   uint8_t data[two_slot::MAX_PAYLOAD_BYTES] = {};
   const std::string statsPath = localStatsPath(cachePath);
   if (statsPath.empty()) return false;
-  int n = static_cast<int>(std::min(
-      two_slot::read("STATS", statsPath.c_str(), (statsPath + ".bak").c_str(), STATS_FILE_SIZE, isKnownLayout, data),
-      static_cast<size_t>(STATS_FILE_SIZE)));
+  int n = static_cast<int>(usedSize(two_slot::read("STATS", statsPath.c_str(), (statsPath + ".bak").c_str(),
+                                                   STATS_FILE_SIZE, isKnownLayout, data, STATS_FILE_SIZE_V6)));
   if (n == 0) {
     n = static_cast<int>(readMigrationSource(cachePath, data));
     if (n == 0) return false;
@@ -227,10 +235,10 @@ bool BookReadingStats::loadForUpload(const std::string& cachePath, BookReadingSt
     return true;
   }
 
-  if ((n != STATS_FILE_SIZE && n != STATS_FILE_SIZE_V5 && n != STATS_FILE_SIZE_V4) ||
+  if ((n < STATS_FILE_SIZE_V6 && n != STATS_FILE_SIZE_V5 && n != STATS_FILE_SIZE_V4) ||
       (n == STATS_FILE_SIZE_V4 && data[0] != STATS_FILE_VERSION_V4) ||
       (n == STATS_FILE_SIZE_V5 && data[0] != STATS_FILE_VERSION_V5) ||
-      (n == STATS_FILE_SIZE && data[0] != STATS_FILE_VERSION)) {
+      (n >= STATS_FILE_SIZE_V6 && data[0] != STATS_FILE_VERSION)) {
     LOG_DBG("STATS", "Stats missing or version mismatch, starting fresh");
     return false;
   }
@@ -252,13 +260,17 @@ bool BookReadingStats::loadForUpload(const std::string& cachePath, BookReadingSt
   if (n >= STATS_FILE_SIZE_V5) {
     stats.estimatedTimeLeftSeconds = readLe32(data, 69);
   }
-  if (n == STATS_FILE_SIZE) {
+  if (n >= STATS_FILE_SIZE_V6) {
     if (!validPaceFraction(data)) {
       LOG_ERR("STATS", "Invalid fractional reading pace");
       stats = {};
       return false;
     }
     stats.paceFractionMillis = readLe16(data, 73);
+  }
+  if (n == STATS_FILE_SIZE) {
+    const BookReadingSpeed speed{readLe32(data, 75), readLe32(data, 79), readLe16(data, 83)};
+    if (speed.isValid()) stats.readingSpeed = speed;
   }
   return true;
 }
@@ -308,6 +320,15 @@ void BookReadingStats::formatDuration(uint32_t seconds, char* buf, size_t len) {
     snprintf(buf, len, "%luh %lu%s", static_cast<unsigned long>(hours), static_cast<unsigned long>(minutes),
              tr(STR_STATS_MINUTE_SUFFIX));
   }
+}
+
+const char* BookReadingStats::formatReadingSpeed(char* buf, const size_t len) const {
+  if (const uint32_t wpm = readingSpeed.wordsPerMinute()) {
+    snprintf(buf, len, "%lu", static_cast<unsigned long>(wpm));
+    return tr(STR_STATS_EST_WPM);
+  }
+  snprintf(buf, len, "%.1f", readingPagesPerMinute(totalPagesTurned, totalReadingSeconds));
+  return tr(STR_STATS_PAGES_PER_MIN);
 }
 
 void BookReadingStats::setCompleted(const bool completed) {
@@ -364,9 +385,12 @@ bool BookReadingStats::save(const std::string& cachePath) const {
   }
   writeLe32(data, 69, estimatedTimeLeftSeconds);
   writeLe16(data, 73, paceFractionMillis);
+  writeLe32(data, 75, readingSpeed.words);
+  writeLe32(data, 79, readingSpeed.seconds);
+  writeLe16(data, 83, readingSpeed.samples);
 
   // Reader exit saves unconditionally; a quick open-and-close writes nothing.
-  return two_slot::write("STATS", statsPath.c_str(), backupPath.c_str(), data, sizeof(data));
+  return two_slot::write("STATS", statsPath.c_str(), backupPath.c_str(), data, sizeof(data), STATS_FILE_SIZE_V6);
 }
 
 bool BookReadingStats::remove(const std::string& cachePath) {
