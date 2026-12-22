@@ -106,6 +106,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Hold a book cover on Home to open that book's action menu (touch readers).
 - Text Darkness (Reader settings and per book) makes anti-aliased text darker; dictionaries packed as `.dict.dz` work without unpacking; Long-Press Text chooses between looking the word up, starting a clipping, or asking; a word missing from the current dictionary can be searched in the other installed ones; About shows the FreeInk SDK commit.
 - **Prepare Books While Charging**: choose a folder in **Settings > System**, and while the reader is asleep and plugged in it indexes the book you are reading, your recent books and the EPUBs in that folder, so they open without an Indexing wait. Finished books are skipped, waking or unplugging the reader stops it, and it is off by default.
+- Ruled Lines (Reader font settings and per book) draws notebook-style lines under EPUB and TXT text in three shades; Long-Press Text can be set per book; books in Dutch, Danish, Norwegian, Finnish, Icelandic, Czech, Croatian, Slovenian, Serbian, Bulgarian, Belarusian, Lithuanian, Albanian, Catalan, Galician, Latin, Turkish, Kurmanji and Mongolian now hyphenate.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
@@ -381,6 +382,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Books last read in newer CrossPoint firmware resume at their saved position when CrossDink has none of its own.
 - A long value in a list row no longer squeezes its label, and line breaks in text start a new line instead of drawing a missing-character box.
 - Custom sleep BMPs smaller than the screen now scale up to it, and Crop keeps thin details instead of skipping pixels.
+- Large PNG images in books keep thin lines and even shading when scaled down to the page, chapters laid out while memory is low keep the book's styling, and Home shows the reading percentage of TXT files again.
 
 ### Added
 
