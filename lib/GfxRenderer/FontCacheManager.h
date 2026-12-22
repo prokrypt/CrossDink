@@ -18,6 +18,9 @@ class FontCacheManager {
 
   void clearCache();
   void releaseSdFontCaches();
+  // Positive SD-font kerning in layout widths, for the duration of one section build.
+  void beginSdLayoutKerning(int fontId);
+  void releaseSdLayoutKerning();
   bool prewarmCache(int fontId, const char* utf8Text, uint8_t styleMask = 0x0F,
                     PreparationPolicy policy = PreparationPolicy::Normal);
   void logStats(const char* label = "render");

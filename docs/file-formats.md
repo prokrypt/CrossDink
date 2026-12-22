@@ -990,13 +990,27 @@ Binary layout:
 
 ## SD bitmap content-size identity
 
-SD `.cpfont` families with optional EPUB sizes include content-layout revision `1`
-in their combined reader font identity. Secondary-size ligatures remain resident
+SD `.cpfont` families with optional EPUB sizes include content-layout revision `2`
+in their combined reader font identity. Revision 2 resolves publisher text to the
+nearest resident bitmap size. Secondary-size ligatures remain resident
 through cache cleanup, so measurement and drawing use the same glyph substitutions.
 The new identity rebuilds existing full and partial layouts for these families;
 body-only and built-in font identities stay unchanged. No binary payload changes.
 
 ## `section.bin`
+
+### Version 112
+
+Complete caches use `112`; suspended partial caches use `0xE0`, and `0xE1` joins
+the retired sentinels. The record layout is unchanged from 111. Layout changes:
+CSS `vh`/`vw`/`auto` image sizes fit covers and artwork with their proportions;
+with Embedded Style the reader alignment applies to prose while headings, figures,
+captions and deliberately aligned text keep the book's alignment; `<br>` no longer
+adds paragraph spacing; `text-transform` (with Greek final sigma) is applied before
+layout; closing punctuation stays with a preceding dash; real word spaces before
+quotes stretch when justified; chapter ornaments and drop caps fit their containers;
+and SD bitmap font word widths include positive kerning. Older caches rebuild on
+book reopen.
 
 ### Version 111
 
@@ -1716,6 +1730,13 @@ including the simulator, keep the 128 KiB limit. Existing rule-count and
 internal-memory guards still apply. Rebuilding an invalid CSS cache also
 invalidates section caches through the existing EPUB-load path, so books that
 previously cached zero rules can restore hidden content and layout rules.
+
+### CSS rules cache revision 30
+
+Image width and height lengths can store viewport height (`vh`, unit 5),
+viewport width (`vw`, unit 6), or an explicit automatic size (`auto`, unit 7),
+and styles store `text-transform`. The record size is unchanged. Older CSS and
+chapter layout caches rebuild on book reopen.
 
 ### CSS rules cache revision 28
 

@@ -60,15 +60,18 @@ constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 //       dividers, body font sizes, blockquote indents, preformatted verse, page-marker
 //       anchors and joins, Focus Reading prefixes, and measured/wide table grids
 //       change layout. Runtime outline advances round once at placement.
-constexpr uint8_t SECTION_FILE_VERSION = 111;
+// v112: Viewport/auto image sizes, prose-only reader alignment, line breaks without
+//       paragraph spacing, text-transform, dash-attached punctuation, quote word spaces,
+//       ornaments/drop caps, Greek final sigma and positive SD-font kerning change layout.
+constexpr uint8_t SECTION_FILE_VERSION = 112;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract. Never reuse a retired sentinel: an old
 // partial on SD would resume with stale page positions. Pick below the lowest.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xE1;
-constexpr uint8_t RETIRED_SECTION_PARTIAL_VERSIONS[] = {0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xEB,
-                                                        0xEC, 0xED, 0xEE, 0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5,
-                                                        0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE};
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xE0;
+constexpr uint8_t RETIRED_SECTION_PARTIAL_VERSIONS[] = {0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA,
+                                                        0xEB, 0xEC, 0xED, 0xEE, 0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4,
+                                                        0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE};
 constexpr bool isRetiredSectionPartialVersion(const uint8_t v) {
   for (const uint8_t retired : RETIRED_SECTION_PARTIAL_VERSIONS) {
     if (retired == v) return true;
@@ -840,6 +843,11 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
     }
   }
 
+  auto* layoutFontCache = renderer.getFontCacheManager();
+  if (layoutFontCache) layoutFontCache->beginSdLayoutKerning(fontId);
+  const ScopedCleanup releaseLayoutKerning{[layoutFontCache] {
+    if (layoutFontCache) layoutFontCache->releaseSdLayoutKerning();
+  }};
   ChapterHtmlSlimParser visitor(
       *epub, parsePath, renderer, fontId, lineCompression, extraParagraphSpacing, forceParagraphIndents,
       paragraphAlignment, viewportWidth, viewportHeight, hyphenationEnabled, effectiveFocusReadingEnabled,
@@ -1304,6 +1312,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   ctx->startedMs = buildStartedMs;
   build_ = std::move(ctx);
+  if (auto* cache = renderer.getFontCacheManager()) cache->beginSdLayoutKerning(fontId);
   buildSetupTransferred = true;
   build_->parser->setDeferAdvancePrewarm(buildOptions.deferAdvancePrewarm);
   build_->parser->setPublisherFonts(spec.publisherFonts);
@@ -1646,6 +1655,7 @@ bool Section::finalizeBuild() {
   }
 
   const bool committed = commitBuildFile(SECTION_FILE_VERSION, 0, 0);
+  if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdLayoutKerning();
   if (build_->cssParser) build_->cssParser->clear();
   if (!build_->reusedHtml && Storage.exists(build_->tmpHtmlPath.c_str())) {
     Storage.remove(build_->tmpHtmlPath.c_str());
@@ -1667,6 +1677,7 @@ bool Section::finalizeBuild() {
 
 void Section::suspendBuild() {
   if (!build_) return;
+  if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdLayoutKerning();
 
   // Only worth persisting if this build produced pages a pre-existing partial doesn't
   // already cover; otherwise keep the older (bigger) partial and just drop the tmp.
@@ -1734,6 +1745,7 @@ void Section::restoreFailedBuildState(const BuildContext& context) {
 
 void Section::abandonBuild() {
   if (!build_) return;
+  if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdLayoutKerning();
   if (build_->parser) {
     build_->parser->abortParse();
   }

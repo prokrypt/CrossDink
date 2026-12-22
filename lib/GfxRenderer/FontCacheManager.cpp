@@ -56,6 +56,18 @@ void FontCacheManager::releaseSdFontCaches() {
   }
 }
 
+void FontCacheManager::beginSdLayoutKerning(const int fontId) {
+  if (const auto it = sdCardFonts_.find(fontId); it != sdCardFonts_.end() && it->second) {
+    it->second->beginLayoutKerning();
+  }
+}
+
+void FontCacheManager::releaseSdLayoutKerning() {
+  for (auto& [id, font] : sdCardFonts_) {
+    if (font) font->releaseLayoutKerning();
+  }
+}
+
 bool FontCacheManager::prewarmCache(int fontId, const char* utf8Text, uint8_t styleMask,
                                     const PreparationPolicy policy) {
 #if CROSSDINK_SCALABLE_FONTS

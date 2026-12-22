@@ -12,6 +12,8 @@ class SdCardFont {
   };
 
   void clearCache() {}
+  void beginLayoutKerning() {}
+  void releaseLayoutKerning() {}
   void releaseForLowMemory(bool preserveAdvanceTable) {
     releaseForLowMemoryCallCount++;
     lastPreserveAdvanceTable = preserveAdvanceTable;
