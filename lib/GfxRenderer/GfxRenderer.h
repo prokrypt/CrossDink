@@ -500,6 +500,13 @@ class GfxRenderer {
   bool shouldSkipImageBlanking() const;
   void setSmoothGray(bool smooth) { display.setSmoothGray(smooth); }
   void setInvertedTextGray(bool enabled) { display.setInvertedTextGray(enabled); }
+#ifndef SIMULATOR  // the simulator's HalDisplay has neither
+  bool supportsInvertedImageGray() const { return display.supportsInvertedImageGray(); }
+  void setInvertedImageGray(bool enabled) { display.setInvertedImageGray(enabled); }
+#else
+  bool supportsInvertedImageGray() const { return false; }
+  void setInvertedImageGray(bool) {}
+#endif
   bool supportsStripGrayscale() const;
   bool storeBwBuffer();    // Returns true if buffer was stored successfully
   void restoreBwBuffer();  // Restore and free the stored buffer

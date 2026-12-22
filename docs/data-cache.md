@@ -57,7 +57,7 @@ CrossInk's `/.crosspoint` is read in place: a `/.crossdink` file or folder that 
 └── txt_12471232/           # TXT progress, page index, and generated cover image
 ```
 
-Four-tone sleep covers use separate `_absolute.bmp` files so older cover shading is not reused. These are generated on demand for supported displays; TXT/Markdown JPG covers also use a separate `cover_absolute.bmp`. Existing cover and thumbnail caches remain available, and no manual cache reset is needed.
+Four-tone sleep covers use separate `_absolute.bmp` files so older cover shading is not reused. These are generated on demand for supported displays; TXT/Markdown JPG covers also use a separate `cover_absolute.bmp`. Existing cover and thumbnail caches remain available, and no manual cache reset is needed. Panels with measured gray levels (X4 Pro SSD1677 89/204, X4 Classic UC8279 43/125) dither these covers to them and add the levels to the name, such as `cover_absolute_89_204.bmp`.
 
 ## Clearing Cache Data
 

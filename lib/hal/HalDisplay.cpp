@@ -62,7 +62,8 @@ void HalDisplay::count(int) {}
 #endif
 
 namespace {
-bool grayPassShown = false;  // a gray pass ran, no B/W refresh since
+bool grayPassShown = false;       // a gray pass ran, no B/W refresh since
+bool shotNegativeImages = false;  // its masks are pictures on an inverted page (setInvertedImageGray)
 #if GRAY_SHOT
 // Screenshots: copies of the last gray pass's planes, so screenshots can show 4
 // levels. PSRAM statics, never read by rendering.
@@ -526,6 +527,15 @@ void HalDisplay::setInvertedTextGray(const bool enabled) {
 #endif
 }
 
+bool HalDisplay::supportsInvertedImageGray() const { return einkDisplay.supportsInvertedImageGray(); }
+
+void HalDisplay::setInvertedImageGray(const bool enabled) {
+  shotNegativeImages = enabled;
+  einkDisplay.setInvertedImageGray(enabled);
+}
+
+void HalDisplay::imageGrayLevels(uint8_t levels[4]) const { einkDisplay.imageGrayLevels(levels); }
+
 void HalDisplay::setSmoothGray(const bool smooth) {
   smoothGray = smooth;
 #ifndef SIMULATOR  // the simulator panel has no waveform choice
@@ -584,12 +594,13 @@ uint8_t HalDisplay::grayShotLevel(const uint32_t x, const uint32_t y) const {
   // Levels per GrayscaleCapabilities.h. Overlay masks (LSB, MSB): dark=11,
   // light=01, else the B/W framebuffer (1 = white), which holds the page base
   // again once a gray pass returns. Absolute planes: level = LSB + 2 * MSB.
+  // An inverted page's frame is its negative, pictures included.
   const uint32_t i = y * getDisplayWidthBytes() + (x >> 3);
   const uint8_t bit = 0x80 >> (x & 7);
   const bool lsb = shotLsb[i] & bit;
   const bool msb = shotMsb[i] & bit;
   if (shotAbsolute) return lsb + 2 * msb;
-  return msb ? (lsb ? 1 : 2) : ((getFrameBuffer()[i] & bit) ? 3 : 0);
+  return msb ? (lsb != shotNegativeImages ? 1 : 2) : ((getFrameBuffer()[i] & bit) ? 3 : 0);
 #else
   (void)x;
   (void)y;

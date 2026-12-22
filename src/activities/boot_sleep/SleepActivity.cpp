@@ -83,9 +83,9 @@ void refreshSleepGrayFrame(const GfxRenderer& renderer) {
 // the file identity and firmware version).
 std::string sleepCachePath(const GfxRenderer& renderer, const std::string& sourcePath, FsFile& file, bool gray) {
   char variant[64];
-  snprintf(variant, sizeof(variant), "sleep|%d|%d|%d|%d|%d|%d", static_cast<int>(SETTINGS.sleepScreenCoverMode),
+  snprintf(variant, sizeof(variant), "sleep|%d|%d|%d|%d|%d|%d|%d|%d", static_cast<int>(SETTINGS.sleepScreenCoverMode),
            static_cast<int>(SETTINGS.sleepScreenCoverFilter), static_cast<int>(renderer.getOrientation()),
-           renderer.getScreenWidth(), renderer.getScreenHeight(), gray ? 1 : 0);
+           renderer.getScreenWidth(), renderer.getScreenHeight(), gray ? 1 : 0, imageGrayLevels[1], imageGrayLevels[2]);
   return frameCachePath(sourcePath, file, variant);
 }
 
