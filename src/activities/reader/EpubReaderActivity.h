@@ -648,7 +648,10 @@ class EpubReaderActivity final : public Activity {
   void captureGlobalReaderSettings();
   void restoreGlobalReaderSettings();
   void loadBookReaderSettings();
-  void saveCurrentBookReaderSettings();
+  bool saveCurrentBookReaderSettings();
+  // Moves this book's own reader settings into the global ones, so the book
+  // follows them again. The page on screen does not change.
+  bool promoteBookReaderSettingsToGlobal();
   void saveDictionaryFontForBook(const char* familyName, uint8_t pointSize);
   void persistReaderSdFontSettings();
   bool saveGlobalSettingsPreservingBookOverrides();
