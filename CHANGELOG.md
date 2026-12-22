@@ -258,6 +258,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Menu text (Inter) and the built-in Lexend Deca and Bitter reader fonts are redrawn with sharper, more even strokes and corrected kerning. Books re-paginate once on their next open. New downloadable font packs get the same rendering; installed packs keep theirs.
 - New installs default to Book's Style paragraph alignment with no extra paragraph spacing. Saved global and per-book choices stay as they are.
 - English labels, headings and short status messages use consistent title case on the device and in the web portal.
+- Reader: when a book splits one chapter over several files, the rest of the chapter is now laid out in the background while you read its first page, so its page count becomes exact (no more `~`) and turning from one file into the next does not wait for indexing. Files big enough to show the Indexing popup are still laid out when opened. See docs/epub-indexing.md.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
