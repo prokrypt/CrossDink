@@ -147,6 +147,23 @@ TEST(OpdsParserTest, OpenSearchDescriptionGivesSearchTemplate) {
   EXPECT_EQ(parser.getSearchTemplate(), "/opds/search?q={searchTerms}");
 }
 
+TEST(OpdsParserTest, EntrySearchLinkIsNotItsTarget) {
+  constexpr char kFeed[] = R"(<feed xmlns="http://www.w3.org/2005/Atom">
+  <link rel="search" type="application/atom+xml" href="/all?q={searchTerms}"/>
+  <entry><title>Books</title>
+    <link rel="subsection" type="application/atom+xml" href="/books"/>
+    <link rel="search" type="application/atom+xml" href="/books/search?q={searchTerms}"/>
+  </entry>
+</feed>)";
+  OpdsEntry entries[MAX_OPDS_FEED_ENTRIES];
+  OpdsParser parser(entries);
+
+  ASSERT_TRUE(parser.parse(kFeed, sizeof(kFeed) - 1));
+  EXPECT_EQ(parser.getSearchTemplate(), "/all?q={searchTerms}");
+  ASSERT_EQ(parser.getEntryCount(), 1u);
+  EXPECT_EQ(parser.getEntry(0)->href, "/books");
+}
+
 TEST(OpdsParserTest, OpenSearchTotalAndLastPage) {
   constexpr char kMiddle[] =
       R"(<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">

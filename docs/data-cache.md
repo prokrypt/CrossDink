@@ -90,6 +90,9 @@ All-time reading stats can also be backed up outside `.crossdink` in:
 /.crossdink-stats-backup/
 ```
 
+The generated `/My Clippings.txt` and the reports under `/debug` stay out of the Library and
+next-book suggestions. You can still open them in **Browse Files**.
+
 ## Copying a card to another reader
 
 Reading stats belong to the reader that recorded them. Copying an SD card or a

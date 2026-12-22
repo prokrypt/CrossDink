@@ -169,6 +169,14 @@ struct ImageFolderIndexRecord {
 
 ## `/.crossdink/library.idx`
 
+### Version 11
+
+Version 11 keeps the version 10 layout and rebuilds the index to exclude the
+root folder `debug` and root-level `My Clippings.txt` and `crash_report.txt`
+case-insensitively. The same names in other folders stay indexable. Version 10
+remains readable for reconciliation, preserving arrival history and metadata.
+No files are removed.
+
 ### Version 10
 
 Version 10 keeps the version 9 layout and rebuilds the index to exclude root
