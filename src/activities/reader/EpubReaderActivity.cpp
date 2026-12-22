@@ -8113,12 +8113,9 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
 
     const int renderFontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
-    readingSpeedPageWords =
-        statsTrackingActive && !activeFootnotePreview && readingSpeedHasWordBoundaries(epub->getLanguage())
-            ? countReadingSpeedWords(*p, readingSpeedContinuation)
-            : ReadingSpeedPageWords{};
+    readingSpeedPageWords = {};
     const uint32_t pageStartMs = millis();
-    const bool pageShown = renderContents(std::move(p), renderFontId, layout.marginTop, layout.marginRight,
+    const bool pageShown = renderContents(p.get(), renderFontId, layout.marginTop, layout.marginRight,
                                           layout.marginBottom, layout.marginLeft, /*updatePanel=*/true, prerendered);
     PerfLog::bookOpenStage("page", millis() - pageStartMs);
     PerfLog::bookOpenEnd();
@@ -8154,6 +8151,11 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     if (pageShownAtMs != 0UL) readingSpeedWarmupPending = true;
     pageShownAtMs = activeFootnotePreview ? 0UL : millis();
     startDailyReadingInterval();
+    // Counted once the page is on the panel, so it never delays a turn; a page already being left has no use for it.
+    if (statsTrackingActive && !activeFootnotePreview && !pendingManualPageTurns.hasPending() &&
+        readingSpeedHasWordBoundaries(epub->getLanguage())) {
+      readingSpeedPageWords = countReadingSpeedWords(*p, readingSpeedContinuation);
+    }
   }
   if (!activeFootnotePreview) {
     const int totalPages = section->estimatedTotalPages();
@@ -8197,7 +8199,7 @@ bool EpubReaderActivity::restoreCurrentPageBufferAfterSilentIndex() {
   const ReaderViewportLayout layout = computeReaderViewportLayout(renderer, automaticPageTurnActive);
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
   const int renderFontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
-  return renderContents(std::move(page), renderFontId, layout.marginTop, layout.marginRight, layout.marginBottom,
+  return renderContents(page.get(), renderFontId, layout.marginTop, layout.marginRight, layout.marginBottom,
                         layout.marginLeft, /*updatePanel=*/false);
 }
 
@@ -8741,7 +8743,7 @@ void EpubReaderActivity::prepareCurrentSectionForRelayout() {
   cacheCurrentSectionPosition();
 }
 
-bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fontId, const int orientedMarginTop,
+bool EpubReaderActivity::renderContents(const Page* const page, const int fontId, const int orientedMarginTop,
                                         const int orientedMarginRight, const int orientedMarginBottom,
                                         const int orientedMarginLeft, const bool updatePanel,
                                         const bool usePrerenderedFrame) {
