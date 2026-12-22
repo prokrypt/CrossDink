@@ -626,3 +626,4 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 ### Security
 - Plugin catalogs no longer send credentials or secret templates to download or list URLs outside the catalog's configured origin.
 - The web file manager and WebDAV keep settings files (which hold the OPDS password) and 8.3-alias spellings of protected folders out of reach, match hidden folders the way the SD card does, and an aborted upload never removes a protected file's sibling.
+- Network and SD hardening from the SDK: login details go only to the configured OPDS/sync server, TLS checks the server name, HTTP header limits are enforced, OPDS downloads retry with authentication, SD saves finish before sleep, and BLE remotes keep their connection parameters.
