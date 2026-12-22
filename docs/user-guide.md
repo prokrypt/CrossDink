@@ -283,6 +283,11 @@ again; it does not reset your other books or global settings. Older saved books
 may need this reset before they can inherit individual global changes. **Delete
 Book Cache** does not reset these choices.
 
+To go the other way, open the book's reader menu and choose **Settings > Set as
+Default Reader Settings**. The choices saved for this book become the global
+defaults, and the book follows them from then on. Other books keep their own
+saved choices.
+
 - **Reader Font Family**: Choose the font used for reading:
   - "Lexend Deca" (default)
   - "Bitter"
