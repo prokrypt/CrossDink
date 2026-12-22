@@ -13,7 +13,8 @@ struct BookReadingStats;
 // Foreground helpers shared by reader sync and the explicit folder upload.
 namespace ReadingSyncUpload {
 // Only saved, mappable EPUB positions qualify. Never invent progress for an unread book.
-bool prepareProgress(const std::string& path, KOReaderProgress& progress);
+// localUnavailable: set when the book has no usable saved position, as opposed to a mapping or I/O failure.
+bool prepareProgress(const std::string& path, KOReaderProgress& progress, bool* localUnavailable = nullptr);
 struct ExtrasResult {
   StatsUploadClient::Result stats = StatsUploadClient::Result::Skipped;
   StatsUploadClient::Result clippings = StatsUploadClient::Result::Skipped;

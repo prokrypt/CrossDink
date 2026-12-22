@@ -208,6 +208,32 @@ bool backupGlobalStats(const bool manual, char* outFileName, const size_t outFil
   return true;
 }
 
+size_t readNewestStatsBackup(bool (*accept)(const uint8_t* data, size_t size), uint8_t* out, const size_t capacity) {
+  FsFile dir = Storage.open(BACKUP_DIR);
+  if (!dir || !dir.isDirectory()) {
+    if (dir) dir.close();
+    return 0;
+  }
+  BackupName newest;
+  size_t newestSize = 0;
+  char name[128];
+  uint8_t data[GlobalReadingStats::CURRENT_FILE_SIZE];
+  for (FsFile file = dir.openNextFile(); file; file = dir.openNextFile()) {
+    const size_t size = file.isDirectory() ? 0 : file.fileSize();
+    if (file.getName(name, sizeof(name)) > 0 && size > 0 && size <= std::min(capacity, sizeof(data)) &&
+        isStatsBackupFileName(name) && (newestSize == 0 || statsBackupNewerForRestore(name, newest.value)) &&
+        file.read(data, size) == static_cast<int>(size) && accept(data, size) &&
+        copyString(name, newest.value, sizeof(newest.value))) {
+      memcpy(out, data, size);
+      newestSize = size;
+    }
+    file.close();
+  }
+  dir.close();
+  if (newestSize > 0) LOG_INF(LOG_TAG, "Read stats backup: %s", newest.value);
+  return newestSize;
+}
+
 int pruneBackups(int keep) {
   if (keep < 0) return 0;
 

@@ -253,6 +253,10 @@ class ActivityManager {
   // gestures until it is dismissed.
   bool blocksGlobalInput() const;
   bool isHomeActivity() const;
+  // USB progress sync (Inky): an EPUB is open and nothing is pending; close it,
+  // with its position saved, back to Home. Main task only.
+  bool canSyncOpenEpubOverUsb() const;
+  bool closeOpenEpubForUsbSync(std::string& path);
   // Foreground activity name ("" when none). Main task only.
   const char* currentActivityName() const;
   // No render is queued, running or waiting on the panel. Main task only.

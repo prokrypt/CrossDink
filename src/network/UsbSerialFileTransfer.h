@@ -4,6 +4,7 @@ namespace UsbSerialFileTransfer {
 
 enum class ProcessResult {
   None,
+  SyncActivity,  // a USB progress sync request: keep the reader awake
   ScreenshotRequested,
 };
 

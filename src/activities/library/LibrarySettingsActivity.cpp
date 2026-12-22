@@ -208,7 +208,8 @@ void LibrarySettingsActivity::buildScreen(UiApp::ScreenType& screen) {
   props.valueInset = 8;  // same air as Settings rows
   props.labelText = props.valueText = props.headerText = screen.theme().bodyText;
   props.headerText.bold = true;
-  props.rtl = (I18N.getLanguage() == Language::AR || I18N.getLanguage() == Language::HE);
+  props.rtl =
+      (I18N.getLanguage() == Language::AR || I18N.getLanguage() == Language::HE || I18N.getLanguage() == Language::FA);
   props.rowStyles = screen.theme().listRow;
   // 2 px outline, not a dither fill: fewer changed pixels, less ghosting.
   props.rowStyles.selected.background = fui::Paint::solid(fui::Color::White);

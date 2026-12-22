@@ -12,6 +12,7 @@
 #include <string>
 
 #include "ReaderExitSave.h"
+#include "StatsBackup.h"
 #include "TwoSlotFile.h"
 #include "sync/SyncFiles.h"
 #include "util/StatsStorage.h"
@@ -107,6 +108,9 @@ static constexpr char LEGACY_STATS_PATH[] = "/.crossdink/global_stats.bin";
 static constexpr char LEGACY_STATS_BAK_PATH[] = "/.crossdink/global_stats.bin.bak";
 static constexpr char SYNCED_STATS_DIR[] = "/.crossdink/synced_stats";
 static bool s_blockDestructiveSave = false;
+// This reader's slots exist but neither could be read, so the last load came from
+// a backup or started fresh. The next save keeps their bytes instead of overwriting them.
+static bool s_slotsUnreadable = false;
 
 uint32_t readLe32(const uint8_t* data, const int offset) {
   return static_cast<uint32_t>(data[offset]) | (static_cast<uint32_t>(data[offset + 1]) << 8) |
@@ -269,13 +273,20 @@ std::string pairFile(const char* const (&pair)[2]) {
   return {};
 }
 
-// The newest stats `accept` takes: this reader's slots, else an older build's pair this reader owns.
+// The newest stats `accept` takes: this reader's slots, else the newest backup when those
+// slots exist but are damaged, else an older build's pair this reader owns.
 size_t readNewest(bool (*accept)(const uint8_t*, size_t), uint8_t* out) {
   const std::string local = StatsStorage::localPath(LEGACY_STATS_PATH);
   if (local.empty()) return 0;
   const size_t size =
       two_slot::read("GSTATS", local.c_str(), (local + ".bak").c_str(), GLOBAL_STATS_FILE_SIZE, accept, out);
+  s_slotsUnreadable = size == 0 && (Storage.exists(local.c_str()) || Storage.exists((local + ".bak").c_str()));
   if (size != 0) return size;
+  if (s_slotsUnreadable) {
+    LOG_ERR("GSTATS", "Neither stats copy is readable; looking for a backup");
+    const size_t n = readNewestStatsBackup(accept, out, GLOBAL_STATS_FILE_SIZE);
+    if (n != 0) return n;
+  }
   for (const auto& pair : LEGACY_PAIRS) {
     const std::string probe = pairFile(pair);
     if (probe.empty() || StatsStorage::legacyOwner(probe) != StatsStorage::Owner::Me) continue;
@@ -303,9 +314,31 @@ bool removeIfPresent(const char* path) {
   return false;
 }
 
+// Before the first save after a load that could not read this reader's slots. A card
+// error may have passed: slots that read again hold newer totals than `stats`, so keep them.
+bool setUnreadableSlotsAside(const std::string& local) {
+  uint8_t data[two_slot::MAX_PAYLOAD_BYTES];
+  if (two_slot::read("GSTATS", local.c_str(), (local + ".bak").c_str(), GLOBAL_STATS_FILE_SIZE, isLoadable, data) !=
+      0) {
+    LOG_ERR("GSTATS", "Stats are readable again; not overwriting them");
+    return false;
+  }
+  const auto setAside = [](const std::string& slot) {
+    const std::string kept = slot + ".damaged";
+    if (!Storage.exists(slot.c_str())) return true;
+    if (removeIfPresent(kept.c_str()) && Storage.rename(slot.c_str(), kept.c_str())) return true;
+    LOG_ERR("GSTATS", "Could not set %s aside", slot.c_str());
+    return false;
+  };
+  if (!setAside(local) || !setAside(local + ".bak")) return false;
+  s_slotsUnreadable = false;
+  return true;
+}
+
 bool saveToFile(const GlobalReadingStats& stats) {
   const std::string local = StatsStorage::localPath(LEGACY_STATS_PATH);
   if (local.empty()) return false;
+  if (s_slotsUnreadable && !setUnreadableSlotsAside(local)) return false;
   const std::string backup = local + ".bak";
   if (!Storage.exists(local.c_str()) && !Storage.exists(backup.c_str()) && !beforeFirstSave()) return false;
   uint8_t data[GLOBAL_STATS_FILE_SIZE];
@@ -323,6 +356,7 @@ bool GlobalReadingStats::loadForUpload(GlobalReadingStats& stats) {
   }
   uint8_t data[two_slot::MAX_PAYLOAD_BYTES];
   const size_t size = readNewest(isCurrentOrOlder, data);
+  if (s_slotsUnreadable) return false;  // a backup lags; the next save makes it the live copy
   return size != 0 && loadFromBytes(data, size, stats).result == StatsLoadResult::Ok;
 }
 
@@ -434,6 +468,7 @@ bool GlobalReadingStats::resetLocal() {
     if (owner == StatsStorage::Owner::Me && !(removeIfPresent(pair[1]) && removeIfPresent(pair[0]))) return false;
   }
   if (!removeIfPresent((local + ".bak").c_str()) || !removeIfPresent(local.c_str())) return false;
+  s_slotsUnreadable = false;
   s_localResetRevision++;  // the old stats are gone even if the fresh file fails
   return saveToFile(GlobalReadingStats{});
 }

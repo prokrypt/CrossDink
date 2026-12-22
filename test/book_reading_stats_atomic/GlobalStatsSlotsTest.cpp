@@ -2,8 +2,12 @@
 #include <HalStorage.h>
 #include <gtest/gtest.h>
 
+#include <vector>
+
 #include "sync/SyncFiles.h"
 #include "util/StatsStorage.h"
+
+extern std::vector<uint8_t> g_statsBackup;
 
 namespace {
 constexpr char LEGACY[] = "/.crossdink/global_stats.bin";
@@ -43,6 +47,7 @@ class GlobalStatsSlotsTest : public testing::Test {
   void SetUp() override {
     Storage.reset();
     StatsStorage::forget();
+    g_statsBackup.clear();
   }
 };
 
@@ -123,4 +128,41 @@ TEST_F(GlobalStatsSlotsTest, UnreadableRootClaimRefusesTheFirstSave) {
   EXPECT_FALSE(Storage.exists(LOCAL));
   EXPECT_FALSE(GlobalReadingStats::resetLocal());
   EXPECT_TRUE(Storage.exists(DINK));
+}
+
+TEST_F(GlobalStatsSlotsTest, DamagedSlotsLoadTheBackupAndAreKept) {
+  g_statsBackup.assign(GlobalReadingStats::CURRENT_FILE_SIZE, 0);
+  g_statsBackup[0] = GlobalReadingStats::CURRENT_FILE_VERSION;
+  g_statsBackup[1] = 6;
+  EXPECT_EQ(GlobalReadingStats::load().totalSessions, 0U);  // nothing saved yet: a new history, not a damaged one
+
+  const std::string bak = std::string(LOCAL) + ".bak";
+  for (const std::string& path : {std::string(LOCAL), bak}) {
+    HalFile file;
+    ASSERT_TRUE(Storage.openFileForWrite("TEST", path, file));
+    const uint8_t junk[GlobalReadingStats::CURRENT_FILE_SIZE + 8] = {GlobalReadingStats::CURRENT_FILE_VERSION, 9};
+    file.write(junk, sizeof(junk));  // CRC wrong
+    file.close();
+  }
+  GlobalReadingStats uploaded;
+  EXPECT_FALSE(GlobalReadingStats::loadForUpload(uploaded));
+  GlobalReadingStats stats = GlobalReadingStats::load();
+  EXPECT_EQ(stats.totalSessions, 6U);
+  stats.totalSessions = 7;
+  stats.save();
+  EXPECT_TRUE(Storage.exists((std::string(LOCAL) + ".damaged").c_str()));
+  EXPECT_TRUE(Storage.exists((bak + ".damaged").c_str()));
+  EXPECT_EQ(GlobalReadingStats::load().totalSessions, 7U);
+  EXPECT_TRUE(GlobalReadingStats::loadForUpload(uploaded));
+}
+
+TEST_F(GlobalStatsSlotsTest, SlotsThatReadAgainAreNotOverwritten) {
+  HalFile file;
+  ASSERT_TRUE(Storage.openFileForWrite("TEST", LOCAL, file));  // empty: unreadable
+  file.close();
+  GlobalReadingStats stats = GlobalReadingStats::load();
+  writeLegacy(9, LOCAL);
+  stats.totalSessions = 1;
+  stats.save();
+  EXPECT_EQ(GlobalReadingStats::load().totalSessions, 9U);
 }

@@ -525,6 +525,8 @@ Percentage-only positions from compatible servers are supported as an approximat
 **Custom Header 1/2** accept `Header-Name: value` for authentication proxies, such as Cloudflare Access. Values are masked in settings and obfuscated on the SD card like passwords. Clear a row to remove it. In the web portal, replace the masked value with the complete header when editing. HTTP framing headers and built-in sync authentication headers cannot be overridden.
 
 
+**Over USB**: a computer that signs in to the sync server itself can sync reading positions through the cable, without Wi-Fi on the reader and without the reader's password. Keep the reader on Home or in an EPUB; an open book is saved, closed for the sync and reopened. Reading stats and clippings still sync over Wi-Fi only.
+
 ##### Option A: CrossPoint Sync Server (`sync.crosspointreader.com`, default)
 
 When **Sync Server URL** is left empty, CrossDink uses the free CrossPoint sync server at `https://sync.crosspointreader.com`. It speaks the standard KOReader sync protocol (so KOReader apps can use it too) and additionally stores an exact spine/page position for lossless CrossDink-to-CrossDink sync.

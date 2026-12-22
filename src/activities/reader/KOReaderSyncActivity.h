@@ -62,10 +62,13 @@ class KOReaderSyncActivity final : public Activity {
 
   // Remote progress to a position in this book, as Apply does: rich position or
   // XPath, refined from the section cache (reads it; close the reader's section first).
-  // False: no position map (re-optimize the EPUB).
+  // False: no position map (re-optimize the EPUB). requireSavedCoordinate: this
+  // book has no local position to scale a bare percentage by, so refuse one.
   static bool mapRemoteProgress(const std::shared_ptr<Epub>& epub, GfxRenderer& renderer,
                                 const KOReaderProgress& remote, DocumentMatchMethod method, int currentSpine,
-                                int totalPages, CrossPointPosition& remotePosition);
+                                int totalPages, CrossPointPosition& remotePosition,
+                                bool requireSavedCoordinate = false);
+  static bool sameReadingProgress(float reader, float server);
 
   // Bulk sync behind its own progress screen: draw nothing and never wait for
   // input. An Ask on conflicts choice is kept (parked) for the end of the run,
@@ -130,6 +133,7 @@ class KOReaderSyncActivity final : public Activity {
   // Loaded from saved reader progress after the remote TLS probe completes.
   KOReaderPosition localProgress;
   bool localProgressDeferred = false;
+  bool savedPositionMissing = false;  // no readable progress record: never upload
   // The local position's cache folder and % there, for the KOSync badge.
   std::string localCachePath;
   uint16_t localBp = 0;
