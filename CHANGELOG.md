@@ -99,6 +99,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Reading sessions sent to the stats server now include the book position where each session started and ended.
 - Tilt Sensitivity (Low, Normal, High) in Controls for tilt page turns; Normal keeps the current threshold.
 - Estimated reading speed (words per minute) for EPUBs in the book's Reading Stats and on the Dashboard, plus Session WPM and Book WPM items for the reader status bars, on the device and in web settings.
+- **Dark Mode Schedule** (**Settings > Display**) turns Dark Mode on and off at set times. A manual change lasts until the next set time.
+- The plugin picker shows each installed plugin's version, and the Plugin Hub recognizes plugins copied to the card by hand.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
@@ -245,6 +247,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Cover Grid thumbnails keep more shadow and highlight detail; they are made again once.
 - About shows storage and memory in decimal units (16 GB, 8.39 MB) and the display controller variant.
 - Sleep settings are named **Time to Auto-Sleep** and **Quick Resume on Auto-Sleep**.
+- reTerminal Sticky reads the SD card at 20 MHz instead of 40 MHz, the speed Seeed's own firmware uses, to keep the card slot cooler on long downloads.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
@@ -366,6 +369,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - An OPDS entry with its own search link opens the entry instead of the search.
 - The font download list uses less memory while it loads.
 - A USB serial screenshot cut short by a stalled computer is rejected instead of saved corrupted.
+- Books last read in newer CrossPoint firmware resume at their saved position when CrossDink has none of its own.
+- A long value in a list row no longer squeezes its label, and line breaks in text start a new line instead of drawing a missing-character box.
 
 ### Added
 

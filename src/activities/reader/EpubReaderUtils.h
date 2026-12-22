@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -87,6 +88,36 @@ inline bool loadProgressFromCachePath(const char* moduleName, const std::string&
 
 inline bool loadProgress(const Epub& epub, Progress& progress, const char* moduleName = "ERS") {
   return loadProgressFromCachePath(moduleName, epub.getCachePath(), progress);
+}
+
+// Reader entry: a book without a saved position resumes from the one newer
+// CrossPoint firmware left. Its cache folder name is /.crosspoint/epub_<path
+// hash>_<file size>_<packed FAT modification time>, so only the exact file
+// matches. Read-only; the reader's own saves go to the /.crossdink slots.
+inline bool loadProgressForReader(const Epub& epub, Progress& progress) {
+  const std::string& cachePath = epub.getCachePath();
+  if (loadProgressFromCachePath("ERS", cachePath, progress)) return true;
+  // A damaged slot is still this book's own: no older position replaces it.
+  if (Storage.exists(progressPrimaryPath(cachePath).c_str()) || Storage.exists(progressBackupPath(cachePath).c_str())) {
+    return false;
+  }
+
+  FsFile book;
+  if (!Storage.openFileForRead("ERS", epub.getPath(), book)) return false;
+  const uint64_t size = book.fileSize64();
+  const uint32_t modified = book.modificationTime();
+  book.close();
+  if (size == 0 || modified == 0) return false;
+
+  const progress_record::Slot slot =
+      readProgressSlot("ERS", "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(epub.getPath())) + "_" +
+                                  std::to_string(size) + "_" + std::to_string(modified) + "/progress.bin");
+  if (slot.kind != progress_record::SlotKind::Legacy || slot.fields.spineIndex > epub.getSpineItemsCount()) {
+    return false;
+  }
+  LOG_INF("ERS", "Resuming from the CrossPoint position");
+  progress = toProgress(slot.fields);
+  return true;
 }
 
 // Persists reader progress to an EPUB cache directory. Returns true on success,
