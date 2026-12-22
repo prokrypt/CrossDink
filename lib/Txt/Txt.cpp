@@ -1,5 +1,6 @@
 #include "Txt.h"
 
+#include <BitmapHelpers.h>
 #include <FsHelpers.h>
 #include <JpegToBmpConverter.h>
 #include <Logging.h>
@@ -93,7 +94,7 @@ std::string Txt::findCoverImage() const {
 }
 
 std::string Txt::getCoverBmpPath(bool imageLevels) const {
-  return cachePath + (imageLevels ? "/cover_absolute.bmp" : "/cover.bmp");
+  return cachePath + "/cover" + (imageLevels ? imageLevelsCacheSuffix() : "") + ".bmp";
 }
 
 bool Txt::generateCoverBmp(bool imageLevels) const {

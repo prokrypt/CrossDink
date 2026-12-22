@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <string>
 
 #include "../Memory/Memory.h"
 #include "MonoDither.h"
@@ -25,6 +26,25 @@ struct GrayPlanePixel {
 constexpr GrayPlanePixel grayPlanePixel(uint8_t level, bool msb, bool absolute) {
   if (absolute) return {true, !(level == 3 || level == (msb ? 2 : 1))};
   return {msb ? (level == 1 || level == 2) : level == 1, false};
+}
+
+// How light the panel's four image gray levels look (black, dark, light, white).
+// Image dithering quantizes to them. Even unless main.cpp sets measured ones.
+inline uint8_t imageGrayLevels[4] = {0, 85, 170, 255};
+
+// Nearest image level for a 0-255 gray; `value` gets how light that level looks.
+inline uint8_t quantizeImageLevel(const int gray, int& value) {
+  uint8_t level = 0;
+  while (level < 3 && gray >= (imageGrayLevels[level] + imageGrayLevels[level + 1] + 1) / 2) ++level;
+  value = imageGrayLevels[level];
+  return level;
+}
+
+// File name part of cached images dithered to these levels, so a cache made for
+// other levels is not reused. Even levels keep the plain name.
+inline std::string imageLevelsCacheSuffix() {
+  if (imageGrayLevels[1] == 85 && imageGrayLevels[2] == 170) return "_absolute";
+  return "_absolute_" + std::to_string(imageGrayLevels[1]) + "_" + std::to_string(imageGrayLevels[2]);
 }
 
 enum class BmpRowOrder { BottomUp, TopDown };
@@ -169,20 +189,8 @@ class AtkinsonDitherer {
     // Quantize to 4 levels
     uint8_t quantized;
     int quantizedValue;
-    if (imageLevels) {  // evenly spaced image tones
-      if (adjusted < 43) {
-        quantized = 0;
-        quantizedValue = 0;
-      } else if (adjusted < 128) {
-        quantized = 1;
-        quantizedValue = 85;
-      } else if (adjusted < 213) {
-        quantized = 2;
-        quantizedValue = 170;
-      } else {
-        quantized = 3;
-        quantizedValue = 255;
-      }
+    if (imageLevels) {
+      quantized = quantizeImageLevel(adjusted, quantizedValue);
     } else {  // fine-tuned to X4 eink display
       if (adjusted < 30) {
         quantized = 0;
@@ -282,20 +290,8 @@ class FloydSteinbergDitherer {
     // Quantize to 4 levels (0, 85, 170, 255)
     uint8_t quantized;
     int quantizedValue;
-    if (imageLevels) {  // evenly spaced image tones
-      if (adjusted < 43) {
-        quantized = 0;
-        quantizedValue = 0;
-      } else if (adjusted < 128) {
-        quantized = 1;
-        quantizedValue = 85;
-      } else if (adjusted < 213) {
-        quantized = 2;
-        quantizedValue = 170;
-      } else {
-        quantized = 3;
-        quantizedValue = 255;
-      }
+    if (imageLevels) {
+      quantized = quantizeImageLevel(adjusted, quantizedValue);
     } else {  // fine-tuned to X4 eink display
       if (adjusted < 30) {
         quantized = 0;
