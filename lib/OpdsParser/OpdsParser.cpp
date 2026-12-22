@@ -344,7 +344,7 @@ void XMLCALL OpdsParser::startElement(void* userData, const XML_Char* name, cons
             assignBounded(self->currentEntry.href, href, MAX_HREF_CHARS);
             self->currentEntry.length = parseAttributeCount(findAttribute(atts, "length"));
           }
-        } else if (type && strstr(type, "application/atom+xml") != nullptr) {
+        } else if (type && strstr(type, "application/atom+xml") != nullptr && (!rel || strcmp(rel, "search") != 0)) {
           if (self->currentEntry.type != OpdsEntryType::BOOK) {
             self->currentEntry.type = OpdsEntryType::NAVIGATION;
             assignBounded(self->currentEntry.href, href, MAX_HREF_CHARS);
