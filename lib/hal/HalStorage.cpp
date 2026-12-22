@@ -679,13 +679,9 @@ void HalStorage::shutdown() {
   rtcLibraryScanCurrent = current ? LIBRARY_SCAN_CURRENT_MAGIC : 0;
   rtcLibraryScanCurrentCheck = current ? ~LIBRARY_SCAN_CURRENT_MAGIC : 0;
   StorageLock lock;
-  // SdFat holds written FAT and data sectors in RAM until a sync, and
-  // FsVolume::end() drops them; syncing any handle writes both caches.
-  if (FsFile root = SDCard.open("/", O_RDONLY)) {
-    if (!root.sync()) LOG_ERR("SD", "SD volume sync failed before sleep");
-    root.close();
-  }
-  SDCard.shutdown();
+  // shutdown() syncs the volume's FAT and data caches first; on a failed sync it
+  // keeps the card mounted rather than drop unwritten sectors.
+  if (!SDCard.shutdown()) LOG_ERR("SD", "SD volume sync failed before sleep");
 }
 
 uint64_t HalStorage::totalBytes() const { return SDCard.sdTotalBytes(); }
