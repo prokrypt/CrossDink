@@ -15,6 +15,7 @@
 
 struct HostFileData {
   std::vector<uint8_t> bytes;
+  uint32_t modified = 0;
 };
 
 class HalFile : public Print {
@@ -52,6 +53,8 @@ class HalFile : public Print {
     return true;
   }
   size_t fileSize() const { return data_ ? data_->bytes.size() : 0; }
+  uint64_t fileSize64() const { return fileSize(); }
+  uint32_t modificationTime() const { return data_ ? data_->modified : 0; }
   // Directory listing is not modelled: synced-stats scans see an empty folder.
   bool isDirectory() const { return false; }
   HalFile openNextFile() { return {}; }
@@ -114,6 +117,8 @@ class HalStorage {
     if (!data) data = std::make_shared<HostFileData>();
     return HalFile(data);
   }
+
+  void setModified(const std::string& path, const uint32_t modified) { files_.at(path)->modified = modified; }
 
   // A /.crossdink path whose file stands for its /.crosspoint twin (HalStorage read-through).
   bool isTwinOnly(const char* path) const { return twinOnly_.contains(path); }

@@ -228,11 +228,20 @@ void drawSystemVersionFooter(const GfxRenderer& renderer, const ThemeMetrics& me
   drawCenteredTextLine(renderer, safe, bottomLineY, secondLine);
 }
 
+bool isTimeOfDaySetting(const SettingInfo& setting) {
+  return setting.value16Ptr == &CrossPointSettings::frontlightScheduleStart ||
+         setting.value16Ptr == &CrossPointSettings::frontlightScheduleEnd ||
+         setting.value16Ptr == &CrossPointSettings::darkModeOnAt ||
+         setting.value16Ptr == &CrossPointSettings::darkModeOffAt;
+}
+
 std::string formatSettingValue(const SettingInfo& setting) {
-  if (setting.value16Ptr == &CrossPointSettings::frontlightScheduleStart ||
-      setting.value16Ptr == &CrossPointSettings::frontlightScheduleEnd) {
+  if (isTimeOfDaySetting(setting)) {
     const uint16_t timeOfDay = SETTINGS.*(setting.value16Ptr);
-    if (SETTINGS.frontlightScheduleEnabled == 0 || !FrontlightSchedule::isTimeOfDayValid(timeOfDay)) return "--";
+    const bool darkMode = setting.value16Ptr == &CrossPointSettings::darkModeOnAt ||
+                          setting.value16Ptr == &CrossPointSettings::darkModeOffAt;
+    const uint8_t enabled = darkMode ? SETTINGS.darkModeScheduleEnabled : SETTINGS.frontlightScheduleEnabled;
+    if (enabled == 0 || !FrontlightSchedule::isTimeOfDayValid(timeOfDay)) return "--";
     char valueBuffer[16];
     formatFrontlightScheduleTime(timeOfDay, valueBuffer, sizeof(valueBuffer));
     return valueBuffer;
@@ -1421,8 +1430,7 @@ void SettingsActivity::toggleCurrentSetting() {
     openSleepTimeoutPicker();
     return;
   }
-  if (setting.value16Ptr == &CrossPointSettings::frontlightScheduleStart ||
-      setting.value16Ptr == &CrossPointSettings::frontlightScheduleEnd) {
+  if (isTimeOfDaySetting(setting)) {
     openFrontlightScheduleTimePicker(setting.value16Ptr, setting.nameId);
     return;
   }
@@ -2129,10 +2137,7 @@ void SettingsActivity::render(RenderLock&&) {
                           &CrossPointSettings::screenMarginVertical ||
                       (*currentSettings)[selectedSettingIndex - 1].valuePtr ==
                           &CrossPointSettings::screenMarginHorizontal ||
-                      (*currentSettings)[selectedSettingIndex - 1].value16Ptr ==
-                          &CrossPointSettings::frontlightScheduleStart ||
-                      (*currentSettings)[selectedSettingIndex - 1].value16Ptr ==
-                          &CrossPointSettings::frontlightScheduleEnd)
+                      isTimeOfDaySetting((*currentSettings)[selectedSettingIndex - 1]))
                  ? tr(STR_SELECT)
                  : tr(STR_TOGGLE));
 
