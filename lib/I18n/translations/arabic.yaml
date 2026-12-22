@@ -990,3 +990,8 @@ STR_FOLDER_SYNC_COUNTS: "تمت المزامنة: %u · تم التجاوز: %u 
 STR_SYNC_SERVER_ERROR_SHORT: "خطأ في الخادم"
 STR_SYNC_INVALID_DATA_SHORT: "بيانات مزامنة غير صالحة"
 STR_SYNC_MORE_FAILURES_FORMAT: "%u محاولات فاشلة أخرى"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "الضغط المطوّل على النص"
+STR_ASK: "اسأل"
+STR_TEXT_DARKNESS: "قتامة النص"
+STR_DARKER: "أغمق"

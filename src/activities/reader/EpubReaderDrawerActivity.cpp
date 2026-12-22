@@ -701,6 +701,7 @@ ReaderSettingsDraft EpubReaderDrawerActivity::captureSettings() {
   value.orientation = SETTINGS.orientation;
   value.paragraphAlignment = SETTINGS.paragraphAlignment;
   value.textAntiAliasing = SETTINGS.textAntiAliasing;
+  value.textDarkness = SETTINGS.textDarkness;
   value.focusReadingEnabled = SETTINGS.focusReadingEnabled;
   value.guideReadingEnabled = SETTINGS.guideReadingEnabled;
   value.hyphenationEnabled = SETTINGS.hyphenationEnabled;
@@ -727,6 +728,7 @@ void EpubReaderDrawerActivity::applySettings(const ReaderSettingsDraft& value) {
   SETTINGS.orientation = value.orientation;
   SETTINGS.paragraphAlignment = value.paragraphAlignment;
   SETTINGS.textAntiAliasing = value.textAntiAliasing;
+  SETTINGS.textDarkness = value.textDarkness;
   SETTINGS.focusReadingEnabled = value.focusReadingEnabled;
   SETTINGS.guideReadingEnabled = value.guideReadingEnabled;
   SETTINGS.hyphenationEnabled = value.hyphenationEnabled;
@@ -1823,6 +1825,7 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::PublisherFonts:
     case RowId::RenderMode:
     case RowId::TextAa:
+    case RowId::TextDarkness:
       showEnumOptions(row);
       return;
     case RowId::Spacing:
@@ -2074,6 +2077,12 @@ void EpubReaderDrawerActivity::showEnumOptions(const RowId row) {
       raw = {CrossPointSettings::TEXT_AA_OFF, CrossPointSettings::TEXT_AA_SHARP, CrossPointSettings::TEXT_AA_SMOOTH};
       currentRaw = draft.textAntiAliasing;
       break;
+    case RowId::TextDarkness:
+      title = StrId::STR_TEXT_DARKNESS;
+      labels = {tr(STR_SENSITIVITY_NORMAL), tr(STR_DARK), tr(STR_DARKER)};
+      raw = {0, 1, 2};
+      currentRaw = draft.textDarkness;
+      break;
     case RowId::DictionaryFontFamily: {
       title = StrId::STR_FONT_FAMILY;
       labels.emplace_back(tr(STR_DICT_USE_GLOBAL));
@@ -2208,6 +2217,11 @@ void EpubReaderDrawerActivity::selectEnumOption(const int index) {
       markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::NonLayout);
       // Close like a dismiss: the close redraw shows the new mode, no preview pass.
       closeAndReturn(true);
+      return;
+    case RowId::TextDarkness:
+      draft.textDarkness = value;
+      markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::NonLayout);
+      closeAndReturn(true);  // As text AA: it changes gray pixels only.
       return;
     case RowId::DictionaryFontFamily:
       if (index == 0) {
@@ -2631,6 +2645,7 @@ void EpubReaderDrawerActivity::renderPreviewContents(const ReaderSettingsDraft& 
 }
 
 void EpubReaderDrawerActivity::renderPreviewText(const ReaderSettingsDraft& previewSettings, const int previewFontId) {
+  const GfxRenderer::TextDarknessScope darkness(renderer, previewSettings.textDarkness);
   if (CROSSDINK_APP_READER_SAMPLE_PREVIEW) {
     renderSamplePreviewText(previewSettings, previewFontId);
     return;
@@ -3184,6 +3199,8 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_SPACING);
     case RowId::TextAa:
       return tr(STR_TEXT_AA);
+    case RowId::TextDarkness:
+      return tr(STR_TEXT_DARKNESS);
     case RowId::Focus:
       return tr(STR_FOCUS_READING);
     case RowId::GuideDots:
@@ -3382,6 +3399,10 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
                                                   StrId::STR_RENDER_MODE_BALANCED, StrId::STR_RENDER_MODE_LIGHT};
       return I18N.get(labels[std::min<size_t>(draft.epubRenderMode, labels.size() - 1)]);
     }
+    case RowId::TextDarkness:
+      return draft.textDarkness == 2   ? tr(STR_DARKER)
+             : draft.textDarkness == 1 ? tr(STR_DARK)
+                                       : tr(STR_SENSITIVITY_NORMAL);
     case RowId::TextAa: {
       static const std::array<StrId, 3> labels = {StrId::STR_STATE_OFF, StrId::STR_AA_SHARP, StrId::STR_AA_SMOOTH};
       return I18N.get(labels[std::min<size_t>(draft.textAntiAliasing, labels.size() - 1)]);

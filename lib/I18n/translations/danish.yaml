@@ -980,3 +980,8 @@ STR_FOLDER_SYNC_COUNTS: "Synkroniseret: %u · Sprunget over: %u · Mislykkede fo
 STR_SYNC_SERVER_ERROR_SHORT: "Serverfejl"
 STR_SYNC_INVALID_DATA_SHORT: "Ugyldige synkroniseringsdata"
 STR_SYNC_MORE_FAILURES_FORMAT: "%u flere mislykkede forsøg"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Langt tryk på tekst"
+STR_ASK: "Spørg"
+STR_TEXT_DARKNESS: "Tekstmørkhed"
+STR_DARKER: "Mørkere"

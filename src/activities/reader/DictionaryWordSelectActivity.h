@@ -167,6 +167,7 @@ class DictionaryWordSelectActivity final : public Activity {
   bool touchPressPending_ = false;
   bool touchTapPending_ = false;
 #endif
+  bool applyWordHoldAction_ = false;
   bool touchDragLookup_ = false;
   bool touchDragHasMoved_ = false;
   int touchDragStartX_ = 0;

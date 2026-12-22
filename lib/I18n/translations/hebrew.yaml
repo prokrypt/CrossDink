@@ -979,3 +979,8 @@ STR_FOLDER_SYNC_COUNTS: "סונכרנו: %u · דולגו: %u · ניסיונו�
 STR_SYNC_SERVER_ERROR_SHORT: "שגיאת שרת"
 STR_SYNC_INVALID_DATA_SHORT: "נתוני סנכרון לא תקינים"
 STR_SYNC_MORE_FAILURES_FORMAT: "עוד %u ניסיונות שנכשלו"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "לחיצה ארוכה על טקסט"
+STR_ASK: "שאל"
+STR_TEXT_DARKNESS: "כהות טקסט"
+STR_DARKER: "כהה יותר"

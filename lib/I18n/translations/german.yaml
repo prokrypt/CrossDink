@@ -986,3 +986,8 @@ STR_FOLDER_SYNC_COUNTS: "Synchronisiert: %u · Übersprungen: %u · Fehlgeschlag
 STR_SYNC_SERVER_ERROR_SHORT: "Serverfehler"
 STR_SYNC_INVALID_DATA_SHORT: "Ungültige Sync-Daten"
 STR_SYNC_MORE_FAILURES_FORMAT: "%u weitere fehlgeschlagene Versuche"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Text lange drücken"
+STR_ASK: "Nachfragen"
+STR_TEXT_DARKNESS: "Textschwärzung"
+STR_DARKER: "Dunkler"

@@ -991,3 +991,8 @@ STR_FOLDER_SYNC_COUNTS: "Sincronizzati: %u · Saltati: %u · Tentativi falliti: 
 STR_SYNC_SERVER_ERROR_SHORT: "Errore del server"
 STR_SYNC_INVALID_DATA_SHORT: "Dati di sincronizzazione non validi"
 STR_SYNC_MORE_FAILURES_FORMAT: "Altri %u tentativi falliti"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Pressione prolungata sul testo"
+STR_ASK: "Chiedi"
+STR_TEXT_DARKNESS: "Scurezza testo"
+STR_DARKER: "Più scuro"

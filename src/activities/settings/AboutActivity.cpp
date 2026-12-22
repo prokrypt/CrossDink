@@ -18,6 +18,7 @@ enum Row {
   Device,
   Firmware,
   Build,
+  FreeInkSdk,
   Chip,
   Cpu,
   Flash,
@@ -43,6 +44,7 @@ enum Row {
 constexpr StrId labels[] = {StrId::STR_ABOUT_DEVICE,
                             StrId::STR_ABOUT_FIRMWARE,
                             StrId::STR_ABOUT_BUILD,
+                            StrId::STR_ABOUT_FREEINK_SDK,
                             StrId::STR_ABOUT_CHIP,
                             StrId::STR_ABOUT_CPU,
                             StrId::STR_ABOUT_FLASH,
@@ -141,6 +143,9 @@ void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) 
                : BuildInfo::gitDirty()[0] == '0' ? tr(STR_ABOUT_CLEAN)
                                                  : tr(STR_ABOUT_UNAVAILABLE));
       item.subtitle = buf;
+      break;
+    case FreeInkSdk:
+      item.subtitle = BuildInfo::sdkSha();
       break;
     case Chip:
       if (!s.simulated) {

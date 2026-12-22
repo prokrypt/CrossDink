@@ -103,7 +103,8 @@ int scaled75SourceEnd(const int dst, const int srcLimit) {
 }
 
 void draw2BitFontPixel(const GfxRenderer& renderer, const GfxRenderer::RenderMode renderMode, const int x, const int y,
-                       const uint8_t raw, const bool pixelState) {
+                       uint8_t raw, const bool pixelState) {
+  if (renderMode != GfxRenderer::BW) raw = textDarkness::coverage(raw, renderer.getTextDarkness());
   if (renderer.isGrayPairTargetActive()) {
     renderer.drawGrayPairFontPixel(x, y, raw);
     return;
@@ -1012,10 +1013,10 @@ void GfxRenderer::drawGlyphBitmap(const uint8_t* bitmap, const int width, const 
                                    : mode == GRAYSCALE_MSB ? glyphBitmap::Plane::GrayMSB
                                                            : glyphBitmap::Plane::GrayLSB;
   if (grayPairMsb_) {
-    glyphBitmap::drawGrayPair(bitmap, width, height, twoBit, state, target, grayPairMsb_, clip);
+    glyphBitmap::drawGrayPair(bitmap, width, height, twoBit, state, target, grayPairMsb_, clip, textDarkness_);
     return;
   }
-  glyphBitmap::draw(bitmap, width, height, twoBit, plane, state, target, clip);
+  glyphBitmap::draw(bitmap, width, height, twoBit, plane, state, target, clip, textDarkness_);
 }
 
 // Same bits as draw2BitFontPixel's LSB and MSB passes: dark gray (2) sets

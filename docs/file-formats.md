@@ -433,7 +433,7 @@ if (parsedSize != fileSize) {
 
 ## `reader_settings.bin`
 
-### Version 13
+### Version 14
 
 Each EPUB cache directory may contain `reader_settings.bin`. Missing files mean
 the book uses global Reader settings and the default auto-page-turn interval.
@@ -466,6 +466,9 @@ inherit global character spacing. CrossInk's version 11 is not read.
 Version 13 follows CrossInk's version 13: it appends `u8 publisherFonts` (0 Off,
 1 Ignore Body Font, 2 All Text) with override bit 21. Older records inherit the
 global publisher-font mode.
+Version 14 follows CrossInk's version 14: it appends `u8 textDarkness` (0 Normal,
+1 Dark, 2 Darker) with override bit 22. Older records inherit the global setting.
+It only changes glyph shading, so EPUB layout caches stay valid.
 The file can preserve an auto-page-turn interval without forcing custom
 font/layout settings for the book. It also stores a per-book EPUB render mode override,
 which can be changed from book action menus before opening the book so a
@@ -476,7 +479,7 @@ fallback successfully opens a difficult book.
 
 ```c++
 struct ReaderSettingsBin {
-    u8 version; // 12
+    u8 version; // 14
     u8 flags;   // bit 0 = at least one custom reader field, bit 1 = custom auto-page-turn interval, bit 2 = render mode override, bit 3 = dictionary font override, bit 4 = Safe Mode override
     u16 autoPageTurnSeconds;
     u8 renderMode; // 0 = CrossDink Default, 1 = Balanced, 2 = Light
@@ -506,6 +509,8 @@ struct ReaderSettingsBin {
     u32 readerSettingsOverrideMask; // bits 0-17 = snapshot fields excluding snapshotRenderMode; bit 18 = unused (CrossInk image grayscale); bit 19 = sdFontFamilyName; bit 20 = characterSpacing
     u8 imageGrayscale; // CrossInk only; CrossDink writes 1 and ignores it
     u8 characterSpacing; // 0..10 encodes -5..+5
+    u8 publisherFonts; // 0..2; override bit 21
+    u8 textDarkness; // 0 Normal, 1 Dark, 2 Darker; override bit 22
 };
 ```
 

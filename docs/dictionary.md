@@ -6,7 +6,7 @@ nav_order: 5
 # Dictionary
 
 > [!TIP]
-> For the best experience, prepare your dictionary using CrossDink's web companion tool [Inky](https://inky.crossink.dev/#dictionary-tools), which creates `.oft` and `.oft.cspt` accelerator files. An unprepared dictionary with uncompressed `.dict` and `.idx` files also works: on its first lookup, CrossDink creates a smaller on-device `.qidx` quick index automatically.
+> For the best experience, prepare your dictionary using CrossDink's web companion tool [Inky](https://inky.crossink.dev/#dictionary-tools), which creates `.oft` and `.oft.cspt` accelerator files. An unprepared dictionary with an uncompressed `.idx` file also works: on its first lookup, CrossDink creates a smaller on-device `.qidx` quick index automatically.
 
 ## Supported Format
 
@@ -14,12 +14,12 @@ The reader supports **StarDict** dictionaries. When searching for dictionaries o
 
 A dictionary folder typically contains:
 
-- `.dict` -- definition data (required; compressed `.dict.dz` files must be prepared on a computer first)
+- `.dict` or `.dict.dz` -- definition data (required; dictzip-compressed `.dict.dz` works directly)
 - `.idx` -- word index (required)
 - `.ifo` -- metadata such as dictionary name and word count (recommended)
 - `.syn` -- alternate forms and synonyms (optional, enhances lookup coverage)
 
-Minimum requirement: one `.dict` and one `.idx` file in the same folder. Their filename stems should match. Without `.ifo`, the dictionary will still work but metadata and HTML definition rendering may be limited.
+Minimum requirement: one `.dict` or `.dict.dz` and one uncompressed `.idx` file in the same folder. Use matching names, such as `english.dict` and `english.idx`. Keep `.ifo` too when it is supplied so the dictionary name and formatting display correctly.
 
 ---
 
@@ -36,9 +36,9 @@ Example folder structure: `SDCARD/.dictionaries/Cambridge/*.dict`. Make sure the
 
 ### Preparing Compressed or Large Dictionaries
 
-CrossDink does not decompress dictionaries on the device. If a download contains `.dict.dz` or `.syn.dz`, run the bundled preparation tool on a computer before copying the folder to the SD card (see [Dictionary Tools](#dictionary-tools)).
+Dictzip-compressed `.dict.dz` files work directly, next to an uncompressed `.idx`. CrossDink unpacks only the selected entry to a temporary file on the SD card and removes it when the definition closes. If both `.dict` and `.dict.dz` exist, `.dict` is used. Compressed `.idx.gz` and `.syn.dz` files still need the bundled preparation tool on a computer first (see [Dictionary Tools](#dictionary-tools)).
 
-An uncompressed dictionary with only `.dict` and `.idx` files is usable without desktop preparation. During the first lookup, if neither `*.idx.oft` nor `*.idx.oft.cspt` is present, CrossDink creates `*.qidx` beside the dictionary files. It records a sample every 256 index entries, letting later direct and stemmed lookups jump near the requested word before scanning a small part of the original `.idx`.
+A dictionary with only `.dict` (or `.dict.dz`) and `.idx` files is usable without desktop preparation. During the first lookup, if neither `*.idx.oft` nor `*.idx.oft.cspt` is present, CrossDink creates `*.qidx` beside the dictionary files. It records a sample every 256 index entries, letting later direct and stemmed lookups jump near the requested word before scanning a small part of the original `.idx`.
 
 `.qidx` is a disposable device cache: it is rebuilt when it is missing, invalid, or belongs to a differently sized `.idx` file, and it can be deleted safely. If the lookup is cancelled or the SD card cannot create the cache, the lookup still works by scanning the full `.idx`; CrossDink will try to create the quick index again on a later lookup.
 
@@ -60,9 +60,12 @@ The **Look Up Word** option in the reader menu is only visible when a dictionary
 
 ### Touchscreen
 
-In an EPUB reader, touch and hold a
-word for about one second. CrossDink opens word selection on that word; lift
-your finger to show the floating **Look Up** and **Clip** toolbar.
+In an EPUB reader, touch and hold a word for about one second. CrossDink opens word
+selection on that word; lift your finger to show the floating **Look Up** and
+**Clip** toolbar. Under **Settings > Controls > Taps & Gestures > Long-press Text**,
+choose **Look Up** to open the definition immediately, **Clip** to save the word
+immediately, or **Ask** (the default) for the toolbar. Dragging across words opens
+the toolbar in all three modes.
 Drag either selection handle to adjust the highlighted range. To select a phrase,
 keep holding after selection opens, drag to the last word, then lift your
 finger. Hold on the page's final word for about one second to continue onto
@@ -87,9 +90,10 @@ When you select a word, the reader searches for it in this order:
 
 1. **Direct match** - the cleaned word is searched first. If it is absent, Hebrew niqqud and cantillation marks and basic Arabic vowel marks (U+064B–U+0650, U+0652, U+0670) are removed from the query and it is retried. Arabic shaddah, hamza, and maddah remain significant. Exact pointed spellings win when both pointed and unpointed headwords exist. Dictionary indexes and their sort order are unchanged. On a miss, accented Latin, Greek, Cyrillic, and Vietnamese capitals are also retried in lowercase (`Über` → `über`); Greek uppercase sigma becomes regular sigma, not final sigma.
 2. **Stemming** - the reader automatically tries common word forms (plurals, verb conjugations, comparatives). For example, "running" finds "run".
-3. **Alternate forms** - if the dictionary includes a synonym/alternate forms file and no match was found yet, a prompt appears. Press **Confirm** to search alternate forms, or **Back** to skip. Alternate forms also try the supplied spelling before the vowel-stripped fallback.
-4. **Suggestions** - if nothing matched, a list of similar words from the dictionary is shown. Select one to view its definition.
-5. **Not found** - if no matches or suggestions exist, a not-found message appears. Press **Back** to return to word-select, or **Confirm** to exit to the reader.
+3. **Other installed dictionaries** - if the selected dictionary has no match, CrossDink searches the remaining dictionaries one at a time in alphabetical order by folder name. The first match opens and its dictionary name appears below the definition. Using **Switch Dictionary** limits that lookup to the dictionary you choose.
+4. **Alternate forms** - if any searched dictionary includes a synonym file and no match was found, a prompt appears. Press **Confirm** to search alternate forms, or **Back** to skip. Alternate forms also try the supplied spelling before the vowel-stripped fallback.
+5. **Suggestions** - if nothing matched, a list of similar words from the dictionary is shown. Select one to view its definition.
+6. **Not found** - if no matches or suggestions exist, a not-found message appears. Press **Back** to return to word-select, or **Confirm** to exit to the reader.
 
 ---
 

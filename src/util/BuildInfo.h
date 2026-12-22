@@ -11,6 +11,8 @@ const char* shortBranch();
 const char* buildNumber();
 const char* buildTime();
 const char* gitSha();
+// Commit of the freeink-sdk checkout the build used.
+const char* sdkSha();
 // "1" when the build had tracked modifications, "0" when clean, else "unknown".
 const char* gitDirty();
 }  // namespace BuildInfo

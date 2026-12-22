@@ -980,3 +980,8 @@ STR_FOLDER_SYNC_COUNTS: "Sinhronizirano: %u · Preskočeno: %u · Neuspešni pos
 STR_SYNC_SERVER_ERROR_SHORT: "Napaka strežnika"
 STR_SYNC_INVALID_DATA_SHORT: "Neveljavni podatki sinhronizacije"
 STR_SYNC_MORE_FAILURES_FORMAT: "Še %u neuspešnih poskusov"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Dolg pritisk na besedilo"
+STR_ASK: "Vprašaj"
+STR_TEXT_DARKNESS: "Temnost besedila"
+STR_DARKER: "Temnejše"

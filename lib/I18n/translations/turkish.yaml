@@ -980,3 +980,8 @@ STR_FOLDER_SYNC_COUNTS: "Eşitlendi: %u · Atlandı: %u · Başarısız denemele
 STR_SYNC_SERVER_ERROR_SHORT: "Sunucu hatası"
 STR_SYNC_INVALID_DATA_SHORT: "Geçersiz eşitleme verileri"
 STR_SYNC_MORE_FAILURES_FORMAT: "%u başarısız deneme daha"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Metne uzun basma"
+STR_ASK: "Sor"
+STR_TEXT_DARKNESS: "Metin koyuluğu"
+STR_DARKER: "Daha koyu"

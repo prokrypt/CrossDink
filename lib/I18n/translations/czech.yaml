@@ -991,3 +991,8 @@ STR_FOLDER_SYNC_COUNTS: "Synchronizováno: %u · Přeskočeno: %u · Neúspěšn
 STR_SYNC_SERVER_ERROR_SHORT: "Chyba serveru"
 STR_SYNC_INVALID_DATA_SHORT: "Neplatná data synchronizace"
 STR_SYNC_MORE_FAILURES_FORMAT: "Další neúspěšné pokusy: %u"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Podržení textu"
+STR_ASK: "Zeptat se"
+STR_TEXT_DARKNESS: "Tmavost textu"
+STR_DARKER: "Tmavší"
