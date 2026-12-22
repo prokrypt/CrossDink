@@ -1,5 +1,6 @@
 #pragma once
 #include "ReadingStatsUtils.h"
+#include "StatsCounterId.h"
 
 // Separate, device-local cumulative counters. No historical totals are backfilled.
 namespace DailyReadingStats {
@@ -13,6 +14,8 @@ bool read(uint32_t day, Counter& counter);
 bool write(uint32_t day, const Counter& counter);
 bool record(uint32_t day, uint32_t seconds);
 bool flush();
+// The folder's ID (counter_id.bin, written when the folder is created). False: unreadable, do not upload.
+bool counterId(StatsCounterId& id);
 // Streams cumulative daily totals; acknowledges only successful callbacks. No file stays open during upload.
 bool uploadPending(bool (*upload)(void*, uint32_t day, uint32_t seconds), void* context);
 // Call after successful sync. Keeps current/previous/future months and any unsynced or uncertain data.

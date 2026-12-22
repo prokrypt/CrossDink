@@ -6305,6 +6305,7 @@ void EpubReaderActivity::resetReadingPaceData() {
 void EpubReaderActivity::resetCurrentBookStatsAfterDelete() {
   readingSessionJournal.flush();
   stats = BookReadingStats{};
+  stats.counterId = StatsCounterId::create();
   stableReadingPace = {};
   lastBookTimeLeftSeconds = 0;
   lastChapterTimeLeftSpine = -1;

@@ -272,6 +272,26 @@ std::string StatsStorage::adoptFolder(const std::string& legacyFolder) {
   return local;
 }
 
+bool StatsStorage::readCounterId(const std::string& path, StatsCounterId& id) {
+  id = {};
+  bool missing = false;
+  uint8_t version = 0;
+  SyncFiles::Reader reader(path.c_str());
+  if (reader.open(&missing) == SyncFiles::Reader::Source::None && missing) return true;
+  if (reader.pod(version) && version == 1 && reader.read(id.bytes.data(), id.bytes.size()) && reader.atEnd())
+    return true;
+  LOG_ERR("StatsOrigin", "Cannot read counter ID: %s", path.c_str());
+  return false;
+}
+
+bool StatsStorage::writeCounterId(const std::string& path, const StatsCounterId& id) {
+  SyncFiles::Writer writer(path.c_str());
+  if (writer.open() && writer.pod(uint8_t{1}) && writer.write(id.bytes.data(), id.bytes.size()) && writer.commit())
+    return true;
+  LOG_ERR("StatsOrigin", "Cannot write counter ID: %s", path.c_str());
+  return false;
+}
+
 void StatsStorage::forget() {
   for (RootClaim& r : roots) r.known = false;
 }

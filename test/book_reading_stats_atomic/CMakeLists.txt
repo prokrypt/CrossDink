@@ -2,6 +2,7 @@ add_executable(BookReadingStatsAtomicTest
   BookReadingStatsAtomicTest.cpp
   ReadingStatsLinkStubs.cpp
   ${REPO_ROOT}/src/activities/reader/BookReadingStats.cpp
+  ${REPO_ROOT}/src/activities/reader/StatsCounterId.cpp
   ${REPO_ROOT}/src/util/StatsStorage.cpp
   ${REPO_ROOT}/src/sync/SyncFiles.cpp
   ${REPO_ROOT}/lib/uzlib/src/uzlib_checksums.c
@@ -26,6 +27,7 @@ add_executable(GlobalStatsSlotsTest
   GlobalStatsSlotsTest.cpp
   GlobalStatsLinkStubs.cpp
   ${REPO_ROOT}/src/activities/reader/GlobalReadingStats.cpp
+  ${REPO_ROOT}/src/activities/reader/StatsCounterId.cpp
   ${REPO_ROOT}/src/util/StatsStorage.cpp
   ${REPO_ROOT}/src/sync/SyncFiles.cpp
   ${REPO_ROOT}/lib/uzlib/src/uzlib_checksums.c

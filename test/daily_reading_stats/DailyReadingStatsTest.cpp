@@ -166,11 +166,35 @@ TEST_F(DailyReading, BoundedPayloadWithOptionalDailySeconds) {
   char payload[StatsUploadPayload::CAPACITY];
   GlobalReadingStats g;
   g.totalReadingSeconds = 12345;
-  ASSERT_TRUE(StatsUploadPayload::global(payload, sizeof(payload), "crossink-test", g, dayOf(21), 61));
-  EXPECT_NE(std::string(payload).find("\"daily\":[{\"date\":\"2026-10-21\",\"seconds\":61}]"), std::string::npos);
-  ASSERT_TRUE(StatsUploadPayload::global(payload, sizeof(payload), "crossink-test", g));
+  ASSERT_TRUE(StatsUploadPayload::global(payload, sizeof(payload), "crossink-test", g, {}, dayOf(21), 61));
+  EXPECT_NE(std::string(payload).find("\"daily\":[{\"date\":\"2026-10-21\",\"seconds\":61,"
+                                      "\"counter_id\":\"00000000000000000000000000000000\"}]"),
+            std::string::npos);
+  ASSERT_TRUE(StatsUploadPayload::global(payload, sizeof(payload), "crossink-test", g, {}));
   EXPECT_EQ(std::string(payload).find("daily"), std::string::npos);
-  EXPECT_FALSE(StatsUploadPayload::global(payload, 20, "crossink-test", g, dayOf(21), 61));
+  EXPECT_FALSE(StatsUploadPayload::global(payload, 20, "crossink-test", g, {}, dayOf(21), 61));
+}
+
+TEST_F(DailyReading, PayloadsNameTheirCounters) {
+  StatsCounterId a, b;
+  a.bytes.fill(0xa1);
+  b.bytes.fill(0xb2);
+  std::string idA, idB;
+  for (int i = 0; i < 16; ++i) {
+    idA += "a1";
+    idB += "b2";
+  }
+  // Every number at its longest still fits the fixed buffer.
+  GlobalReadingStats g;
+  g.totalSessions = g.totalReadingSeconds = g.totalPagesTurned = g.completedBooks = UINT32_MAX;
+  g.readingHistoryBits.fill(0xff);
+  char payload[StatsUploadPayload::CAPACITY];
+  ASSERT_TRUE(StatsUploadPayload::global(payload, sizeof(payload), "crossink-0123456789ab", g, a, dayOf(21), 86400, b));
+  const std::string text = payload;
+  const auto daily = text.find("\"daily\"");
+  ASSERT_NE(daily, std::string::npos);
+  EXPECT_LT(text.find("\"counter_id\":\"" + idA + "\""), daily);
+  EXPECT_GT(text.find("\"counter_id\":\"" + idB + "\""), daily);
 }
 
 TEST_F(DailyReading, HistoryFlagsNeverReplaceOrInventDailyTime) {
@@ -182,7 +206,7 @@ TEST_F(DailyReading, HistoryFlagsNeverReplaceOrInventDailyTime) {
   ASSERT_TRUE(write(dayOf(20), {600, 0}));
 
   char payload[StatsUploadPayload::CAPACITY];
-  ASSERT_TRUE(StatsUploadPayload::global(payload, sizeof(payload), "crossink-test", global));
+  ASSERT_TRUE(StatsUploadPayload::global(payload, sizeof(payload), "crossink-test", global, {}));
   EXPECT_EQ(std::string(payload).find("\"daily\""), std::string::npos);
   EXPECT_NE(std::string(payload).find("\"seconds\":7200"), std::string::npos);
   EXPECT_NE(std::string(payload).find("\"pages\":123"), std::string::npos);
@@ -202,7 +226,7 @@ TEST_F(DailyReading, HistoryFlagsNeverReplaceOrInventDailyTime) {
   EXPECT_EQ(counter.seconds, 600u);
   EXPECT_EQ(counter.uploaded, 600u);
   // An overlapping bitmap-only snapshot after acknowledgment still sends no zero-time rows.
-  ASSERT_TRUE(StatsUploadPayload::global(payload, sizeof(payload), "crossink-test", global));
+  ASSERT_TRUE(StatsUploadPayload::global(payload, sizeof(payload), "crossink-test", global, {}));
   EXPECT_EQ(std::string(payload).find("\"daily\""), std::string::npos);
   EXPECT_EQ(secondsOn(20), 600u);
   EXPECT_EQ(secondsOn(19), 0u);

@@ -48,7 +48,9 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   bool syncClippings = false;
   SyncServerSupport serverSupport = SyncServerSupport::UNKNOWN;
   std::string serverSupportUrl;  // Base URL serverSupport was learned for.
-  bool sendMetadata = true;      // Send document metadata with progress sync
+  SyncServerSupport counterIdSupport = SyncServerSupport::UNKNOWN;
+  std::string counterIdSupportUrl;  // Base URL counterIdSupport was learned for.
+  bool sendMetadata = true;         // Send document metadata with progress sync
   KOReaderSyncBehavior syncBehavior = KOReaderSyncBehavior::SMART;
 
   // Private constructor for singleton
@@ -131,6 +133,11 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   SyncServerSupport getServerSupport() const;
   // Persists only when the value changes for the current server.
   void setServerSupport(SyncServerSupport support);
+  // Whether the server keeps stats counters apart by ID (StatsCounterId.h). Learned from
+  // the first accepted stats upload and kept for that server; never assumed, not even for
+  // the default one.
+  SyncServerSupport getCounterIdSupport() const;
+  void setCounterIdSupport(SyncServerSupport support);
 
   // Sync behavior
   void setSyncBehavior(KOReaderSyncBehavior behavior);

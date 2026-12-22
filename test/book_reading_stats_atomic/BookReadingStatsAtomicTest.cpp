@@ -94,7 +94,7 @@ TEST_F(BookReadingStatsAtomicTest, SavesAlternateBetweenSlots) {
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 200U);
   EXPECT_TRUE(statsWithSeconds(300).save(CACHE_PATH));  // back to the primary slot
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 300U);
-  EXPECT_EQ(fileSize(statsPath), 93U);  // 85 B payload + seq + CRC
+  EXPECT_EQ(fileSize(statsPath), 109U);  // 101 B payload + seq + CRC
   EXPECT_FALSE(Storage.exists((statsPath + ".tmp").c_str()));
 }
 
@@ -121,7 +121,7 @@ TEST_F(BookReadingStatsAtomicTest, LegacyFileLoadsAndIsReplacedFirst) {
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 42U);
 
   statsWithSeconds(43).save(CACHE_PATH);
-  EXPECT_EQ(fileSize(statsPath), 93U);
+  EXPECT_EQ(fileSize(statsPath), 109U);
   EXPECT_FALSE(Storage.exists(backupPath.c_str()));
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 43U);
 }
@@ -244,11 +244,64 @@ TEST_F(BookReadingStatsAtomicTest, SlotsWithoutReadingSpeedKeepTheirOrderAndCrc)
   // The first larger record replaces the older slot; torn, it leaves the newer one.
   stats.totalReadingSeconds = 250;
   ASSERT_TRUE(stats.save(CACHE_PATH));
-  EXPECT_EQ(fileSize(statsPath), 93U);
+  EXPECT_EQ(fileSize(statsPath), 109U);
   EXPECT_EQ(fileSize(backupPath), 83U);
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 250U);
   corrupt(statsPath);
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 200U);
+}
+
+TEST_F(BookReadingStatsAtomicTest, StatsFromBeforeCounterIdsKeepEverythingAndTheLegacyId) {
+  uint8_t payload[85] = {6};
+  payload[75] = 88;  // 600 words
+  payload[76] = 2;
+  payload[79] = 180;  // seconds
+  payload[83] = 3;    // samples
+  for (const uint8_t seconds : {100, 200}) {
+    payload[3] = seconds;
+    ASSERT_TRUE(two_slot::write("TEST", statsPath.c_str(), backupPath.c_str(), payload, sizeof(payload)));
+  }
+  auto stats = BookReadingStats::load(CACHE_PATH);
+  EXPECT_EQ(stats.totalReadingSeconds, 200U);
+  EXPECT_EQ(stats.readingSpeed.wordsPerMinute(), 200U);
+  EXPECT_TRUE(stats.counterId.isLegacy());
+  stats.totalReadingSeconds = 250;
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  stats = BookReadingStats::load(CACHE_PATH);
+  EXPECT_EQ(stats.totalReadingSeconds, 250U);
+  EXPECT_EQ(stats.readingSpeed.wordsPerMinute(), 200U);
+  EXPECT_TRUE(stats.counterId.isLegacy());
+  corrupt(statsPath);  // torn: the older build's newest slot is still there
+  EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 200U);
+}
+
+TEST_F(BookReadingStatsAtomicTest, NewBooksAndResetsGetACounterIdThatSavesKeep) {
+  auto stats = BookReadingStats::load(CACHE_PATH);
+  const auto id = stats.counterId.bytes;
+  EXPECT_FALSE(stats.counterId.isLegacy());
+  stats.totalReadingSeconds = 60;
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  stats = BookReadingStats::load(CACHE_PATH);
+  EXPECT_EQ(stats.counterId.bytes, id);
+  stats.totalReadingSeconds = 120;
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  EXPECT_EQ(BookReadingStats::load(CACHE_PATH).counterId.bytes, id);
+
+  ASSERT_TRUE(BookReadingStats::remove(CACHE_PATH));
+  stats = BookReadingStats::load(CACHE_PATH);
+  EXPECT_FALSE(stats.counterId.isLegacy());
+  EXPECT_NE(stats.counterId.bytes, id);
+}
+
+TEST_F(BookReadingStatsAtomicTest, OlderBuildsReadTheStatsWithoutTheCounterId) {
+  auto stats = statsWithSeconds(77);
+  stats.counterId = StatsCounterId::create();
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  // The previous build's read: 85-byte slots, longer records by their first 85 bytes.
+  uint8_t out[two_slot::MAX_PAYLOAD_BYTES] = {};
+  const auto accept = [](const uint8_t* data, const size_t size) { return size >= 85 && data[0] == 6; };
+  ASSERT_GT(two_slot::read("TEST", statsPath.c_str(), backupPath.c_str(), 85, accept, out, {75}), 0U);
+  EXPECT_EQ(out[3], 77U);
 }
 
 TEST_F(BookReadingStatsAtomicTest, IgnoresImpossibleReadingSpeedTotals) {
@@ -371,7 +424,7 @@ TEST_F(BookReadingStatsAtomicTest, OlderBuildsV6SlotsLoadAndStayForOlderFirmware
   ASSERT_TRUE(two_slot::write("TEST", unqualifiedV6Path.c_str(), (unqualifiedV6Path + ".bak").c_str(), payload, 75));
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 90U);
   ASSERT_TRUE(statsWithSeconds(91).save(CACHE_PATH));
-  EXPECT_EQ(fileSize(statsPath), 93U);
+  EXPECT_EQ(fileSize(statsPath), 109U);
   EXPECT_EQ(fileSize(unqualifiedV6Path), 83U);  // a rollback still finds its stats
   EXPECT_EQ(claimOwner(ROOT_CLAIM), ME);
   EXPECT_EQ(claimOwner(folderClaim), ME);  // travels with a copy of only this folder

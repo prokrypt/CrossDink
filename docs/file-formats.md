@@ -696,8 +696,11 @@ book actions, low battery, the remote FLUSH), never on a page turn. Reading on a
 third day before any flush writes the oldest day out first. A sudden power loss
 loses the seconds since the last flush, as it does the other held reader writes.
 
-Stats sync extends `PUT /api/v1/stats/global` with an optional `daily` array:
-`[{"date":"2026-10-01","seconds":61}]`. Dates are local calendar dates. One
+`counter_id.bin` in the same folder holds the ID of these counters (see "Sync counter
+IDs").
+
+Stats sync extends the global stats upload with an optional `daily` array:
+`[{"date":"2026-10-01","seconds":61,"counter_id":"<32 hex>"}]`. Dates are local calendar dates. One
 changed day goes per request in the 1536-byte payload buffer, marked uploaded
 only after `accepted_daily: 1`. After a complete daily upload, fully acknowledged
 months older than the previous calendar month are deleted; months with unuploaded
@@ -947,11 +950,58 @@ This reader's own file (`stats_v6_<reader>.bin`) appends 10 bytes, for an
 
 They hold every EPUB page read by a manual forward turn since the last reset;
 the estimated WPM shows from three pages and 300 words. They are local: not
-uploaded or synced. The version and file name stay the same because builds that
-predate the totals read the first 75 bytes of a longer record. They cannot order
-two longer slots, so a rollback may come up one save old. 83-byte slots load with no totals and keep their
-sequence and CRC checks until each is replaced. CrossInk keeps the same totals
-in its own `stats_v10` layout, which CrossDink does not read.
+uploaded or synced. CrossInk keeps the same totals in its own `stats_v10`
+layout, which CrossDink does not read.
+
+### Sync counter ID
+
+The next 16 bytes are the book's sync counter ID (see "Sync counter IDs"), for a
+101-byte payload and 109-byte slots:
+
+- `[85-100]` counter ID, all zero for counters that began on an older build
+
+The version and file name stay the same because older builds read the bytes they
+know of a longer record. They cannot order two longer slots, so a rollback may
+come up one save old. 83- and 93-byte slots load with the legacy ID (and, at 83
+bytes, no reading speed totals) and keep their sequence and CRC checks until
+each is replaced.
+
+## Sync counter IDs
+
+Stats uploads send running totals, and the server keeps the highest it has seen.
+After a new card or a stats reset the totals start over, so the reading done
+since stayed hidden until it passed the old totals. Each run of counters
+therefore has a 16-byte ID, and the server adds the runs of a reader together.
+All zero is the legacy ID: the run every older build counted in. Counters that
+start over take a new random ID with their first save; existing, moved and
+restored counters keep theirs.
+
+| Counters | Where the ID is kept |
+| --- | --- |
+| One book | `[85-100]` of `stats_v6_<reader>.bin` |
+| All-time | `/.crossdink/global_counter_id_<reader>.bin` |
+| Daily | `/.crossdink/daily_reading_<reader>/counter_id.bin` |
+
+The two ID files hold version 1 (`uint8_t`), the 16 bytes and the SyncFiles
+CRC32. A missing file means the legacy ID; an unreadable one holds the upload.
+The all-time ID is not in the stats file because older builds refuse a longer
+one and would show no totals; nearby sync and stats backups use that layout too.
+
+Uploads go to `PUT /api/v1/stats/counters/global` and
+`PUT /api/v1/stats/counters/books`, with `counter_id` (32 lowercase hex digits)
+beside each set of counters, and need `counter_ids: 1` in the reply. When a server
+answers 404 or 405, the same counters go to `/api/v1/stats/global` and
+`/api/v1/stats/books` as before, which ignore the IDs. `koreader.json` keeps which
+of the two the server took (`counterIdSupport`: 1 IDs, 2 older API) with its URL
+(`counterIdSupportUrl`), and the reader stays with it: switching would count the
+same reading twice. A new card or another server address asks again.
+
+Rollback: older builds load all their stats and ignore the IDs. They upload
+every counter to the legacy run, and a book saved there loses its ID. On a
+server with counter IDs, books first read (or reset) on this format can then
+count twice there; the totals on the reader stay right. CrossInk keeps
+IDs in its own global version 4 and `stats_v7`-`stats_v10` files, which CrossDink
+does not read.
 
 ## Reading-stat reader ownership
 
@@ -964,6 +1014,7 @@ digits, so a CrossInk build on the same reader shares them):
 - `/.crossdink/global_stats_<reader>.bin` and `.bak` (two slots). When neither
   reads, both move to `<slot>.damaged` and the newest stats backup is loaded.
 - Per-book `stats_v6_<reader>.bin` and `.bak` in the book cache folder.
+- `/.crossdink/global_counter_id_<reader>.bin` (see "Sync counter IDs").
 - `/.crossdink/daily_reading_<reader>/` (daily counters) and
   `/.crossdink/reading_sessions_<reader>/` (session outbox).
 
@@ -975,7 +1026,7 @@ a name both hold. A native folder whose `/.crosspoint` twin another reader
 recorded hides that twin first, so the move does not merge it. Another reader's
 folder stays as it is; its pending sessions are kept, never uploaded.
 
-Payload versions and wire formats are unchanged. Files under the older names
+Files under the older names
 (`global_stats_dink.bin`, `global_stats.bin`, per-book `stats_v6.bin`,
 `stats_v5.bin`, `stats_v4.bin`, `stats.bin`) are never renamed or rewritten:
 they stay for older firmware (an OTA rollback finds its stats as of the
@@ -1005,7 +1056,7 @@ Known limits: files copied before the original reader ran this build are
 claimed by the first reader that uses them; totals already duplicated on the
 sync server are not repaired; after a rollback and re-upgrade, reading done on
 the older build is not merged into the reader's own files (both stay on the
-card). No EPUB layout-cache reset or server change is needed.
+card). No EPUB layout-cache reset is needed.
 
 ## `stats_v5.bin`
 

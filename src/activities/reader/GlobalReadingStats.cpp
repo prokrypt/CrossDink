@@ -106,6 +106,7 @@ bool loadServerStreak(GlobalReadingStats& out) {
 }
 static constexpr char LEGACY_STATS_PATH[] = "/.crossdink/global_stats.bin";
 static constexpr char LEGACY_STATS_BAK_PATH[] = "/.crossdink/global_stats.bin.bak";
+static constexpr char COUNTER_ID_PATH[] = "/.crossdink/global_counter_id.bin";
 static constexpr char SYNCED_STATS_DIR[] = "/.crossdink/synced_stats";
 static bool s_blockDestructiveSave = false;
 // This reader's slots exist but neither could be read, so the last load came from
@@ -335,12 +336,25 @@ bool setUnreadableSlotsAside(const std::string& local) {
   return true;
 }
 
+// Before the first save: with no stats on the card for it to continue (a fresh card, a
+// reset), the counters get a new sync ID. A failed write keeps the previous ID.
+void startNewRunIfEmpty(const bool damaged) {
+  uint8_t data[two_slot::MAX_PAYLOAD_BYTES];
+  const size_t found =
+      damaged ? readNewestStatsBackup(isLoadable, data, GLOBAL_STATS_FILE_SIZE) : readNewest(isLoadable, data);
+  if (found == 0) StatsStorage::writeCounterId(StatsStorage::localPath(COUNTER_ID_PATH), StatsCounterId::create());
+}
+
 bool saveToFile(const GlobalReadingStats& stats) {
   const std::string local = StatsStorage::localPath(LEGACY_STATS_PATH);
   if (local.empty()) return false;
-  if (s_slotsUnreadable && !setUnreadableSlotsAside(local)) return false;
+  const bool damaged = s_slotsUnreadable;
+  if (damaged && !setUnreadableSlotsAside(local)) return false;
   const std::string backup = local + ".bak";
-  if (!Storage.exists(local.c_str()) && !Storage.exists(backup.c_str()) && !beforeFirstSave()) return false;
+  if (!Storage.exists(local.c_str()) && !Storage.exists(backup.c_str())) {
+    if (!beforeFirstSave()) return false;
+    startNewRunIfEmpty(damaged);
+  }
   uint8_t data[GLOBAL_STATS_FILE_SIZE];
   serializeStats(stats, data);
   // Reader exit saves unconditionally; a quick open-and-close writes nothing.
@@ -358,6 +372,11 @@ bool GlobalReadingStats::loadForUpload(GlobalReadingStats& stats) {
   const size_t size = readNewest(isCurrentOrOlder, data);
   if (s_slotsUnreadable) return false;  // a backup lags; the next save makes it the live copy
   return size != 0 && loadFromBytes(data, size, stats).result == StatsLoadResult::Ok;
+}
+
+bool GlobalReadingStats::counterId(StatsCounterId& id) {
+  const std::string path = StatsStorage::localPath(COUNTER_ID_PATH);
+  return !path.empty() && StatsStorage::readCounterId(path, id);
 }
 
 GlobalReadingStats GlobalReadingStats::load() {

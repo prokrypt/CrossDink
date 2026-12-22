@@ -131,9 +131,11 @@ StatsUploadClient::Result ReadingSyncUpload::globalStats(StatsUploadClient& clie
   // Nothing read yet on this device: still fetch the account's calendar.
   if (!GlobalReadingStats::loadForUpload(global))
     return globalOutcome(client.downloadStreak(), GlobalStatsStep::Streak, failedStep);
-  if (!StatsUploadPayload::global(payload, capacity, deviceId, global))
+  StatsCounterId counterId;
+  if (!GlobalReadingStats::counterId(counterId) ||
+      !StatsUploadPayload::global(payload, capacity, deviceId, global, counterId))
     return globalOutcome(Result::InvalidResponse, GlobalStatsStep::Totals, failedStep);
-  auto result = client.put("/api/v1/stats/global", payload, 0);
+  auto result = client.putCounters(StatsUploadClient::Counters::Global, payload, 0);
   if (result != Result::Ok) return globalOutcome(result, GlobalStatsStep::Totals, failedStep);
   struct UploadContext {
     StatsUploadClient& client;
@@ -141,16 +143,21 @@ StatsUploadClient::Result ReadingSyncUpload::globalStats(StatsUploadClient& clie
     size_t capacity;
     const char* deviceId;
     const GlobalReadingStats& global;
+    const StatsCounterId& counterId;
+    StatsCounterId dailyCounterId;
     Result result = Result::Ok;
-  } context{client, payload, capacity, deviceId, global};
+  } context{client, payload, capacity, deviceId, global, counterId};
+  if (!DailyReadingStats::counterId(context.dailyCounterId))
+    return globalOutcome(Result::InvalidResponse, GlobalStatsStep::Daily, failedStep);
   const bool complete = DailyReadingStats::uploadPending(
       [](void* opaque, uint32_t day, uint32_t seconds) {
         auto& ctx = *static_cast<UploadContext*>(opaque);
-        if (!StatsUploadPayload::global(ctx.payload, ctx.capacity, ctx.deviceId, ctx.global, day, seconds)) {
+        if (!StatsUploadPayload::global(ctx.payload, ctx.capacity, ctx.deviceId, ctx.global, ctx.counterId, day,
+                                        seconds, ctx.dailyCounterId)) {
           ctx.result = Result::InvalidResponse;
           return false;
         }
-        ctx.result = ctx.client.put("/api/v1/stats/global", ctx.payload, 0, true);
+        ctx.result = ctx.client.putCounters(StatsUploadClient::Counters::Global, ctx.payload, 0, true);
         return ctx.result == Result::Ok;
       },
       &context);
@@ -291,7 +298,7 @@ StatsUploadClient::Result ReadingSyncUpload::stats(const std::string& path, cons
   if (!StatsUploadPayload::book(payload.get(), StatsUploadPayload::CAPACITY, deviceId, document.c_str(), book))
     return Result::InvalidResponse;
   StatsUploadClient client;
-  const auto result = client.put("/api/v1/stats/books", payload.get(), 1);
+  const auto result = client.putCounters(StatsUploadClient::Counters::Books, payload.get(), 1);
   if (result != Result::Ok || !finishedDetails || !book.isCompleted) return result;
   const auto titled = finishedTitle(client, path, document);
   return StatsUploadClient::failed(titled) ? titled : result;

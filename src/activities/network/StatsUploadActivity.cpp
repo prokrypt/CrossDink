@@ -1227,7 +1227,7 @@ bool StatsUploadActivity::flushBookStats() {
   auto result = StatsUploadClient::Result::InvalidResponse;
   StatsUploadClient client;
   if (batch.finish()) {
-    result = client.put("/api/v1/stats/books", batch.payload(), count);
+    result = client.putCounters(StatsUploadClient::Counters::Books, batch.payload(), count);
   }
   LOG_INF("StatsSync", "Stats batch of %u books: %d", static_cast<unsigned>(count), static_cast<int>(result));
   uint32_t untitled = 0;

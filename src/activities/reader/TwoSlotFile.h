@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 
 #include "ProgressRecord.h"
 
@@ -33,9 +34,11 @@ struct SlotRead {
   size_t size = 0;             // payload bytes; for a legacy file its full size (may exceed the buffer)
 };
 
-// Reads one slot file into buf (MAX_FILE_BYTES). A record of olderPayloadSize, a
-// shorter payload the format grew from, is checked and ordered the same way.
-inline SlotRead readSlot(const char* tag, const char* path, size_t payloadSize, const size_t olderPayloadSize,
+// Payload sizes the format grew from; records of these sizes are checked and ordered the same way.
+using OlderSizes = std::initializer_list<size_t>;
+
+// Reads one slot file into buf (MAX_FILE_BYTES).
+inline SlotRead readSlot(const char* tag, const char* path, size_t payloadSize, const OlderSizes olderPayloadSizes,
                          uint8_t* buf) {
   SlotRead read;
   // openFileForRead logs a failure for missing files; a missing slot is normal.
@@ -50,7 +53,9 @@ inline SlotRead readSlot(const char* tag, const char* path, size_t payloadSize, 
     LOG_ERR(tag, "Short read of %s", path);
     return read;
   }
-  if (olderPayloadSize > 0 && fileSize == olderPayloadSize + TRAILER_BYTES) payloadSize = olderPayloadSize;
+  if (fileSize > TRAILER_BYTES && std::find(olderPayloadSizes.begin(), olderPayloadSizes.end(),
+                                            fileSize - TRAILER_BYTES) != olderPayloadSizes.end())
+    payloadSize = fileSize - TRAILER_BYTES;
   if (fileSize == payloadSize + TRAILER_BYTES) {
     if (progress_record::readU32(buf + payloadSize + 4) != progress_record::crc32(buf, payloadSize + 4)) {
       LOG_ERR(tag, "%s failed its CRC; using the other slot", path);
@@ -69,15 +74,16 @@ inline SlotRead readSlot(const char* tag, const char* path, size_t payloadSize, 
 // Copies the newest slot that `accept` takes into out (MAX_PAYLOAD_BYTES) and
 // returns its size, or 0 when neither slot is usable. `accept` sees the slot's
 // bytes and size (a legacy size may exceed the bytes read). payloadSize is the
-// current format's payload; only a file of that size (or olderPayloadSize) plus the
+// current format's payload; only a file of that size (or one of olderPayloadSizes) plus the
 // trailer is a slot record.
 // Two buffers on the stack (336 B): reads run on the main or render task.
 inline size_t read(const char* tag, const char* path, const char* backupPath, const size_t payloadSize,
-                   bool (*accept)(const uint8_t* data, size_t size), uint8_t* out, const size_t olderPayloadSize = 0) {
+                   bool (*accept)(const uint8_t* data, size_t size), uint8_t* out,
+                   const OlderSizes olderPayloadSizes = {}) {
   uint8_t primaryBuf[MAX_FILE_BYTES];
   uint8_t backupBuf[MAX_FILE_BYTES];
-  const SlotRead primary = readSlot(tag, path, payloadSize, olderPayloadSize, primaryBuf);
-  const SlotRead backup = readSlot(tag, backupPath, payloadSize, olderPayloadSize, backupBuf);
+  const SlotRead primary = readSlot(tag, path, payloadSize, olderPayloadSizes, primaryBuf);
+  const SlotRead backup = readSlot(tag, backupPath, payloadSize, olderPayloadSizes, backupBuf);
   const bool backupFirst = progress_record::newest(primary.slot, backup.slot) == progress_record::BACKUP;
   for (const bool useBackup : {backupFirst, !backupFirst}) {
     const SlotRead& slot = useBackup ? backup : primary;
@@ -92,15 +98,15 @@ inline size_t read(const char* tag, const char* path, const char* backupPath, co
 // Saves payload into the older slot in place. Returns true without writing when
 // the newest slot already holds these bytes.
 inline bool write(const char* tag, const char* path, const char* backupPath, const uint8_t* payload,
-                  const size_t payloadSize, const size_t olderPayloadSize = 0) {
+                  const size_t payloadSize, const OlderSizes olderPayloadSizes = {}) {
   if (payloadSize > MAX_PAYLOAD_BYTES) {
     LOG_ERR(tag, "Slot payload too large: %u", static_cast<unsigned>(payloadSize));
     return false;
   }
   uint8_t primaryBuf[MAX_FILE_BYTES];
   uint8_t backupBuf[MAX_FILE_BYTES];
-  const SlotRead primary = readSlot(tag, path, payloadSize, olderPayloadSize, primaryBuf);
-  const SlotRead backup = readSlot(tag, backupPath, payloadSize, olderPayloadSize, backupBuf);
+  const SlotRead primary = readSlot(tag, path, payloadSize, olderPayloadSizes, primaryBuf);
+  const SlotRead backup = readSlot(tag, backupPath, payloadSize, olderPayloadSizes, backupBuf);
   const progress_record::SlotIndex newest = progress_record::newest(primary.slot, backup.slot);
   if (newest != progress_record::NONE) {
     const SlotRead& current = newest == progress_record::PRIMARY ? primary : backup;

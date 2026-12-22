@@ -40,6 +40,10 @@ void KOReaderCredentialStore::toJson(JsonDocument& doc) const {
     doc["serverSupport"] = static_cast<uint8_t>(serverSupport);
     doc["serverSupportUrl"] = serverSupportUrl;
   }
+  if (counterIdSupport != SyncServerSupport::UNKNOWN) {
+    doc["counterIdSupport"] = static_cast<uint8_t>(counterIdSupport);
+    doc["counterIdSupportUrl"] = counterIdSupportUrl;
+  }
   doc["syncBehavior"] = static_cast<uint8_t>(syncBehavior);
 }
 
@@ -108,6 +112,11 @@ bool KOReaderCredentialStore::fromJson(JsonVariantConst doc) {
   serverSupport = support <= static_cast<uint8_t>(SyncServerSupport::UNSUPPORTED)
                       ? static_cast<SyncServerSupport>(support)
                       : SyncServerSupport::UNKNOWN;
+  const uint8_t counterIds = doc["counterIdSupport"].as<uint8_t>();
+  counterIdSupportUrl = doc["counterIdSupportUrl"] | "";
+  counterIdSupport = counterIds <= static_cast<uint8_t>(SyncServerSupport::UNSUPPORTED)
+                         ? static_cast<SyncServerSupport>(counterIds)
+                         : SyncServerSupport::UNKNOWN;
 
   const JsonVariantConst behaviorValue = doc["syncBehavior"];
   const bool missingBehavior = behaviorValue.isNull();
@@ -202,6 +211,19 @@ void KOReaderCredentialStore::setServerSupport(const SyncServerSupport support) 
           : support == SyncServerSupport::UNSUPPORTED ? "unsupported"
                                                       : "unknown");
   if (!saveToFile()) LOG_ERR("KRS", "Cannot save sync server support");
+}
+
+SyncServerSupport KOReaderCredentialStore::getCounterIdSupport() const {
+  ensureLoaded();
+  return getBaseUrl() == counterIdSupportUrl ? counterIdSupport : SyncServerSupport::UNKNOWN;
+}
+
+void KOReaderCredentialStore::setCounterIdSupport(const SyncServerSupport support) {
+  if (support == getCounterIdSupport()) return;
+  counterIdSupport = support;
+  counterIdSupportUrl = getBaseUrl();
+  LOG_INF("KRS", "Sync server counter IDs: %d", static_cast<int>(support));
+  if (!saveToFile()) LOG_ERR("KRS", "Cannot save counter ID support");
 }
 
 bool KOReaderCredentialStore::getSyncStats() const {
