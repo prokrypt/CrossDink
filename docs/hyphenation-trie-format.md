@@ -6,7 +6,14 @@ nav_order: 9
 # Hypher Binary Tries
 
 CrossDink embeds the exact binary automata produced by
-[Typst's `hypher`](https://github.com/typst/hypher). 
+[Typst's `hypher`](https://github.com/typst/hypher), stored deflated and
+unpacked into PSRAM the first time a book needs that language.
+
+The patterns come from the [hyph-utf8 project](https://www.hyphenation.org/) and
+keep their authors' licenses (MIT, BSD, Unlicense or LPPL, named in the header of
+each `hyph-*.tex` source in the hypher repository). Finnish uses the school
+variant, Serbian the Cyrillic patterns, and `no`, `nb` and `nn` share one
+Norwegian set.
 
 ## File layout
 

@@ -34,6 +34,7 @@
 #include "PluginReaderEvents.h"
 #include "ReaderButtonShortcuts.h"
 #include "ReaderProgressSaveDebouncer.h"
+#include "ReaderRuling.h"
 #include "ReadingSessionJournal.h"
 #include "ReadingSessionStats.h"
 #include "SectionCacheRepairState.h"
@@ -76,6 +77,7 @@ class EpubReaderActivity final : public Activity {
     uint8_t hyphenationEnabled = 0;
     uint8_t textAntiAliasing = 1;
     uint8_t textDarkness = 0;
+    uint8_t ruledLines = 0;
     uint8_t imageRendering = 0;
     uint8_t extraParagraphSpacing = 1;
     uint8_t forceParagraphIndents = 0;
@@ -99,6 +101,7 @@ class EpubReaderActivity final : public Activity {
     char dictionarySdFontFamilyName[64] = "";
     // Zero follows the reader's current physical point size.
     uint8_t dictionaryFontPointSize = 0;
+    uint8_t wordHoldAction = CrossPointSettings::WORD_HOLD_USE_GLOBAL;
     ReaderSettingsSnapshot readerSettings;
   };
 
@@ -538,6 +541,7 @@ class EpubReaderActivity final : public Activity {
     int marginTop = 0;
     int marginLeft = 0;
     int contentBottom = 0;
+    ReaderRuling ruling;
     uint32_t key = 0;
     bool foregroundBlack = true;
     uint8_t background = 0xFF;

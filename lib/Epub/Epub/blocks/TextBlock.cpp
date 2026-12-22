@@ -336,13 +336,46 @@ int TextBlock::resolvedFontId(const GfxRenderer& renderer, const int fontId) con
 
 void TextBlock::render(const GfxRenderer& renderer, int fontId, const int x, const int y,
                        const bool foregroundBlack) const {
+  renderOrMeasure(renderer, fontId, x, y, foregroundBlack, nullptr);
+}
+
+RuledLineLayout TextBlock::ruledLayout(const GfxRenderer& renderer, int fontId, int requested) const {
+  RuledLineLayout::Ink ink;
+  renderOrMeasure(renderer, fontId, 0, 0, true, &ink);
+  const int baseFont = resolvedFontId(renderer, fontId);
+  int referenceFont = baseFont;
+  if (numWords && (wordSizesPresent || wordFamilies)) {
+    // An entire row can use an inline publisher face. Mixed runs share the
+    // paragraph baseline and use its regular face as their reference.
+    referenceFont = wordFontId(renderer, baseFont, 0);
+    for (uint16_t i = 1; i < numWords && referenceFont != baseFont; ++i) {
+      if (wordFontId(renderer, baseFont, i) != referenceFont) referenceFont = baseFont;
+    }
+  }
+  const int baseline = maxAscender(renderer, baseFont);
+  const int fontTop = baseline - renderer.getFontAscenderSize(referenceFont) + getRubyShift(baseline);
+  return RuledLineLayout::center(renderer, referenceFont, requested, ink, fontTop);
+}
+
+void TextBlock::renderOrMeasure(const GfxRenderer& renderer, int fontId, const int x, const int y,
+                                const bool foregroundBlack, RuledLineLayout::Ink* ink) const {
   if (!isValid) {
     LOG_ERR("TXB", "Render skipped: invalid block");
     return;
   }
 
+  const auto drawText = [&](int id, int left, int top, const char* text, bool black, EpdFontFamily::Style style,
+                            BidiUtils::BidiBaseDir dir, int8_t spacing) {
+    if (ink) {
+      const auto bounds = renderer.getTextVerticalBounds(id, text, style, dir, spacing);
+      ink->include(top + bounds.top, top + bounds.bottom);
+      ink->observeText(text);
+    } else {
+      renderer.drawText(id, left, top, text, black, style, dir, spacing);
+    }
+  };
   fontId = resolvedFontId(renderer, fontId);
-  const bool scanning = renderer.isFontCacheScanning();
+  const bool scanning = !ink && renderer.isFontCacheScanning();
   const int baseFont = fontId;
   const int baseline = maxAscender(renderer, baseFont);
   for (uint16_t i = 0; i < numWords; i++) {
@@ -366,7 +399,9 @@ void TextBlock::render(const GfxRenderer& renderer, int fontId, const int x, con
     }
     const bool blackBackground = (wordFlags(i) & WORD_FLAG_BACKGROUND_BLACK) != 0;
     const int wordY = y + baselineOffset(i, ascender, baseline);
-    if (!scanning && blackBackground && renderer.getRenderMode() == GfxRenderer::BW) {
+    if (ink) {
+      if (blackBackground) ink->include(wordY, wordY + ascender);
+    } else if (!scanning && blackBackground && renderer.getRenderMode() == GfxRenderer::BW) {
       const int start = wordX;
       const bool rtl = baseDir == BidiUtils::BidiBaseDir::RTL;
       const int advance =
@@ -391,21 +426,20 @@ void TextBlock::render(const GfxRenderer& renderer, int fontId, const int x, con
 
     if (wordHidden(i) && !scanning) continue;
     // A monochrome publisher background needs contrasting, solid glyphs; gray passes leave it alone.
-    const bool paintGlyphs = !blackBackground || scanning || renderer.getRenderMode() == GfxRenderer::BW;
+    const bool paintGlyphs = ink || !blackBackground || scanning || renderer.getRenderMode() == GfxRenderer::BW;
     const bool textBlack = blackBackground ? !foregroundBlack : foregroundBlack;
 
     if (paintGlyphs && boldLen > 0) {
       const int secondRunX = wordX + focusRunOffset(i);
       if (baseDir == BidiUtils::BidiBaseDir::RTL) {
-        renderer.drawText(fontId, wordX, wordY, word + boldLen, textBlack, currentStyle, baseDir, characterSpacing);
-        renderer.drawText(fontId, secondRunX, wordY, boldBuf, textBlack, boldStyle, baseDir, characterSpacing);
+        drawText(fontId, wordX, wordY, word + boldLen, textBlack, currentStyle, baseDir, characterSpacing);
+        drawText(fontId, secondRunX, wordY, boldBuf, textBlack, boldStyle, baseDir, characterSpacing);
       } else {
-        renderer.drawText(fontId, wordX, wordY, boldBuf, textBlack, boldStyle, baseDir, characterSpacing);
-        renderer.drawText(fontId, secondRunX, wordY, word + boldLen, textBlack, currentStyle, baseDir,
-                          characterSpacing);
+        drawText(fontId, wordX, wordY, boldBuf, textBlack, boldStyle, baseDir, characterSpacing);
+        drawText(fontId, secondRunX, wordY, word + boldLen, textBlack, currentStyle, baseDir, characterSpacing);
       }
     } else if (paintGlyphs) {
-      renderer.drawText(fontId, wordX, wordY, word, textBlack, currentStyle, baseDir, characterSpacing);
+      drawText(fontId, wordX, wordY, word, textBlack, currentStyle, baseDir, characterSpacing);
     }
 
     if (i < rubyTexts.size() && !rubyTexts[i].empty() && (currentStyle & EpdFontFamily::RUBY_CONTINUE) == 0) {
@@ -423,51 +457,47 @@ void TextBlock::render(const GfxRenderer& renderer, int fontId, const int x, con
       // ParsedText reserves any edge overhang in the line layout, so the ruby
       // can remain centered over its base text without screen-edge clamping.
       const int rubyX = wordX + (groupWidth - rubyWidth) / 2;
-      renderer.drawText(fontId, rubyX, wordY - ascender, rubyTexts[i].c_str(), foregroundBlack, EpdFontFamily::SUP,
-                        baseDir, characterSpacing);
+      drawText(fontId, rubyX, wordY - ascender, rubyTexts[i].c_str(), foregroundBlack, EpdFontFamily::SUP, baseDir,
+               characterSpacing);
     }
 
     if (!paintGlyphs) continue;
     const uint16_t dotOffset = guideDotXOffset(i);
     if (dotOffset > 0) {
-      renderer.drawText(fontId, wordX + dotOffset, wordY, "\xc2\xb7", textBlack, EpdFontFamily::REGULAR, baseDir,
-                        characterSpacing);
+      drawText(fontId, wordX + dotOffset, wordY, "\xc2\xb7", textBlack, EpdFontFamily::REGULAR, baseDir,
+               characterSpacing);
     }
 
-    if (!scanning && (currentStyle & EpdFontFamily::UNDERLINE) != 0) {
+    const auto decoration = [&](EpdFontFamily::Style flag, int lineY) {
+      if (ink) {
+        ink->include(lineY, lineY + 3);
+        return;
+      }
+
       int startX = wordX;
-      int underlineWidth = renderer.getTextWidth(fontId, word, currentStyle, baseDir, characterSpacing);
-      const int underlineY = wordY + ascender + 2;
+      const bool hasIndent = hasSyntheticIndentPrefix(word, wordLen);
+      if (hasIndent) startX += renderer.getTextAdvanceX(fontId, "\xe2\x80\x83", currentStyle, 0, characterSpacing);
+      int width = renderer.getTextWidth(fontId, hasIndent ? word + 3 : word, currentStyle, baseDir, characterSpacing);
+      if (characterSpacing == 0 && (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0)
+        width = (width + 1) / 2;
 
-      if (hasSyntheticIndentPrefix(word, wordLen)) {
-        const char* visiblePtr = word + 3;
-        const int prefixWidth = renderer.getTextAdvanceX(fontId, "\xe2\x80\x83", currentStyle, 0, characterSpacing);
-        startX = wordX + prefixWidth;
-        underlineWidth = renderer.getTextWidth(fontId, visiblePtr, currentStyle, baseDir, characterSpacing);
-      }
-
-      if (characterSpacing == 0 && (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0) {
-        underlineWidth = (underlineWidth + 1) / 2;
-      }
-
-      int underlineEndX = startX + underlineWidth;
+      int endX = startX + width;
       if (i + 1 < numWords) {
-        const EpdFontFamily::Style nextStyle = wordStyle(i + 1);
-        const bool nextSharesBaseline = (nextStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) ==
-                                        (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB));
-        if ((nextStyle & EpdFontFamily::UNDERLINE) != 0 && nextSharesBaseline) {
-          const int nextStartX = wordXpos(i + 1) + x;
-          underlineEndX = std::max(underlineEndX, nextStartX);
-          startX = std::min(startX, nextStartX);
+        const auto nextStyle = wordStyle(i + 1);
+        const bool sameBaseline = (nextStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) ==
+                                  (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB));
+        if ((nextStyle & flag) != 0 && sameBaseline) {
+          const int nextX = wordXpos(i + 1) + x;
+          endX = std::max(endX, nextX);
+          startX = std::min(startX, nextX);
         }
       }
+      renderer.drawLine(startX, lineY, endX, lineY, 3, textBlack);
+    };
 
-      renderer.drawLine(startX, underlineY, underlineEndX, underlineY, 3, textBlack);
-    }
-
+    if (scanning) continue;
+    if ((currentStyle & EpdFontFamily::UNDERLINE) != 0) decoration(EpdFontFamily::UNDERLINE, wordY + ascender + 2);
     if ((currentStyle & EpdFontFamily::STRIKETHROUGH) != 0) {
-      int startX = wordX;
-      int strikeWidth = renderer.getTextWidth(fontId, word, currentStyle, baseDir, characterSpacing);
       int32_t unusedAdvance = 0;
       int height = 0;
       const bool smallCaps = (currentStyle & EpdFontFamily::SMALL_CAPS) != 0;
@@ -478,32 +508,7 @@ void TextBlock::render(const GfxRenderer& renderer, int fontId, const int x, con
         height = (height + 1) / 2;
       else if (smallCaps)
         height = (height * 3 + 3) / 4;
-      const int strikeY = wordY + ascender - std::max(1, height / 2);
-
-      if (hasSyntheticIndentPrefix(word, wordLen)) {
-        const char* visiblePtr = word + 3;
-        const int prefixWidth = renderer.getTextAdvanceX(fontId, "\xe2\x80\x83", currentStyle, 0, characterSpacing);
-        startX = wordX + prefixWidth;
-        strikeWidth = renderer.getTextWidth(fontId, visiblePtr, currentStyle, baseDir, characterSpacing);
-      }
-
-      if (characterSpacing == 0 && (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0) {
-        strikeWidth = (strikeWidth + 1) / 2;
-      }
-
-      int strikeEndX = startX + strikeWidth;
-      if (i + 1 < numWords) {
-        const EpdFontFamily::Style nextStyle = wordStyle(i + 1);
-        const bool nextSharesBaseline = (nextStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) ==
-                                        (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB));
-        if ((nextStyle & EpdFontFamily::STRIKETHROUGH) != 0 && nextSharesBaseline) {
-          const int nextStartX = wordXpos(i + 1) + x;
-          strikeEndX = std::max(strikeEndX, nextStartX);
-          startX = std::min(startX, nextStartX);
-        }
-      }
-
-      renderer.drawLine(startX, strikeY, strikeEndX, strikeY, 3, textBlack);
+      decoration(EpdFontFamily::STRIKETHROUGH, wordY + ascender - std::max(1, height / 2));
     }
   }
 }
@@ -566,7 +571,8 @@ bool TextBlock::serialize(HalFile& file) const {
          serialization::tryWritePod(file, blockStyle.isRtl) &&
          serialization::tryWritePod(file, blockStyle.directionDefined) &&
          serialization::tryWritePod(file, blockStyle.fontSize) &&
-         serialization::tryWritePod(file, blockStyle.lineHeight);
+         serialization::tryWritePod(file, blockStyle.lineHeight) &&
+         serialization::tryWritePod(file, blockStyle.ruledTextOffset);
 }
 
 std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
@@ -746,6 +752,7 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
       !serialization::tryReadPod(file, blockStyle.directionDefined) ||
       !serialization::tryReadPod(file, blockStyle.fontSize) ||
       !serialization::tryReadPod(file, blockStyle.lineHeight) ||
+      !serialization::tryReadPod(file, blockStyle.ruledTextOffset) ||
       (blockStyle.fontSize != 0 &&
        (blockStyle.fontSize < ScalableContentMinPointSize || blockStyle.fontSize > ScalableContentMaxPointSize))) {
     LOG_ERR("TXB", "Deserialization failed: truncated block style metadata");

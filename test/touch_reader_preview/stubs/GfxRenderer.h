@@ -26,6 +26,22 @@ class GfxRenderer {
 
   bool isFontCacheScanning() const { return false; }
 
+  bool hasBlackPixels(int, int, int, int) const { return false; }
+  bool isPixelBlack(int, int) const { return false; }
+  void drawPixel(int, int) const {}
+  struct TextVerticalBounds {
+    int top;
+    int bottom;
+  };
+  bool getLatinBodyBounds(int font, TextVerticalBounds& body, TextVerticalBounds& extent) const {
+    body = extent = {0, getFontAscenderSize(font)};
+    return true;
+  }
+  template <class... Args>
+  TextVerticalBounds getTextVerticalBounds(int font, const char*, Args...) const {
+    return {0, getFontAscenderSize(font)};
+  }
+  int getFontAscenderSize(int) const { return 8; }
   int getLineHeight(int) const { return 10; }
   int getTextHeight(int) const { return 10; }
   int getSpaceWidth(int, EpdFontFamily::Style) const { return spaceWidth; }

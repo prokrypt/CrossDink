@@ -312,6 +312,8 @@ saved choices.
 
 - **Hyphenation**: Whether to hyphenate text in Reading Mode; options are "ON" or "OFF". Korean text wraps at spaces when "OFF"; when "ON", a Korean word may also split at a line end without drawing a hyphen.
 
+- **Ruled Lines**: Draws notebook-style lines under EPUB and TXT text; options are "Off", "Light", "Medium" and "Dark".
+
 - **Reading Orientation**: Set the screen orientation for reading EPUB files:
   - "Portrait" (default) - Standard portrait orientation
   - "Landscape CW" - Landscape, rotated clockwise

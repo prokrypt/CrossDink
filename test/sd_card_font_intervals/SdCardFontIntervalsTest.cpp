@@ -403,6 +403,45 @@ int main() {
     assert(!font.load(path.c_str()));
     clean(font);
   }
+  fixture(path, {{0, table({{'a', 'z'}})}});
+  {
+    EpdGlyph decoded;
+    SdCardFont body;
+    assert(body.load(path.c_str()));
+    const int before = readCalls;
+    {
+      SdCardFont::MetricsScope metrics(&body);
+      for (int row = 0; row < 100; ++row) {
+        for (unsigned char cp = 'a'; cp <= 'z'; ++cp) {
+          const auto* glyph = body.getEpdFont()->getGlyph(decoded, cp);
+          assert(glyph && glyph->advanceX == advance(cp - 'a', 0));
+        }
+      }
+    }
+    // Cold metadata reads only.
+    assert(readCalls - before == 26);
+    const auto* glyph = body.getEpdFont()->getGlyph(decoded, 'z');
+    assert(glyph && body.getOverflowBitmap(glyph)[0] == 0x80);
+    body.releaseForLowMemory(true);
+    assert(!body.contentMetrics_);
+
+    failArrayCall = arrayCalls;
+    {
+      SdCardFont::MetricsScope metrics(&body);
+      const int startReads = readCalls;
+      const int startAllocations = arrayCalls;
+      const auto* measured = body.getEpdFont()->getGlyph(decoded, 'a');
+      assert(measured && measured->advanceX == advance(0, 0));
+      assert(!body.contentMetrics_);
+      assert(!body.getOverflowBitmap(measured));
+      assert(body.getEpdFont()->getGlyph(decoded, 'a') == measured);
+      assert(readCalls == startReads + 1);         // One metadata record, no pixels.
+      assert(arrayCalls == startAllocations + 1);  // Only the failed optional-cache allocation.
+    }
+    failArrayCall = -1;
+    const auto* drawn = body.getEpdFont()->getGlyph(decoded, 'a');
+    assert(drawn && body.getOverflowBitmap(drawn)[0] == 0x80);
+  }
   std::filesystem::remove_all(dir);
   std::puts("SD font interval regression checks passed");
 }

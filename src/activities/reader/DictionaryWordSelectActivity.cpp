@@ -24,6 +24,7 @@
 #include "MappedInputManager.h"
 #include "Memory.h"
 #include "PageWordGeometry.h"
+#include "ReaderRuling.h"
 #include "ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -1129,10 +1130,10 @@ void DictionaryWordSelectActivity::updateTouchDrag() {
   // A plain hold and release runs the Long-press Text action; a drag always gets the toolbar.
   const bool applyAction = applyWordHoldAction_ && !touchDragHasMoved_ && !hasCrossPageSelection_;
   applyWordHoldAction_ = false;
-  if (applyAction && ((SETTINGS.wordHoldAction == CrossPointSettings::WORD_HOLD_LOOKUP && touchLookupEnabled_) ||
-                      (SETTINGS.wordHoldAction == CrossPointSettings::WORD_HOLD_CLIP && hasPendingClippingRequest_))) {
+  if (applyAction && ((wordHoldAction_ == CrossPointSettings::WORD_HOLD_LOOKUP && touchLookupEnabled_) ||
+                      (wordHoldAction_ == CrossPointSettings::WORD_HOLD_CLIP && hasPendingClippingRequest_))) {
     lock.unlock();
-    performTouchSelectionAction(SETTINGS.wordHoldAction == CrossPointSettings::WORD_HOLD_LOOKUP
+    performTouchSelectionAction(wordHoldAction_ == CrossPointSettings::WORD_HOLD_LOOKUP
                                     ? TextSelectionOverlay::lookupAction
                                     : TextSelectionOverlay::clipAction);
     return;
@@ -1506,7 +1507,9 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   auto scope = fcm->createPrewarmScope();
   page->render(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);  // scan pass
   scope.endScanAndPrewarm();
-  page->render(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);
+  page->renderText(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);
+  ReaderRuling::drawSelectionPage(renderer, *page, SETTINGS.getReaderFontId(), marginLeft, marginTop);
+  page->renderImages(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);
 
   // Set up snapshot AND draw the highlight via the differential entry point with
   // prevWordIdx = -1 (no previous highlight to wipe). This both draws the highlight

@@ -633,7 +633,7 @@ inline SettingInfo buildSideButtonActionSetting(const StrId nameId, uint8_t Cros
 // #1636) so the per-entry SettingInfo cost is paid once. Read-only consumers
 // can use it directly; mutable device UI lists use getSettingsList(), which
 // returns an owned copy and can add SD-card font and dictionary options.
-// 116 entries on every build, four edge gesture entries compiled only for
+// 117 entries on every build, four edge gesture entries compiled only for
 // touch devices, Publisher fonts on scalable-font builds, and the three tilt
 // page-turn entries (kept on every device so saved values survive a failed IMU
 // probe; hidden from the UI without one). The simulator smoke test fails if
@@ -647,7 +647,7 @@ inline constexpr size_t PUBLISHER_FONT_SETTINGS = 1;
 #else
 inline constexpr size_t PUBLISHER_FONT_SETTINGS = 0;
 #endif
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 125 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 126 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
 
 // Main task, after a setting's SETTINGS field changed (Settings menu, remote
 // SET): applies what the device holds apart from SETTINGS (the light, the
@@ -885,6 +885,7 @@ inline std::vector<SettingInfo> buildReaderFontSettingsList(const std::vector<Se
   addSettingByName(settings, allSettings, StrId::STR_CHARACTER_SPACING);
   addSettingByName(settings, allSettings, StrId::STR_TEXT_AA);
   addSettingByName(settings, allSettings, StrId::STR_TEXT_DARKNESS);
+  addSettingByName(settings, allSettings, StrId::STR_RULED_LINES);
   settings.push_back(SettingInfo::Action(StrId::STR_DOWNLOAD_FONTS, SettingAction::DownloadFonts));
   addSettingByName(settings, allSettings, StrId::STR_SD_FONT_SIZE_RANGE);
   return settings;

@@ -31,7 +31,7 @@ constexpr uint8_t EPUB_PERCENT_CACHE_VERSION = 2;
 constexpr uint8_t SYNC_FLAG_SERVER_AHEAD = 1;
 constexpr char EPUB_PERCENT_CACHE_FILE[] = "/progress_percent.bin";
 constexpr uint32_t TXT_CACHE_MAGIC = 0x54585449;  // "TXTI"
-constexpr uint8_t TXT_CACHE_VERSION = 4;
+constexpr uint8_t TXT_CACHE_VERSION = 6;          // 5 lacks only the ruled-line fields after totalPages
 
 float clampProgressPercent(const float progress) { return std::clamp(progress, 0.0f, 100.0f); }
 
@@ -245,6 +245,7 @@ float loadTxtProgressPercent(const RecentBook& book) {
   uint32_t magic = 0;
   uint8_t version = 0;
   uint32_t fileSize = 0;
+  int8_t spacing = 0;
   int32_t cachedWidth = 0;
   int32_t cachedLines = 0;
   int32_t fontId = 0;
@@ -254,14 +255,16 @@ float loadTxtProgressPercent(const RecentBook& book) {
   uint32_t totalPages = 0;
   const bool readOk =
       serialization::tryReadPod(indexFile, magic) && serialization::tryReadPod(indexFile, version) &&
-      serialization::tryReadPod(indexFile, fileSize) && serialization::tryReadPod(indexFile, cachedWidth) &&
-      serialization::tryReadPod(indexFile, cachedLines) && serialization::tryReadPod(indexFile, fontId) &&
-      serialization::tryReadPod(indexFile, verticalMargin) && serialization::tryReadPod(indexFile, horizontalMargin) &&
-      serialization::tryReadPod(indexFile, alignment) && serialization::tryReadPod(indexFile, totalPages);
+      serialization::tryReadPod(indexFile, fileSize) && serialization::tryReadPod(indexFile, spacing) &&
+      serialization::tryReadPod(indexFile, cachedWidth) && serialization::tryReadPod(indexFile, cachedLines) &&
+      serialization::tryReadPod(indexFile, fontId) && serialization::tryReadPod(indexFile, verticalMargin) &&
+      serialization::tryReadPod(indexFile, horizontalMargin) && serialization::tryReadPod(indexFile, alignment) &&
+      serialization::tryReadPod(indexFile, totalPages);
   indexFile.close();
   if (!readOk) {
     return -1.0f;
   }
+  (void)spacing;
   (void)cachedWidth;
   (void)cachedLines;
   (void)fontId;
@@ -269,7 +272,8 @@ float loadTxtProgressPercent(const RecentBook& book) {
   (void)horizontalMargin;
   (void)alignment;
 
-  if (magic != TXT_CACHE_MAGIC || version != TXT_CACHE_VERSION || fileSize != txt.getFileSize() || totalPages == 0) {
+  if (magic != TXT_CACHE_MAGIC || version < 5 || version > TXT_CACHE_VERSION || fileSize != txt.getFileSize() ||
+      totalPages == 0) {
     return -1.0f;
   }
 

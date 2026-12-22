@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../Activity.h"
+#include "CrossPointSettings.h"
 #include "util/DictionaryLookupController.h"
 #include "util/WordSelectNavigator.h"
 #if CROSSDINK_APP_CAP_TOUCH
@@ -30,7 +31,8 @@ class DictionaryWordSelectActivity final : public Activity {
       std::string cachePath, std::string nextPageFirstWord = "", bool hasNextReaderPage = false,
       bool framebufferContainsPage = false, int reservedBottomHeight = 0, int initialTouchX = -1,
       int initialTouchY = -1, bool autoLookupInitialWord = false, const char* dictionaryFontFamilyName = nullptr,
-      uint8_t dictionaryFontPointSize = 0, void* readerContext = nullptr, ReaderPageLoadFn readerPageLoad = nullptr)
+      uint8_t dictionaryFontPointSize = 0, void* readerContext = nullptr, ReaderPageLoadFn readerPageLoad = nullptr,
+      uint8_t wordHoldAction = SETTINGS.wordHoldAction)
       : Activity("DictionaryWordSelect", renderer, mappedInput),
         page(std::move(page)),
         marginLeft(marginLeft),
@@ -49,7 +51,8 @@ class DictionaryWordSelectActivity final : public Activity {
         autoLookupInitialWord_(autoLookupInitialWord),
         dictionaryFontPointSize_(dictionaryFontPointSize),
         readerContext_(readerContext),
-        readerPageLoad_(readerPageLoad) {
+        readerPageLoad_(readerPageLoad),
+        wordHoldAction_(wordHoldAction) {
     if (dictionaryFontFamilyName) {
       std::strncpy(dictionaryFontFamilyName_, dictionaryFontFamilyName, sizeof(dictionaryFontFamilyName_) - 1);
     }
@@ -174,6 +177,7 @@ class DictionaryWordSelectActivity final : public Activity {
   int touchDragStartY_ = 0;
   void* readerContext_ = nullptr;
   ReaderPageLoadFn readerPageLoad_ = nullptr;
+  uint8_t wordHoldAction_;
   int activePageOffset_ = 0;
   bool workingSetSuspended_ = false;
   bool workingSetMemoryError_ = false;

@@ -73,6 +73,7 @@
 #include "ReaderExitSave.h"
 #include "ReaderFontLoading.h"
 #include "ReaderProgressShadow.h"
+#include "ReaderRuling.h"
 #include "ReaderUtils.h"
 #include "ReadingPace.h"
 #include "ReadingSessionStats.h"
@@ -160,7 +161,11 @@ constexpr uint8_t PRE_CHARACTER_SPACING_READER_SETTINGS_FILE_VERSION = 10;
 // from a CrossInk card load cleanly. CrossInk's v11 has no CrossDink twin and stays rejected.
 constexpr uint8_t PRE_PUBLISHER_FONTS_READER_SETTINGS_FILE_VERSION = 12;
 constexpr uint8_t PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION = 13;
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = 14;
+constexpr uint8_t PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION = 14;
+// CrossInk's version with its two-tone text AA byte; CrossDink never wrote it.
+constexpr uint8_t PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION = 15;
+constexpr uint8_t PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION = 16;
+constexpr uint8_t READER_SETTINGS_FILE_VERSION = 17;
 // Value of the reserved former indexing method byte, kept so older firmware reads it as IncreMENTAL.
 constexpr uint8_t INDEXING_METHOD_INCREMENTAL_MENTAL = 2;
 constexpr uint8_t READER_SETTINGS_FLAG_CUSTOM = 1 << 0;
@@ -169,7 +174,7 @@ constexpr uint8_t READER_SETTINGS_FLAG_RENDER_MODE = 1 << 2;
 constexpr uint8_t READER_SETTINGS_FLAG_DICTIONARY_FONT = 1 << 3;
 constexpr uint8_t READER_SETTINGS_FLAG_SAFE_MODE = 1 << 4;
 constexpr char READER_SETTINGS_FILE_NAME[] = "/reader_settings.bin";
-// The current record is 160 B; older versions are shorter.
+// The current record is at most 163 B; older versions are shorter.
 constexpr size_t READER_SETTINGS_MAX_BYTES = 192;
 KNOB_ALIAS(MIN_MANUAL_PAGE_TURN_GAP_MS, pageTurnGapMs);         // Goodies > Knobs
 KNOB_ALIAS(IDLE_SD_FONT_PREWARM_DELAY_MS, fontPrewarmDelayMs);  // Goodies > Knobs, as the two below
@@ -1112,6 +1117,7 @@ uint32_t prerenderLayoutKey(const GfxRenderer& renderer, const ReaderViewportLay
   mix(static_cast<uint32_t>(fontId));
   mix(ReaderUtils::readerForegroundBlack() ? 1u : 0u);
   mix(static_cast<uint32_t>(ReaderUtils::readerBackgroundColor()));
+  mix(SETTINGS.ruledLines);
   return key;
 }
 
@@ -1200,6 +1206,7 @@ uint32_t keptPageKey(const GfxRenderer& renderer, const Epub& epub, const Sectio
   mix(SETTINGS.screenInverted);
   mix(SETTINGS.textAntiAliasing);
   mix(SETTINGS.textDarkness);
+  mix(SETTINGS.ruledLines);
   mix(SETTINGS.publisherPageNumbers);
 #if CROSSDINK_SCALABLE_FONTS
   for (const char* c = SETTINGS.sdFontFamilyName; *c; ++c) mix(static_cast<uint8_t>(*c));
@@ -1420,6 +1427,7 @@ void captureReaderSettings(EpubReaderActivity::ReaderSettingsSnapshot& out) {
   out.hyphenationEnabled = SETTINGS.hyphenationEnabled;
   out.textAntiAliasing = SETTINGS.textAntiAliasing;
   out.textDarkness = SETTINGS.textDarkness;
+  out.ruledLines = SETTINGS.ruledLines;
   out.imageRendering = SETTINGS.imageRendering;
   out.extraParagraphSpacing = SETTINGS.extraParagraphSpacing;
   out.forceParagraphIndents = SETTINGS.forceParagraphIndents;
@@ -1462,6 +1470,7 @@ void applyReaderSettings(const EpubReaderActivity::ReaderSettingsSnapshot& in) {
   SETTINGS.textAntiAliasing =
       in.textAntiAliasing < CrossPointSettings::TEXT_AA_COUNT ? in.textAntiAliasing : CrossPointSettings::TEXT_AA_SHARP;
   SETTINGS.textDarkness = in.textDarkness <= 2 ? in.textDarkness : 0;
+  SETTINGS.ruledLines = in.ruledLines <= 3 ? in.ruledLines : 0;
   SETTINGS.imageRendering =
       in.imageRendering < CrossPointSettings::IMAGE_RENDERING_COUNT ? in.imageRendering : SETTINGS.imageRendering;
   SETTINGS.extraParagraphSpacing = in.extraParagraphSpacing ? 1 : 0;
@@ -1472,7 +1481,7 @@ void applyReaderSettings(const EpubReaderActivity::ReaderSettingsSnapshot& in) {
 }
 
 using ReaderSettingsSnapshot = EpubReaderActivity::ReaderSettingsSnapshot;
-constexpr std::array<uint8_t ReaderSettingsSnapshot::*, 20> READER_SETTING_FIELDS = {
+constexpr std::array<uint8_t ReaderSettingsSnapshot::*, 21> READER_SETTING_FIELDS = {
     &ReaderSettingsSnapshot::fontFamily,
     &ReaderSettingsSnapshot::readerFontPointSize,
     &ReaderSettingsSnapshot::lineHeightPercent,
@@ -1493,6 +1502,7 @@ constexpr std::array<uint8_t ReaderSettingsSnapshot::*, 20> READER_SETTING_FIELD
     &ReaderSettingsSnapshot::characterSpacing,
     &ReaderSettingsSnapshot::publisherFonts,
     &ReaderSettingsSnapshot::textDarkness,
+    &ReaderSettingsSnapshot::ruledLines,
 };
 // Bits follow CrossInk's v12 layout: 17 was the per-book indexing method (reserved,
 // ignored), 18 is its image grayscale (ignored here), 19 the SD font, 20 character spacing.
@@ -1501,10 +1511,15 @@ constexpr uint32_t SD_FONT_FAMILY_OVERRIDE = 1U << 19;
 constexpr uint32_t CHARACTER_SPACING_OVERRIDE = 1U << 20;
 constexpr uint32_t PUBLISHER_FONTS_OVERRIDE = 1U << 21;
 constexpr uint32_t TEXT_DARKNESS_OVERRIDE = 1U << 22;
+// CrossInk's two-tone text AA bit; its byte is kept in the file, unused.
+constexpr uint32_t CROSSINK_TWO_TONE_TEXT_AA_OVERRIDE = 1U << 23;
+constexpr uint32_t RULED_LINES_OVERRIDE = 1U << 24;
 constexpr uint32_t ALL_READER_SETTING_OVERRIDES =
-    ((TEXT_DARKNESS_OVERRIDE << 1) - 1) & ~CROSSINK_IMAGE_GRAYSCALE_OVERRIDE;
-constexpr uint32_t readerSettingBit(size_t index) { return index < 17 ? 1U << index : 1U << (index + 3); }
-static_assert(READER_SETTING_FIELDS.size() == 20, "update readerSettingBit for new fields");
+    ((RULED_LINES_OVERRIDE << 1) - 1) & ~(CROSSINK_IMAGE_GRAYSCALE_OVERRIDE | CROSSINK_TWO_TONE_TEXT_AA_OVERRIDE);
+constexpr uint32_t readerSettingBit(size_t index) {
+  return index < 17 ? 1U << index : index < 20 ? 1U << (index + 3) : RULED_LINES_OVERRIDE;
+}
+static_assert(READER_SETTING_FIELDS.size() == 21, "update readerSettingBit for new fields");
 constexpr uint32_t READER_FONT_OVERRIDES = (1U << 0) | (1U << 1) | SD_FONT_FAMILY_OVERRIDE;
 // Anti-aliasing and text darkness change the page drawing, but not its saved line/page layout.
 constexpr uint32_t READER_LAYOUT_SETTING_OVERRIDES =
@@ -1630,7 +1645,10 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath) 
       version != PRE_FIELD_OVERRIDES_READER_SETTINGS_FILE_VERSION &&
       version != PRE_CHARACTER_SPACING_READER_SETTINGS_FILE_VERSION &&
       version != PRE_PUBLISHER_FONTS_READER_SETTINGS_FILE_VERSION &&
-      version != PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION && version != READER_SETTINGS_FILE_VERSION) {
+      version != PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION &&
+      version != PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION &&
+      version != PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION &&
+      version != PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION && version != READER_SETTINGS_FILE_VERSION) {
     LOG_DBG("ERS", "Reader settings version mismatch, using defaults");
     return data;
   }
@@ -1659,9 +1677,10 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath) 
   if (ok && version >= PRE_CHARACTER_SPACING_READER_SETTINGS_FILE_VERSION) {
     const uint32_t validMask = version == PRE_CHARACTER_SPACING_READER_SETTINGS_FILE_VERSION ? (1U << 19) - 1
                                : version == PRE_PUBLISHER_FONTS_READER_SETTINGS_FILE_VERSION ? (1U << 21) - 1
-                               : version == PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION
-                                   ? (1U << 22) - 1
-                                   : ALL_READER_SETTING_OVERRIDES | CROSSINK_IMAGE_GRAYSCALE_OVERRIDE;
+                               : version == PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION   ? (1U << 22) - 1
+                               : version == PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION     ? (1U << 23) - 1
+                               : version == PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION     ? (1U << 24) - 1
+                                                                                             : (1U << 25) - 1;
     ok = readU32(file, overrideMask) && (overrideMask & ~validMask) == 0;
     if (version == PRE_CHARACTER_SPACING_READER_SETTINGS_FILE_VERSION) {
       // Version 10 used bit 18 for the SD font; version 12 moves it to bit 19.
@@ -1669,7 +1688,7 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath) 
       overrideMask &= ~(1U << 18);
       if (hasSdFontOverride) overrideMask |= SD_FONT_FAMILY_OVERRIDE;
     }
-    overrideMask &= ~CROSSINK_IMAGE_GRAYSCALE_OVERRIDE;
+    overrideMask &= ALL_READER_SETTING_OVERRIDES;
   }
   if (ok && version >= PRE_PUBLISHER_FONTS_READER_SETTINGS_FILE_VERSION) {
     uint8_t imageGrayscale = 0;  // CrossInk's image grayscale byte; CrossDink has no such setting.
@@ -1679,9 +1698,18 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath) 
   if (ok && version >= PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION) {
     ok = readU8(file, snapshot.publisherFonts) && snapshot.publisherFonts <= static_cast<uint8_t>(PublisherFonts::All);
   }
-  if (ok && version >= READER_SETTINGS_FILE_VERSION) {
+  if (ok && version >= PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION) {
     ok = readU8(file, snapshot.textDarkness) && snapshot.textDarkness <= 2;
   }
+  if (ok && version >= PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION) {
+    uint8_t twoToneTextAA = 0;  // CrossInk's two-tone text AA byte; CrossDink has no such setting.
+    ok = readU8(file, twoToneTextAA);
+  }
+  if (ok && version >= PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION) {
+    ok = readU8(file, snapshot.ruledLines) && snapshot.ruledLines <= 3;
+  }
+  uint8_t wordHoldAction = CrossPointSettings::WORD_HOLD_USE_GLOBAL;
+  if (ok && version >= READER_SETTINGS_FILE_VERSION) ok = readU8(file, wordHoldAction);
   if (!ok) {
     LOG_ERR("ERS", "Reader settings file is truncated, using defaults");
     return data;
@@ -1696,8 +1724,8 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath) 
     // the reader actually changed, so unrelated global defaults still apply.
     data.readerSettingsOverrideMask =
         version < PRE_CHARACTER_SPACING_READER_SETTINGS_FILE_VERSION
-            ? ALL_READER_SETTING_OVERRIDES &
-                  ~(CHARACTER_SPACING_OVERRIDE | PUBLISHER_FONTS_OVERRIDE | TEXT_DARKNESS_OVERRIDE)
+            ? ALL_READER_SETTING_OVERRIDES & ~(CHARACTER_SPACING_OVERRIDE | PUBLISHER_FONTS_OVERRIDE |
+                                               TEXT_DARKNESS_OVERRIDE | RULED_LINES_OVERRIDE)
             : overrideMask;
     data.hasCustomReaderSettings = data.readerSettingsOverrideMask != 0;
     applyReaderSettingsOverrides(data.readerSettings, snapshot, data.readerSettingsOverrideMask);
@@ -1717,6 +1745,7 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath) 
     data.dictionarySdFontFamilyName[sizeof(data.dictionarySdFontFamilyName) - 1] = '\0';
     data.dictionaryFontPointSize = SETTINGS.dictionaryFontPointSize;
   }
+  if (wordHoldAction <= CrossPointSettings::WORD_HOLD_ASK) data.wordHoldAction = wordHoldAction;
   return data;
 }
 
@@ -1738,17 +1767,25 @@ bool saveBookReaderSettingsFile(const std::string& cachePath, const BookReaderSe
   const uint16_t clampedSeconds = clampAutoPageTurnIntervalSeconds(data.autoPageTurnSeconds);
   EpubReaderActivity::ReaderSettingsSnapshot normalizedReaderSettings = data.readerSettings;
   normalizedReaderSettings.epubRenderMode = normalizeRenderModeRaw(data.renderMode);
-  const bool ok = writeU8(file, READER_SETTINGS_FILE_VERSION) && writeU8(file, flags) &&
-                  writeU16(file, clampedSeconds) && writeU8(file, normalizeRenderModeRaw(data.renderMode)) &&
-                  writeReaderSettingsSnapshot(file, normalizedReaderSettings) &&
-                  writeExact(file, data.dictionarySdFontFamilyName, sizeof(data.dictionarySdFontFamilyName)) &&
-                  writeU8(file, data.dictionaryFontPointSize) &&
-                  writeU32(file, data.readerSettingsOverrideMask & ALL_READER_SETTING_OVERRIDES) &&
-                  writeU8(file, 1) &&  // CrossInk's image grayscale byte, at its default.
-                  writeU8(file, std::min<uint8_t>(normalizedReaderSettings.characterSpacing,
-                                                  CrossPointSettings::MAX_CHARACTER_SPACING)) &&
-                  writeU8(file, normalizedReaderSettings.publisherFonts) &&
-                  writeU8(file, normalizedReaderSettings.textDarkness <= 2 ? normalizedReaderSettings.textDarkness : 0);
+  // Version 16 stays readable by older firmware when the book has no long-press override.
+  const bool hasWordHoldOverride = data.wordHoldAction <= CrossPointSettings::WORD_HOLD_ASK;
+  const uint8_t version =
+      hasWordHoldOverride ? READER_SETTINGS_FILE_VERSION : PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION;
+  const bool ok =
+      writeU8(file, version) && writeU8(file, flags) && writeU16(file, clampedSeconds) &&
+      writeU8(file, normalizeRenderModeRaw(data.renderMode)) &&
+      writeReaderSettingsSnapshot(file, normalizedReaderSettings) &&
+      writeExact(file, data.dictionarySdFontFamilyName, sizeof(data.dictionarySdFontFamilyName)) &&
+      writeU8(file, data.dictionaryFontPointSize) &&
+      writeU32(file, data.readerSettingsOverrideMask & ALL_READER_SETTING_OVERRIDES) &&
+      writeU8(file, 1) &&  // CrossInk's image grayscale byte, at its default.
+      writeU8(file, std::min<uint8_t>(normalizedReaderSettings.characterSpacing,
+                                      CrossPointSettings::MAX_CHARACTER_SPACING)) &&
+      writeU8(file, normalizedReaderSettings.publisherFonts) &&
+      writeU8(file, normalizedReaderSettings.textDarkness <= 2 ? normalizedReaderSettings.textDarkness : 0) &&
+      writeU8(file, 0) &&  // CrossInk's two-tone text AA byte, at its default.
+      writeU8(file, normalizedReaderSettings.ruledLines <= 3 ? normalizedReaderSettings.ruledLines : 0) &&
+      (!hasWordHoldOverride || writeU8(file, data.wordHoldAction));
   if (!ok) {
     LOG_ERR("ERS", "Reader settings record outgrew its buffer");
     return false;
@@ -2582,6 +2619,8 @@ void EpubReaderActivity::endGlobalSettingsEdit() {
     }
     captureReaderSettings(initialBookReaderSettings.readerSettings);
     effectiveChanges = changedReaderSettingsMask(initialBookReaderSettings.readerSettings, suspendedBookReaderSettings);
+    if ((initialBookReaderSettings.readerSettings.ruledLines != 0) == (suspendedBookReaderSettings.ruledLines != 0))
+      effectiveChanges &= ~RULED_LINES_OVERRIDE;
     bookReaderSettingsSuspendedForGlobalEdit = false;
   }
 
@@ -3094,6 +3133,12 @@ void EpubReaderActivity::openReaderMenu() {
     return;
   }
   menuActivity->setChapterTitle(std::move(chapterTitle));
+  menuActivity->setBookWordHoldAction(bookSettings.wordHoldAction, [](void* context, const uint8_t action) {
+    const auto& cachePath = static_cast<EpubReaderActivity*>(context)->epub->getCachePath();
+    auto data = loadBookReaderSettingsFile(cachePath);
+    data.wordHoldAction = action;
+    return saveBookReaderSettingsFile(cachePath, data);
+  });
   menuActivity->setTimeLeft(timeLeft);
 #if CROSSDINK_SCALABLE_FONTS
   menuActivity->setPublisherBodyFontProbe(
@@ -3567,7 +3612,11 @@ void EpubReaderActivity::prerenderNextPage() {
   uint8_t* frame = renderer.getFrameBuffer();
   memcpy(prerenderSavedFrame.get(), frame, frameBytes);
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
-  page->render(renderer, fontId, layout.marginLeft, layout.marginTop, foregroundBlack);
+  page->renderText(renderer, fontId, layout.marginLeft, layout.marginTop, foregroundBlack);
+  ReaderRuling{SETTINGS.ruledLines, layout.marginLeft, layout.viewportWidth,
+               renderer.getScreenHeight() - layout.marginBottom, SETTINGS.lineHeightPercent}
+      .drawPage(renderer, *page, fontId, layout.marginTop);
+  page->renderImages(renderer, fontId, layout.marginLeft, layout.marginTop, foregroundBlack);
   // Clipping ranges are resolved against section->currentPage.
   const int visiblePage = section->currentPage;
   section->currentPage = nextPage;
@@ -3659,6 +3708,7 @@ void EpubReaderActivity::startDrawAhead(const int fontId, const int marginTop, c
     drawAhead.marginTop = marginTop;
     drawAhead.marginLeft = marginLeft;
     drawAhead.contentBottom = contentBottom;
+    drawAhead.ruling = {SETTINGS.ruledLines, marginLeft, buildViewportWidth, contentBottom, SETTINGS.lineHeightPercent};
     drawAhead.key = layoutKey;
     drawAhead.foregroundBlack = ReaderUtils::readerForegroundBlack();
     drawAhead.background = ReaderUtils::readerBackgroundColor();
@@ -3718,7 +3768,9 @@ void EpubReaderActivity::runDrawAhead() {
     job.page->renderText(target, job.fontId, job.marginLeft, job.marginTop);
     if (scope.endScanAndPrewarm()) {
       target.clearScreen(job.background);
-      job.page->render(target, job.fontId, job.marginLeft, job.marginTop, job.foregroundBlack);
+      job.page->renderText(target, job.fontId, job.marginLeft, job.marginTop, job.foregroundBlack);
+      job.ruling.drawPage(target, *job.page, job.fontId, job.marginTop);
+      job.page->renderImages(target, job.fontId, job.marginLeft, job.marginTop, job.foregroundBlack);
       drawPublisherPageMarkers(target, *job.page, job.marginTop, job.contentBottom, job.foregroundBlack);
       drawn = true;
     }
@@ -4862,7 +4914,9 @@ void EpubReaderActivity::openWordSelect(bool framebufferContainsPage, int initia
       renderer, mappedInput, std::move(pageForLookup), layout.marginLeft, layout.marginTop, std::move(bookCachePath),
       std::move(nextPageFirstWord), hasNextPageForLookup, framebufferContainsPage, layout.marginBottom, initialTouchX,
       initialTouchY, autoLookupInitialWord, bookSettings.dictionarySdFontFamilyName,
-      bookSettings.dictionaryFontPointSize, this, &EpubReaderActivity::reloadDictionaryLookupPageCallback);
+      bookSettings.dictionaryFontPointSize, this, &EpubReaderActivity::reloadDictionaryLookupPageCallback,
+      bookSettings.wordHoldAction == CrossPointSettings::WORD_HOLD_USE_GLOBAL ? SETTINGS.wordHoldAction
+                                                                              : bookSettings.wordHoldAction);
   if (!wordSelect) {
     LOG_ERR("DICT", "OOM allocating DictionaryWordSelectActivity (%u bytes)",
             static_cast<unsigned>(sizeof(DictionaryWordSelectActivity)));
@@ -9021,17 +9075,25 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
 #endif
   };
 
+  const ReaderRuling ruling{SETTINGS.ruledLines, orientedMarginLeft,
+                            renderer.getScreenWidth() - orientedMarginLeft - orientedMarginRight, contentBottom,
+                            SETTINGS.lineHeightPercent};
+  const auto drawTextAndRules = [&]() {
+    page->renderText(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
+    ruling.drawPage(renderer, *page, fontId, orientedMarginTop);
+  };
   const auto composePageBuffer = [&]() {
     if (useKeptPage) {
       // Composed as below, highlights and markers included, with images.
       memcpy(renderer.getFrameBuffer(), keptPage.bw.get(), renderer.getBufferSize());
       return;
     }
+    drawTextAndRules();
     if (deferImageLoading) {
-      page->renderWithImagePlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
-                                        /*renderCachedImages=*/imagesLoadingInBackground);
+      page->renderImagesWithPlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
+                                         /*renderCachedImages=*/imagesLoadingInBackground);
     } else {
-      page->render(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
+      page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
     }
     finalizeBufferComposition();
   };
@@ -9045,7 +9107,8 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     finalizeBufferComposition();
   };
   if (updatePanel && pageHasImagesNeedingDecode) {
-    page->renderWithImagePlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
+    drawTextAndRules();
+    page->renderImagesWithPlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
     finalizeBufferComposition();
     renderStatusBar();
     PerfLog::noteRenderDrawn();
@@ -9512,10 +9575,6 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
     return;
   }
 
-  // The BW frame owns the dithered marker and its redrawn black text. Repeating
-  // that marker in the grayscale anti-aliasing planes overlays gray pixels on
-  // the glyphs and makes a saved clipping look washed out.
-
   // Bounded to 256 bytes; keep rendering allocation-free.
   std::array<ClippingPageMatch, CLIPPING_MAX_PAGE_MATCHES> matches;
   uint16_t matchCount = 0;
@@ -9549,6 +9608,18 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
   if (matchCount == 0) {
     return;
   }
+
+  // Add only the ink dots of the light-gray marker. Painting the spaces
+  // between dots white would erase ruled lines and neighboring descenders.
+  const auto drawMarker = [&](int x, int y, int width, int height) {
+    const int right = std::min(x + width, renderer.getScreenWidth());
+    const int bottom = std::min(y + height, renderer.getScreenHeight());
+    const int left = (std::max(0, x) + 1) & ~1;
+    const int top = (std::max(0, y) + 1) & ~1;
+    for (int py = top; py < bottom; py += 2) {
+      for (int px = left; px < right; px += 2) renderer.drawPixel(px, py);
+    }
+  };
 
   const auto isHighlightedWord = [&matches, matchCount](const uint16_t pageWordIndex, const PageTextLine& line,
                                                         const uint16_t blockWordIndex) {
@@ -9592,9 +9663,10 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
     const int wordX = orientedMarginLeft + line.xPos + geometry.xOffset + skipX;
     // Keep the marker on the font's line box, not in the leading above a
     // tightly spaced line.
-    const auto band =
-        ClippingHighlightGeometry::lineBand(orientedMarginTop + line.yPos, block.maxLineHeight(renderer, fontId),
-                                            line.lineHeight, SETTINGS.lineHeightPercent);
+    const auto band = ClippingHighlightGeometry::lineBand(
+        orientedMarginTop + line.yPos - block.getBlockStyle().ruledTextOffset,
+        SETTINGS.ruledLines && line.lineHeight ? line.lineHeight : block.maxLineHeight(renderer, fontId),
+        line.lineHeight, SETTINGS.lineHeightPercent);
     const int wordY = band.y;
     int wordW = geometry.width - skipX;
     const int wordH = band.height;
@@ -9626,9 +9698,9 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
       // the immediate-word lookahead above.
       if (hasPreviousHighlight && previousHighlightBlock == &block &&
           ClippingHighlightGeometry::gapBetweenAdjacentWords(previousHighlight, currentHighlight, gap)) {
-        renderer.fillRectDither(gap.x, gap.y, gap.width, gap.height, Color::LightGray);
+        drawMarker(gap.x, gap.y, gap.width, gap.height);
       }
-      renderer.fillRectDither(wordX, wordY, wordW, wordH, Color::LightGray);
+      drawMarker(wordX, wordY, wordW, wordH);
       if (clipped) renderer.endTextClip();
       previousHighlight = currentHighlight;
       previousHighlightBlock = &block;
@@ -9636,68 +9708,6 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
     } else {
       hasPreviousHighlight = false;
     }
-    return true;
-  });
-
-  // Paint every marker before restoring text: at tight spacing a marker can
-  // cover a neighboring line's glyphs, such as an unselected descender. Redraw
-  // the lines in the reader's own foreground so dark mode keeps white text.
-  const bool foregroundBlack = ReaderUtils::readerForegroundBlack();
-  forEachPageTextLine(page, [&](const PageTextLine& line) {
-    const bool clipped = line.clipWidth > 0 && line.clipHeight > 0;
-    if (clipped) {
-      renderer.beginTextClip(orientedMarginLeft + line.clipX, orientedMarginTop + line.clipY, line.clipWidth,
-                             line.clipHeight);
-    }
-    line.block->render(renderer, fontId, orientedMarginLeft + line.xPos, orientedMarginTop + line.yPos,
-                       foregroundBlack);
-    if (clipped) renderer.endTextClip();
-    return true;
-  });
-
-  // A saved clipping always uses black text on its light-gray marker; in dark
-  // mode the ordinary white foreground would fade into it.
-  const TextBlock* baselineBlock = nullptr;
-  int baseline = 0;
-  forEachVisiblePageWord(page, [&](const uint16_t pageWordIndex, const PageTextLine& line, const TextBlock& block,
-                                   const size_t i) {
-    if (i >= block.wordCount() || !isHighlightedWord(pageWordIndex, line, static_cast<uint16_t>(i))) return true;
-    const auto wordIndex = static_cast<uint16_t>(i);
-    const char* wordText = block.visibleWordText(wordIndex);
-    const bool hasEmSpace = hasEmSpacePrefix(wordText);
-    const char* visibleText = wordText + (hasEmSpace ? 3 : 0);
-    const int lineFontId = block.wordFontId(renderer, fontId, wordIndex);
-    const auto textStyle = static_cast<EpdFontFamily::Style>(block.wordStyle(wordIndex) & ~EpdFontFamily::UNDERLINE);
-    const int skipX = hasEmSpace ? renderer.getTextAdvanceX(lineFontId, "\xe2\x80\x83", textStyle) : 0;
-    const PageWordGeometry geometry = pageWordGeometry(renderer, fontId, line, block, wordIndex);
-    const int wordX = orientedMarginLeft + line.xPos + geometry.xOffset + skipX;
-    if (baselineBlock != &block) {
-      baselineBlock = &block;
-      baseline = block.maxAscender(renderer, fontId);
-    }
-    const int textY = orientedMarginTop + line.yPos + block.wordYOffset(renderer, fontId, wordIndex, baseline);
-    const bool clipped = line.clipWidth > 0 && line.clipHeight > 0;
-    if (clipped) {
-      renderer.beginTextClip(orientedMarginLeft + line.clipX, orientedMarginTop + line.clipY, line.clipWidth,
-                             line.clipHeight);
-    }
-    // Match TextBlock::render()'s Focus Reading split. The prewarm pass
-    // loaded the leading run as bold, so redrawing it as regular here can
-    // miss the glyph bitmap for SD-card fonts and show replacement marks.
-    const uint8_t focusBoundary = block.focusBoundary(wordIndex);
-    const uint16_t wordLength = block.visibleWordTextLen(wordIndex);
-    const int fullWordX = orientedMarginLeft + line.xPos + geometry.xOffset;
-    const auto baseDir = static_cast<BidiUtils::BidiBaseDir>(
-        BidiUtils::detectParagraphLevel(wordText, block.getBlockStyle().isRtl ? 1 : 0));
-    if (!FocusReadingText::drawSplitRuns(wordText, wordLength, focusBoundary, fullWordX,
-                                         block.focusRunOffset(wordIndex), textStyle,
-                                         baseDir == BidiUtils::BidiBaseDir::RTL,
-                                         [&](const int runX, const char* runText, const EpdFontFamily::Style runStyle) {
-                                           renderer.drawText(lineFontId, runX, textY, runText, true, runStyle, baseDir);
-                                         })) {
-      renderer.drawText(lineFontId, wordX, textY, visibleText, true, textStyle);
-    }
-    if (clipped) renderer.endTextClip();
     return true;
   });
 }
@@ -9925,6 +9935,7 @@ void EpubReaderActivity::refreshChapterGroupEstimate(const uint16_t viewportWidt
   mix(SETTINGS.imageLayoutMode());
   mix(SETTINGS.publisherFonts);
   mix(SETTINGS.focusReadingEnabled);
+  if (SETTINGS.ruledLines) mix(4);
   mix(SETTINGS.guideReadingEnabled);
   mix(SETTINGS.wordSpacing);
   mix(SETTINGS.characterSpacing);
@@ -10337,7 +10348,11 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
     ImageBlock::setExtractor(nullptr, nullptr, nullptr);
   }
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
-  page->render(renderer, renderFontId, layout.marginLeft, layout.marginTop, ReaderUtils::readerForegroundBlack());
+  page->renderText(renderer, renderFontId, layout.marginLeft, layout.marginTop, ReaderUtils::readerForegroundBlack());
+  ReaderRuling{SETTINGS.ruledLines, layout.marginLeft, layout.viewportWidth, layout.marginTop + layout.viewportHeight,
+               SETTINGS.lineHeightPercent}
+      .drawPage(renderer, *page, renderFontId, layout.marginTop);
+  page->renderImages(renderer, renderFontId, layout.marginLeft, layout.marginTop, ReaderUtils::readerForegroundBlack());
   drawPublisherPageMarkers(renderer, *page, layout.marginTop, renderer.getScreenHeight() - layout.marginBottom,
                            ReaderUtils::readerForegroundBlack());
   // No displayBuffer call; caller (SleepActivity) handles that after compositing the overlay.

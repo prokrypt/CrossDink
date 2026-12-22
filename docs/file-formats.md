@@ -39,6 +39,10 @@ style.
 
 ## TXT `index.bin`
 
+Version 6 appends two signed 32-bit values after the page count and before the page offsets: the viewport height and
+the row height in pixels when the pages were laid out for ruled lines, else -1 and 0. Home reads the percentage from
+versions 5 and 6.
+
 Version 5 adds signed `characterSpacing` (-5..5) after the source file size in
 the index header. A changed spacing value or older version rebuilds pagination.
 ## `/.crossdink/home_carousel_cache_<index>.bin`
@@ -469,6 +473,12 @@ global publisher-font mode.
 Version 14 follows CrossInk's version 14: it appends `u8 textDarkness` (0 Normal,
 1 Dark, 2 Darker) with override bit 22. Older records inherit the global setting.
 It only changes glyph shading, so EPUB layout caches stay valid.
+Version 15 is CrossInk's: it appends a `u8` two-tone anti-aliasing byte, which
+CrossDink has no setting for (it writes `0` and ignores it, with mask bit 23).
+Version 16 appends `u8 ruledLines` (0 Off, 1 Light, 2 Medium, 3 Dark) with
+override bit 24. Version 17 appends `u8 wordHoldAction` and is written only when
+the book overrides the global Long-Press Text setting. Older records inherit both
+global settings.
 The file can preserve an auto-page-turn interval without forcing custom
 font/layout settings for the book. It also stores a per-book EPUB render mode override,
 which can be changed from book action menus before opening the book so a
@@ -479,7 +489,7 @@ fallback successfully opens a difficult book.
 
 ```c++
 struct ReaderSettingsBin {
-    u8 version; // 14
+    u8 version; // 16 or 17
     u8 flags;   // bit 0 = at least one custom reader field, bit 1 = custom auto-page-turn interval, bit 2 = render mode override, bit 3 = dictionary font override, bit 4 = Safe Mode override
     u16 autoPageTurnSeconds;
     u8 renderMode; // 0 = CrossDink Default, 1 = Balanced, 2 = Light
@@ -511,6 +521,9 @@ struct ReaderSettingsBin {
     u8 characterSpacing; // 0..10 encodes -5..+5
     u8 publisherFonts; // 0..2; override bit 21
     u8 textDarkness; // 0 Normal, 1 Dark, 2 Darker; override bit 22
+    u8 twoToneTextAA; // CrossInk only; CrossDink writes 0 and ignores it (bit 23)
+    u8 ruledLines; // 0 Off, 1 Light, 2 Medium, 3 Dark; override bit 24
+    u8 wordHoldAction; // version 17 only: 0 Look Up, 1 Clip, 2 Ask
 };
 ```
 
@@ -1034,6 +1047,16 @@ The new identity rebuilds existing full and partial layouts for these families;
 body-only and built-in font identities stay unchanged. No binary payload changes.
 
 ## `section.bin`
+
+### Version 113
+
+Complete caches use `113`; suspended partial caches use `0xDF`, and `0xE0` joins
+the retired sentinels. Each text block stores an `int16_t` ruled-line text offset
+after its row height, and the header a `bool` after Guide Dots that says whether
+the layout reserves rows for ruled lines. Switching Ruled Lines between Off and a
+shade rebuilds the section; the three shades share one layout. Books in 19 more
+languages hyphenate, and publisher CSS no longer drops out while internal RAM is
+low, so both cache types rebuild.
 
 ### Version 112
 

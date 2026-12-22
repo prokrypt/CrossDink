@@ -22,8 +22,10 @@
 extern std::vector<BookMetadataCache::TocEntry> testTocEntries;
 
 namespace {
-constexpr uint8_t kFullVersion = 112;
-constexpr uint8_t kPartialVersion = 0xE0;
+constexpr uint8_t kFullVersion = 113;
+constexpr uint8_t kPartialVersion = 0xDF;
+constexpr uint8_t kPreRuledFullVersion = 112;
+constexpr uint8_t kPreRuledPartialVersion = 0xE0;
 constexpr uint8_t kPreUpstream1222FullVersion = 111;
 constexpr uint8_t kPreUpstream1222PartialVersion = 0xE1;
 constexpr uint8_t kPreUpstream1202FullVersion = 110;
@@ -205,7 +207,9 @@ TEST_F(SectionPersistenceTest, FailedCommitKeepsThePreviousReadableCache) {
 }
 
 TEST_F(SectionPersistenceTest, RejectsCachesFromPreviousLayoutRevisions) {
-  for (const uint8_t staleVersion : {kPreUpstream1222FullVersion,
+  for (const uint8_t staleVersion : {kPreRuledFullVersion,
+                                     kPreRuledPartialVersion,
+                                     kPreUpstream1222FullVersion,
                                      kPreUpstream1222PartialVersion,
                                      kPreUpstream1202FullVersion,
                                      kPreUpstream1202PartialVersion,
@@ -294,6 +298,25 @@ TEST_F(SectionPersistenceTest, PartialPositionLookupRejectsOffsetsBeyondCommitte
   EXPECT_EQ(reopened.getPageForVisibleTextOffset(1088), 64);
   EXPECT_EQ(reopened.getPageForVisibleTextOffset(1089), std::nullopt);
   EXPECT_EQ(reopened.getPageForVisibleTextOffset(1089, true), std::nullopt);
+}
+
+TEST_F(SectionPersistenceTest, RuledLayoutInvalidatesCompleteAndSuspendedSections) {
+  for (const auto version : {kFullVersion, kPartialVersion}) {
+    Storage.reset();
+    SectionHarness harness;
+    harness.spec.ruled = true;
+    harness.begin();
+    harness.appendPages(1);
+    ASSERT_TRUE(harness.commit(version, version == kPartialVersion ? 100 : 0, 200));
+    harness.finishSuccessfulCommit();
+    {
+      Section same(harness.epub, 0, harness.renderer);
+      EXPECT_TRUE(same.loadSectionFile(harness.spec));
+    }
+    harness.spec.ruled = false;
+    Section changed(harness.epub, 0, harness.renderer);
+    EXPECT_FALSE(changed.loadSectionFile(harness.spec));
+  }
 }
 
 TEST_F(SectionPersistenceTest, ParagraphPositionMatchesLegacyWalkAcrossChunks) {

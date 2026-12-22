@@ -9,6 +9,7 @@
 #include <MemoryBudget.h>
 #include <PerfLog.h>
 #include <Serialization.h>
+#include <strings.h>
 
 #include <algorithm>
 #include <atomic>
@@ -41,12 +42,11 @@ void ImageBlock::setExtractor(void* context, ExtractFn extract, SeedCacheFn seed
 namespace {
 
 std::string getCachePath(const std::string& imagePath) {
-  // Replace extension with .pxc (pixel cache)
-  size_t dotPos = imagePath.rfind('.');
-  if (dotPos != std::string::npos) {
-    return imagePath.substr(0, dotPos) + ".pxc";
-  }
-  return imagePath + ".pxc";
+  // Replace extension with .pxc (pixel cache). Downscaled PNGs are averaged since _v2.
+  const size_t dotPos = imagePath.rfind('.');
+  if (dotPos == std::string::npos) return imagePath + ".pxc";
+  const bool png = strcasecmp(imagePath.c_str() + dotPos, ".png") == 0;
+  return imagePath.substr(0, dotPos) + (png ? "_v2.pxc" : ".pxc");
 }
 
 // Half-open image-local bounds shared by retained and streamed PXC rendering.

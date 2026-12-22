@@ -61,12 +61,8 @@ constexpr size_t MAX_DESCENDANT_RULES = CssParser::MAX_DESCENDANT_RULES;
 constexpr size_t MIN_FREE_HEAP_FOR_RULE_GROWTH = 64 * 1024;
 constexpr size_t MIN_LARGEST_BLOCK_FOR_RULE_GROWTH = 8 * 1024;
 
-// Minimum free heap required to apply CSS during rendering
-// If below this threshold, we skip CSS to avoid display artifacts.
-constexpr size_t MIN_FREE_HEAP_FOR_CSS = 48 * 1024;
-
 // Hydrating cached CSS rules is an optimization, not a requirement. Keep a
-// larger heap floor than basic CSS application so low-memory books can still
+// heap floor so low-memory books can still
 // fall back to the disk-backed selector index.
 constexpr size_t MIN_FREE_HEAP_FOR_CSS_RULE_ARENA = 96 * 1024;
 constexpr size_t CSS_RULE_ARENA_MIN_FREE_AFTER_ALLOC = 80 * 1024;
@@ -1378,16 +1374,7 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
 CssStyle CssParser::resolveStyle(std::string_view tagName, std::string_view classAttr,
                                  const std::vector<CssAncestorEntry>& ancestors, const std::string_view idAttr,
                                  const bool firstLetter) const {
-  static bool lowHeapWarningLogged = false;
-  if (ESP.getFreeHeap() < MIN_FREE_HEAP_FOR_CSS) {
-    if (!lowHeapWarningLogged) {
-      lowHeapWarningLogged = true;
-      LOG_DBG("CSS", "Warning: low heap (%" PRIu32 " bytes) below MIN_FREE_HEAP_FOR_CSS (%u), returning empty style",
-              ESP.getFreeHeap(), static_cast<unsigned>(MIN_FREE_HEAP_FOR_CSS));
-    }
-    return CssStyle{};
-  }
-
+  // Matching loaded rules allocates nothing sizable; a low-heap moment must not put unstyled pages in the cache.
   CssStyle result;
   if (cacheLookupFailed_) return result;
 
