@@ -210,6 +210,7 @@ class HalFile {
   }
   size_t write(const void* data, const size_t size) { return write(static_cast<const uint8_t*>(data), size); }
   bool sync() { return bool(node); }
+  void flush() {}
 };
 
 class HalStorage {

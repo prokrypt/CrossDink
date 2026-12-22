@@ -6,6 +6,9 @@
 #include <I18n.h>
 #include <LibraryBuilder.h>
 #include <SdCardFontSystem.h>
+#if !defined(SIMULATOR)
+#include <BatteryMonitor.h>
+#endif
 
 #include "FilenameFontSystem.h"
 #include "HeldWrites.h"
@@ -165,12 +168,20 @@ void UsbDriveActivity::loop() {
 // The simulator HAL does not expose TinyUSB's host-suspend signal.
 #if !defined(SIMULATOR)
   // Cable removal can leave a battery-powered USB device mounted but
-  // suspended. A sleeping host intentionally follows the same timeout policy.
+  // suspended. A sleeping computer suspends the bus too but usually still powers
+  // it: while the battery charges, the card stays with the host.
   if ((state == State::Connected || state == State::Accessed) && Storage.usbDriveHostSuspended()) {
     if (!hostSuspendPending) {
       hostSuspendPending = true;
       hostSuspendStartedAt = millis();
     } else if (millis() - hostSuspendStartedAt >= HOST_SUSPEND_TIMEOUT_MS) {
+      // shortcut: a full battery reads as not charging, so it still ends here;
+      // use a cable-present signal if a board gets one.
+      static const BatteryMonitor battery;
+      if (battery.isCharging()) {
+        hostSuspendStartedAt = millis();  // look again after another timeout
+        return;
+      }
       LOG_INF("USB", "USB Drive host suspend timed out; ending session");
       restartToHome();
       return;

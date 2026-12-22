@@ -52,9 +52,6 @@ class PersistableStoreBase {
   // instead of instantiating serializeJson/deserializeJson in their own TU —
   // that per-TU duplication is exactly what this class exists to prevent.
 
-  // Serializes doc and writes it to path (ensures /.crossdink exists). Logs on failure.
-  static bool writeDocToFile(const char* path, const JsonDocument& doc);
-
   // Rewrites path.bak, then path, in place (no temp file or rename), so one copy always
   // parses; readDocFromFile() falls back to path.bak. Deleting the store means removing both.
   static bool writeDocToFileAtomically(const char* path, const JsonDocument& doc);
@@ -127,7 +124,7 @@ class PersistableStore : public PersistableStoreBase {
     std::lock_guard<std::mutex> lock(storeMutex);
     JsonDocument doc;
     static_cast<const T*>(this)->toJson(doc);
-    return writeDocToFile(T::getFilePath(), doc);
+    return writeDocToFileAtomically(T::getFilePath(), doc);
   }
 
   bool loadFromFile() {

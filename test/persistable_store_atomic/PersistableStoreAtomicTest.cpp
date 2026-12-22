@@ -47,7 +47,7 @@ TEST_F(PersistableStoreAtomicTest, RecoversBackupAfterInterruptedReplacement) {
 }
 
 TEST_F(PersistableStoreAtomicTest, RewritesBothCopiesInPlaceWithoutTemporaryFile) {
-  ASSERT_TRUE(PersistableStoreBase::writeDocToFile(STORE_PATH, documentWithPath("/old.epub")));
+  Storage.put(STORE_PATH, R"({"books":[{"path":"/old.epub"}]})");
   ASSERT_TRUE(PersistableStoreBase::writeDocToFileAtomically(STORE_PATH, documentWithPath("/new.epub")));
 
   JsonDocument loaded;

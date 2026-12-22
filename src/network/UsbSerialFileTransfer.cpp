@@ -3,6 +3,7 @@
 #include <AppVersion.h>
 #include <Arduino.h>
 #include <BookKey.h>
+#include <DownloadFileSwap.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <LibraryBuilder.h>
@@ -592,7 +593,11 @@ void handleWrite() {
     writeLine("ERR:write\n");
     return;
   }
-  file.close();
+  if (!file.close()) {
+    Storage.remove(TEMP_UPLOAD_PATH);
+    writeLine("ERR:write\n");
+    return;
+  }
 
 #if defined(CROSSDINK_USB_RX_OVERFLOW_ENABLED)
   if (rxOverflowCount() != rxOverflowAtStart) {
@@ -631,10 +636,7 @@ void handleWrite() {
 
   library::invalidateLibraryIndex();
   sdFontSystem.markRegistryDirtyForPath(path);
-  if (Storage.exists(path)) {
-    Storage.remove(path);
-  }
-  if (!Storage.rename(TEMP_UPLOAD_PATH, path)) {
+  if (!DownloadFileSwap::publishFrom(path, TEMP_UPLOAD_PATH)) {
     Storage.remove(TEMP_UPLOAD_PATH);
     writeLine("ERR:rename_failed\n");
     return;

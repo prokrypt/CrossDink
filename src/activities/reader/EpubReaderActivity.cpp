@@ -3996,6 +3996,10 @@ void EpubReaderActivity::loop() {
     // Recents and the sync pull touch the SD, which the first page's render waits on.
     finishOpenTail();
   }
+  if (pendingBookmarkSave) {
+    pendingBookmarkSave = false;
+    BOOKMARKS.saveToFile();
+  }
   syncStatsTrackingState();
   if (pendingTtfRenderRelayout && epub) {
     relayoutAfterTtfRenderChange();
@@ -5563,6 +5567,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
                                                                               : BookmarkFeedbackType::LimitReached;
       }
       pendingBookmarkFeedback = true;
+      pendingBookmarkSave = true;
       bookmarkFeedbackShowTime = millis();
       requestUpdate();
       break;

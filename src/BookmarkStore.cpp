@@ -1,13 +1,17 @@
 #include "BookmarkStore.h"
 
 #include <HalStorage.h>
+#include <InPlaceFileWrite.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <Serialization.h>
 #include <uzlib.h>
 
 #include <algorithm>
+#include <cstring>
 #include <functional>
 #include <limits>
+#include <string_view>
 
 namespace {
 constexpr uint8_t LEGACY_VERSION = 2;
@@ -18,6 +22,10 @@ constexpr uint8_t VERSION = 5;
 constexpr uint16_t MAX_BOOKMARKS = 1024;
 constexpr size_t INITIAL_BOOKMARK_RESERVE = 8;
 constexpr char BOOKMARKS_DIR[] = "/.crossdink/bookmarks";
+// Second copy of each file, outside BOOKMARKS_DIR so its listings stay one entry per book.
+constexpr char BOOKMARKS_BACKUP_DIR[] = "/.crossdink/bookmarks_backup";
+// Bounds the read of a corrupt file; 1024 records take 127 KB.
+constexpr size_t MAX_FILE_BYTES = 256 * 1024;
 constexpr char READ_FOLDER[] = "/Read";
 
 // Read-folder books whose /bookmarks scan found no orphaned file this boot (path CRCs, ring buffer).
@@ -48,6 +56,8 @@ std::string legacyStoreFilePathForBook(const std::string& filePath, const std::s
   return std::string(BOOKMARKS_DIR) + "/" + bookType + "_" + std::to_string(std::hash<std::string>{}(filePath)) +
          ".bin";
 }
+
+std::string backupStorePath(const std::string& path) { return BOOKMARKS_BACKUP_DIR + path.substr(path.rfind('/')); }
 
 bool readBookmarkCount(FsFile& file, const uint8_t version, uint16_t& count) {
   if (version == LEGACY_VERSION) {
@@ -96,14 +106,13 @@ bool mergeBookmarks(std::vector<Bookmark>& dst, const std::vector<Bookmark>& src
 }
 
 bool deleteBookmarkStorePath(const std::string& path, const std::string& reasonTag) {
-  if (!Storage.exists(path.c_str())) {
-    return true;
-  }
-  if (!Storage.remove(path.c_str())) {
-    LOG_ERR("BKS", "Failed to delete %s bookmark file: %s", reasonTag.c_str(), path.c_str());
+  const auto removeIfPresent = [&reasonTag](const std::string& target) {
+    if (!Storage.exists(target.c_str()) || Storage.remove(target.c_str())) return true;
+    LOG_ERR("BKS", "Failed to delete %s bookmark file: %s", reasonTag.c_str(), target.c_str());
     return false;
-  }
-  return true;
+  };
+  // The backup goes last: it is only read while the file itself exists.
+  return removeIfPresent(path) && removeIfPresent(backupStorePath(path));
 }
 
 std::string fileNameFromPath(const std::string& path) {
@@ -363,7 +372,6 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
 
   bookmarks.push_back(bm);
   dirty = true;
-  saveToFile();
   return AddResult::Added;
 }
 
@@ -374,7 +382,6 @@ void BookmarkStore::removeBookmarkForPage(uint16_t spineIndex, float pageProgres
 
   bookmarks.erase(it);
   dirty = true;
-  saveToFile();
 }
 
 bool BookmarkStore::removeBookmarkAt(size_t index) {
@@ -394,7 +401,7 @@ bool BookmarkStore::hasBookmarkForPage(uint16_t spineIndex, float pageProgress, 
 void BookmarkStore::saveToFile() {
   if (!dirty || storeFilePath.empty()) return;
   if (bookmarks.empty()) {
-    if (Storage.exists(storeFilePath.c_str())) Storage.remove(storeFilePath.c_str());
+    deleteBookmarkStorePath(storeFilePath, "empty");
     dirty = false;
     return;
   }
@@ -402,12 +409,7 @@ void BookmarkStore::saveToFile() {
 }
 
 void BookmarkStore::clearAll() {
-  if (!storeFilePath.empty() && Storage.exists(storeFilePath.c_str())) {
-    if (!Storage.remove(storeFilePath.c_str())) {
-      LOG_ERR("BKS", "Failed to delete bookmark file");
-      return;
-    }
-  }
+  if (!storeFilePath.empty() && !deleteBookmarkStorePath(storeFilePath, "cleared")) return;
   bookmarks.clear();
   dirty = false;
 }
@@ -428,41 +430,62 @@ bool BookmarkStore::readFromFile() {
 
 bool BookmarkStore::readFromFile(const std::string& path, std::vector<Bookmark>& out, bool& needsRewrite) const {
   needsRewrite = false;
+  if (readCopy(path, out, needsRewrite)) return true;
+  // A save torn mid-write leaves the file unreadable; its backup was written first.
+  const std::string backup = backupStorePath(path);
+  if (!Storage.exists(backup.c_str()) || !readCopy(backup, out, needsRewrite)) return false;
+  LOG_ERR("BKS", "%s unreadable; loaded its backup", path.c_str());
+  needsRewrite = true;
+  return true;
+}
+
+bool BookmarkStore::readCopy(const std::string& path, std::vector<Bookmark>& out, bool& needsRewrite) const {
   FsFile f;
   if (!Storage.openFileForRead("BKS", path, f)) {
     LOG_ERR("BKS", "Failed to open bookmark file for read: %s", path.c_str());
     return false;
   }
+  const size_t size = f.fileSize();
+  const auto data = size <= MAX_FILE_BYTES ? makeUniqueNoThrow<uint8_t[]>(size) : nullptr;
+  const bool complete = data && f.read(data.get(), size) == static_cast<int>(size);
+  f.close();
+  if (!complete) {
+    LOG_ERR("BKS", "Failed to read bookmark file (%u bytes): %s", static_cast<unsigned>(size), path.c_str());
+    return false;
+  }
 
-  uint8_t version;
-  serialization::readPod(f, version);
-  if (version != LEGACY_VERSION && version != COUNT_U16_VERSION && version != PARAGRAPH_ANCHOR_VERSION &&
-      version != VERSION) {
+  size_t pos = 0;
+  const auto take = [&](void* dst, const size_t n) {
+    if (n > size - pos) return false;
+    memcpy(dst, data.get() + pos, n);
+    pos += n;
+    return true;
+  };
+
+  uint8_t version = 0;
+  if (!take(&version, sizeof(version)) || (version != LEGACY_VERSION && version != COUNT_U16_VERSION &&
+                                           version != PARAGRAPH_ANCHOR_VERSION && version != VERSION)) {
     LOG_ERR("BKS", "Unknown bookmark file version %u: %s", version, path.c_str());
-    f.close();
+    return false;
+  }
+  uint16_t count = 0;  // little endian; LEGACY_VERSION stores the low byte only
+  if (!take(&count, version == LEGACY_VERSION ? sizeof(uint8_t) : sizeof(count)) || count > MAX_BOOKMARKS) {
+    LOG_ERR("BKS", "Bad bookmark count %u, file may be corrupt: %s", count, path.c_str());
     return false;
   }
 
-  uint16_t count = 0;
-  if (!readBookmarkCount(f, version, count)) {
-    LOG_ERR("BKS", "Failed to read bookmark count for version %u: %s", version, path.c_str());
-    f.close();
-    return false;
+  std::string_view storedPath;
+  for (int i = 0; i < 3; i++) {  // title and author (not validated), then the book's path
+    uint32_t len = 0;
+    if (!take(&len, sizeof(len)) || len > size - pos) {
+      LOG_ERR("BKS", "Bookmark file truncated in its header: %s", path.c_str());
+      return false;
+    }
+    storedPath = {reinterpret_cast<const char*>(data.get() + pos), len};
+    pos += len;
   }
-  if (count > MAX_BOOKMARKS) {
-    LOG_ERR("BKS", "Bookmark count %u exceeds max, file may be corrupt: %s", count, path.c_str());
-    f.close();
-    return false;
-  }
-
-  std::string tmp;
-  serialization::readString(f, tmp);  // title — not validated
-  serialization::readString(f, tmp);  // author — not validated
-  std::string storedPath;
-  serialization::readString(f, storedPath);
   if (storedPath != bookFilePath) {
     LOG_ERR("BKS", "Bookmark file path mismatch, file may belong to a different book: %s", path.c_str());
-    f.close();
     return false;
   }
 
@@ -470,88 +493,73 @@ bool BookmarkStore::readFromFile(const std::string& path, std::vector<Bookmark>&
   loadedBookmarks.reserve(count);
   for (uint16_t i = 0; i < count; i++) {
     Bookmark bm{};
-    if (f.available() < static_cast<int>(sizeof(bm.spineIndex))) {
-      LOG_ERR("BKS", "Bookmark file truncated at spineIndex, record %u: %s", i, path.c_str());
-      f.close();
+    if (!take(&bm.spineIndex, sizeof(bm.spineIndex)) || !take(&bm.progress, sizeof(bm.progress)) ||
+        !take(&bm.timestamp, sizeof(bm.timestamp)) || !take(bm.chapterTitle, sizeof(bm.chapterTitle)) ||
+        (version >= PARAGRAPH_ANCHOR_VERSION && !take(&bm.paragraphIndex, sizeof(bm.paragraphIndex))) ||
+        (version >= VERSION && !take(bm.snippet, sizeof(bm.snippet)))) {
+      LOG_ERR("BKS", "Bookmark file truncated in record %u: %s", i, path.c_str());
       return false;
     }
-    serialization::readPod(f, bm.spineIndex);
-    if (f.available() < static_cast<int>(sizeof(bm.progress))) {
-      LOG_ERR("BKS", "Bookmark file truncated at progress, record %u: %s", i, path.c_str());
-      f.close();
-      return false;
-    }
-    serialization::readPod(f, bm.progress);
-    if (f.available() < static_cast<int>(sizeof(bm.timestamp))) {
-      LOG_ERR("BKS", "Bookmark file truncated at timestamp, record %u: %s", i, path.c_str());
-      f.close();
-      return false;
-    }
-    serialization::readPod(f, bm.timestamp);
-    const int chRead = f.read(bm.chapterTitle, sizeof(bm.chapterTitle));
     bm.chapterTitle[sizeof(bm.chapterTitle) - 1] = '\0';
-    if (chRead != static_cast<int>(sizeof(bm.chapterTitle))) {
-      LOG_ERR("BKS", "Bookmark file truncated at chapterTitle, record %u: %s", i, path.c_str());
-      f.close();
-      return false;
-    }
-    if (version >= PARAGRAPH_ANCHOR_VERSION) {
-      if (f.available() < static_cast<int>(sizeof(bm.paragraphIndex))) {
-        LOG_ERR("BKS", "Bookmark file truncated at paragraphIndex, record %u: %s", i, path.c_str());
-        f.close();
-        return false;
-      }
-      serialization::readPod(f, bm.paragraphIndex);
-    } else {
-      bm.paragraphIndex = UINT16_MAX;
-    }
-    if (version >= VERSION) {
-      const int snippetRead = f.read(bm.snippet, sizeof(bm.snippet));
-      bm.snippet[sizeof(bm.snippet) - 1] = '\0';
-      if (snippetRead != static_cast<int>(sizeof(bm.snippet))) {
-        LOG_ERR("BKS", "Bookmark file truncated at snippet, record %u: %s", i, path.c_str());
-        f.close();
-        return false;
-      }
-    } else {
-      bm.snippet[0] = '\0';
-    }
+    bm.snippet[sizeof(bm.snippet) - 1] = '\0';
     loadedBookmarks.push_back(bm);
   }
 
-  f.close();
+  // Files from older firmware end here; ours add a CRC-32, then maybe padding.
+  const uint32_t actual = uzlib_crc32(data.get(), static_cast<unsigned int>(pos), 0);
+  uint32_t stored = 0;
+  if (take(&stored, sizeof(stored)) && stored != actual) {
+    LOG_ERR("BKS", "Bookmark file failed its CRC: %s", path.c_str());
+    return false;
+  }
+
   out = std::move(loadedBookmarks);
   needsRewrite = version != VERSION;
   return true;
 }
 
+// Rewrites the backup, then the file, in place, so a power cut always leaves one
+// whole copy. Rewriting in place keeps the clusters: no FAT updates per save.
 bool BookmarkStore::writeToFile() const {
-  Storage.mkdir(BOOKMARKS_DIR);
-
-  FsFile f;
-  if (!Storage.openFileForWrite("BKS", storeFilePath, f)) {
-    LOG_ERR("BKS", "Failed to open bookmark file for write");
+  const uint16_t count = static_cast<uint16_t>(bookmarks.size());
+  size_t size = sizeof(VERSION) + sizeof(count) + sizeof(uint32_t);
+  for (const std::string* text : {&bookTitle, &bookAuthor, &bookFilePath}) size += sizeof(uint32_t) + text->size();
+  size += bookmarks.size() *
+          (sizeof(Bookmark::spineIndex) + sizeof(Bookmark::progress) + sizeof(Bookmark::timestamp) +
+           sizeof(Bookmark::chapterTitle) + sizeof(Bookmark::paragraphIndex) + sizeof(Bookmark::snippet));
+  const auto data = makeUniqueNoThrow<uint8_t[]>(size);
+  if (!data) {
+    LOG_ERR("BKS", "OOM: %u bytes to save bookmarks", static_cast<unsigned>(size));
     return false;
   }
+  size_t pos = 0;
+  const auto put = [&](const void* src, const size_t n) {
+    memcpy(data.get() + pos, src, n);
+    pos += n;
+  };
 
-  const uint16_t count = static_cast<uint16_t>(bookmarks.size());
-  serialization::writePod(f, VERSION);
-  serialization::writePod(f, count);
-  serialization::writeString(f, bookTitle);
-  serialization::writeString(f, bookAuthor);
-  serialization::writeString(f, bookFilePath);
-
-  for (const auto& bm : bookmarks) {
-    serialization::writePod(f, bm.spineIndex);
-    serialization::writePod(f, bm.progress);
-    serialization::writePod(f, bm.timestamp);
-    f.write(reinterpret_cast<const uint8_t*>(bm.chapterTitle), sizeof(bm.chapterTitle));
-    serialization::writePod(f, bm.paragraphIndex);
-    f.write(reinterpret_cast<const uint8_t*>(bm.snippet), sizeof(bm.snippet));
+  put(&VERSION, sizeof(VERSION));
+  put(&count, sizeof(count));
+  for (const std::string* text : {&bookTitle, &bookAuthor, &bookFilePath}) {
+    const uint32_t len = static_cast<uint32_t>(text->size());
+    put(&len, sizeof(len));
+    put(text->data(), len);
   }
+  for (const auto& bm : bookmarks) {
+    put(&bm.spineIndex, sizeof(bm.spineIndex));
+    put(&bm.progress, sizeof(bm.progress));
+    put(&bm.timestamp, sizeof(bm.timestamp));
+    put(bm.chapterTitle, sizeof(bm.chapterTitle));
+    put(&bm.paragraphIndex, sizeof(bm.paragraphIndex));
+    put(bm.snippet, sizeof(bm.snippet));
+  }
+  const uint32_t crc = uzlib_crc32(data.get(), static_cast<unsigned int>(pos), 0);
+  put(&crc, sizeof(crc));
 
-  f.close();
-  return true;
+  Storage.mkdir(BOOKMARKS_DIR);
+  Storage.mkdir(BOOKMARKS_BACKUP_DIR);
+  return writeFileInPlace("BKS", backupStorePath(storeFilePath).c_str(), data.get(), size, true) &&
+         writeFileInPlace("BKS", storeFilePath.c_str(), data.get(), size, true);
 }
 
 void BookmarkStore::deleteForFilePath(const std::string& filePath, const std::string& bookType) {

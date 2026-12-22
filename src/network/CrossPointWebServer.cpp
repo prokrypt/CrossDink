@@ -363,6 +363,15 @@ static bool writeWsUploadChunk(void*, const uint8_t* data, size_t len) { return 
 SdWriteBehind wsWriteBehind;
 String wsUploadFileName;
 String wsUploadPath;
+// The upload's final path. Bytes land in <target>.part, renamed once complete,
+// so a power cut never leaves half a book under its name.
+static String wsUploadTarget() {
+  return wsUploadPath.endsWith("/") ? wsUploadPath + wsUploadFileName : wsUploadPath + "/" + wsUploadFileName;
+}
+static bool publishWsUpload() {
+  const String target = wsUploadTarget();
+  return wsUploadFile.close() && Storage.rename((target + ".part").c_str(), target.c_str());
+}
 size_t wsUploadSize = 0;
 size_t wsUploadReceived = 0;
 unsigned long wsUploadStartTime = 0;
@@ -743,13 +752,11 @@ void CrossPointWebServer::abortWsUpload(const char* tag) {
   wsWriteBehind.abort();  // the writer task must be done with the file first
   // Explicit close() required: file-scope global persists beyond function scope
   wsUploadFile.close();
-  String filePath = wsUploadPath;
-  if (!filePath.endsWith("/")) filePath += "/";
-  filePath += wsUploadFileName;
-  if (Storage.remove(filePath.c_str())) {
-    LOG_DBG(tag, "Deleted incomplete upload: %s", filePath.c_str());
+  const String part = wsUploadTarget() + ".part";
+  if (Storage.remove(part.c_str())) {
+    LOG_DBG(tag, "Deleted incomplete upload: %s", part.c_str());
   } else {
-    LOG_DBG(tag, "Failed to delete incomplete upload: %s", filePath.c_str());
+    LOG_DBG(tag, "Failed to delete incomplete upload: %s", part.c_str());
   }
   wsUploadInProgress = false;
   wsUploadClientNum = 255;
@@ -2617,15 +2624,12 @@ static unsigned long uploadStartTime = 0;
 // "File already exists", so a failed or aborted upload leaves nothing behind
 // under its name. A resumable upload's part is parked instead.
 static void removePartialUpload(CrossPointWebServer::UploadState& state) {
-  if (!state.partPath.isEmpty()) {
+  if (state.resumable) {
     parkUploadPart(state.partPath);
-    state.partPath = "";
-    return;
+  } else {
+    Storage.remove(state.partPath.c_str());
   }
-  String filePath = state.path;
-  if (!filePath.endsWith("/")) filePath += "/";
-  filePath += state.fileName;
-  Storage.remove(filePath.c_str());
+  state.partPath = "";
 }
 
 static bool flushUploadBuffer(CrossPointWebServer::UploadState& state) {
@@ -2711,42 +2715,30 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
       return;
     }
 
-    if (server->hasArg("offset")) {
-      const String part = filePath + ".part";
-      const size_t offset = strtoul(server->arg("offset").c_str(), nullptr, 10);
-      if (parkedUploadPart == part) parkedUploadPart = "";  // in use again
-      if (offset == 0) {
-        if (!Storage.openFileForWrite("WEB", part, state.file)) {
-          state.error = "Failed to create file on SD card";
-          LOG_ERR("WEB", "[UPLOAD] FAILED to create file: %s", part.c_str());
-          return;
-        }
-      } else {
-        state.file = Storage.open(part.c_str(), O_WRONLY | O_APPEND);
-        const size_t have = state.file ? state.file.size() : 0;
-        if (have != offset) {
-          state.file.close();
-          if (have > 0) parkUploadPart(part);
-          state.errorStatus = 409;
-          state.error = "Offset mismatch: have " + String(have);
-          LOG_INF("WEB", "[UPLOAD] Resume %s at %u refused: have %u", part.c_str(), static_cast<unsigned>(offset),
-                  static_cast<unsigned>(have));
-          return;
-        }
+    const String part = filePath + ".part";
+    state.resumable = server->hasArg("offset");
+    const size_t offset = state.resumable ? strtoul(server->arg("offset").c_str(), nullptr, 10) : 0;
+    if (parkedUploadPart == part) parkedUploadPart = "";  // in use again
+    if (offset == 0) {
+      if (!Storage.openFileForWrite("WEB", part, state.file)) {
+        state.error = "Failed to create file on SD card";
+        LOG_ERR("WEB", "[UPLOAD] FAILED to create file: %s", part.c_str());
+        return;
       }
-      state.partPath = part;
-      state.powerSaveGuard = makeUniqueNoThrow<WifiPowerSaveGuard>();
-      return;
+    } else {
+      state.file = Storage.open(part.c_str(), O_WRONLY | O_APPEND);
+      const size_t have = state.file ? state.file.size() : 0;
+      if (have != offset) {
+        state.file.close();
+        if (have > 0) parkUploadPart(part);
+        state.errorStatus = 409;
+        state.error = "Offset mismatch: have " + String(have);
+        LOG_INF("WEB", "[UPLOAD] Resume %s at %u refused: have %u", part.c_str(), static_cast<unsigned>(offset),
+                static_cast<unsigned>(have));
+        return;
+      }
     }
-
-    // Open file for writing - this can be slow due to FAT cluster allocation
-    sdFontSystem.markRegistryDirtyForPath(filePath.c_str());
-    if (!Storage.openFileForWrite("WEB", filePath, state.file)) {
-      state.error = "Failed to create file on SD card";
-      LOG_DBG("WEB", "[UPLOAD] FAILED to create file: %s", filePath.c_str());
-      return;
-    }
-
+    state.partPath = part;
     state.powerSaveGuard = makeUniqueNoThrow<WifiPowerSaveGuard>();
 
   } else if (upload.status == UPLOAD_FILE_WRITE) {
@@ -2787,7 +2779,7 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
       }
       if (!state.file.close() && state.error.isEmpty()) state.error = "Failed to close file on SD card";
       if (!state.error.isEmpty()) LOG_ERR("WEB", "[UPLOAD] %s: %s", state.error.c_str(), state.fileName.c_str());
-      if (state.error.isEmpty() && !state.partPath.isEmpty()) {
+      if (state.error.isEmpty()) {
         String filePath = state.path;
         if (!filePath.endsWith("/")) filePath += "/";
         filePath += state.fileName;
@@ -3985,9 +3977,7 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
           wsLastProgressSent = 0;
           wsUploadStartTime = millis();
 
-          String filePath = wsUploadPath;
-          if (!filePath.endsWith("/")) filePath += "/";
-          filePath += wsUploadFileName;
+          const String filePath = wsUploadTarget();
 
           if (isProtectedPath(filePath)) {
             wsServer->sendTXT(num, "ERROR:Access denied to protected path");
@@ -4007,7 +3997,9 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
 
           // Open file for writing
           sdFontSystem.markRegistryDirtyForPath(filePath.c_str());
-          if (!Storage.openFileForWrite("WS", filePath, wsUploadFile)) {
+          const String part = filePath + ".part";
+          if (parkedUploadPart == part) parkedUploadPart = "";  // in use again
+          if (!Storage.openFileForWrite("WS", part, wsUploadFile)) {
             wsServer->sendTXT(num, "ERROR:Failed to create file");
             wsUploadInProgress = false;
             wsUploadClientNum = 255;
@@ -4017,7 +4009,11 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
           // Zero-byte upload: complete immediately without waiting for BIN frames
           if (wsUploadSize == 0) {
             // Explicit close() required: file-scope global persists beyond function scope
-            wsUploadFile.close();
+            if (!publishWsUpload()) {
+              abortWsUpload("WS");
+              wsServer->sendTXT(num, "ERROR:Failed to create file");
+              return;
+            }
             wsLastCompleteName = wsUploadFileName;
             wsLastCompleteSize = 0;
             wsLastCompleteAt = millis();
@@ -4080,7 +4076,12 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
           return;
         }
         // Explicit close() required: file-scope global persists beyond function scope
-        wsUploadFile.close();
+        if (!publishWsUpload()) {
+          LOG_ERR("WS", "Could not finish upload: %s", wsUploadFileName.c_str());
+          abortWsUpload("WS");
+          wsServer->sendTXT(num, "ERROR:Failed to save file");
+          return;
+        }
         wsUploadInProgress = false;
         wsUploadClientNum = 255;
 
@@ -4096,9 +4097,7 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
                 elapsed, kbps);
 
         // Clear epub cache after uploading the file
-        String filePath = wsUploadPath;
-        if (!filePath.endsWith("/")) filePath += "/";
-        filePath += wsUploadFileName;
+        const String filePath = wsUploadTarget();
         clearBookCachePreservingUserState(filePath.c_str());
         ImageFolderIndex::invalidateForPath(filePath.c_str());
         sdFontSystem.markRegistryDirtyForPath(filePath.c_str());

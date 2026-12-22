@@ -703,6 +703,19 @@ only after `accepted_daily: 1`. After a complete daily upload, fully acknowledge
 months older than the previous calendar month are deleted; months with unuploaded
 seconds, or any corrupt or unreadable snapshot, stay.
 
+## `/.crossdink/bookmarks/<bookType>_<crc32(path)>.bin`
+
+Version 5, little endian: version (u8), count (u16), title, author and book path
+(each a u32 length plus bytes), then per bookmark: spine index (u16), progress
+(float), timestamp (u32), chapter title (48 bytes), paragraph index (u16),
+snippet (64 bytes). A CRC-32 of everything before it follows the last bookmark;
+files from older firmware end without one and still load, and older firmware
+ignores it. After it may come spaces, left by a longer earlier save.
+
+Each save rewrites the same file name in `/.crossdink/bookmarks_backup/` first,
+then this file. When this file does not parse or fails its CRC, the backup is
+loaded and written back.
+
 ## `/.crossdink/clippings/<bookType>_<crc32(path)>.bin`
 
 ### Versions 1-7
