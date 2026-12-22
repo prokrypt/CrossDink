@@ -32,6 +32,7 @@ CrossInk's `/.crosspoint` is read in place: a `/.crossdink` file or folder that 
 ├── opds.json               # Saved OPDS servers
 ├── koreader.json           # KOReader sync credentials
 ├── bookmarks/              # Bookmark files, one per book
+├── bookmarks_backup/       # Second copy of each, read when a save was cut off
 ├── clippings/              # EPUB clipping/highlight files, one per book
 ├── home_carousel_cache.bin # Lyra Carousel home-screen snapshot cache
 ├── sleep_frame.bin         # Temporary sleep overlay framebuffer, when used

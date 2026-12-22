@@ -34,15 +34,6 @@ constexpr uint32_t kMagic = 0x484C4431;  // "HLD1"; change it when the record la
 
 // Writers get NUL-terminated JSON (JSON never holds a NUL byte). compare false:
 // the card is known to hold something else, so a writer need not read it back.
-bool writePlain(const char* path, const char* data, size_t, bool) {
-  Storage.mkdir("/.crossdink");
-  if (!Storage.writeFile(path, String(data))) {
-    LOG_ERR("HLD", "Failed to write %s", path);
-    return false;
-  }
-  return true;
-}
-
 bool writeAtomic(const char* path, const char* data, size_t, const bool compare) {
   return PersistableStoreBase::writeStringToFileAtomically(path, String(data), compare);
 }
@@ -62,7 +53,7 @@ struct SlotInfo {
 };
 // Same order as HeldWrites::Slot.
 constexpr SlotInfo kSlots[] = {
-    {"/.crossdink/state.json", writePlain},
+    {"/.crossdink/state.json", writeAtomic},
     {"/.crossdink/recent.json", writeAtomic},
     {"/.crossdink/settings.json", writeSettings},
 };

@@ -53,6 +53,8 @@ class BookmarkStore {
                    const std::string& bookType);
   void unload();
 
+  // Adding and removing on the reading page only change memory; the caller saves
+  // with saveToFile() once the page is on its way to the screen.
   AddResult addBookmark(uint16_t spineIndex, float progress, int pageCount, const char* chapterTitle,
                         uint16_t paragraphIndex = UINT16_MAX, const char* snippet = nullptr);
   void removeBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount);
@@ -60,7 +62,7 @@ class BookmarkStore {
   bool hasBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount);
   const std::vector<Bookmark>& getBookmarks() const { return bookmarks; }
 
-  // Flush to disk if dirty. Called automatically by add/remove; also call from reader onExit().
+  // Flush to disk if dirty; unload() does it too.
   void saveToFile();
 
   // Remove all bookmarks for the current book and delete its bookmark file.
@@ -105,6 +107,8 @@ class BookmarkStore {
 
   bool readFromFile();
   bool readFromFile(const std::string& path, std::vector<Bookmark>& out, bool& needsRewrite) const;
+  // One copy of the file (the file itself or its backup), CRC checked.
+  bool readCopy(const std::string& path, std::vector<Bookmark>& out, bool& needsRewrite) const;
   bool writeToFile() const;
 };
 

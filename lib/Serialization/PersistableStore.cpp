@@ -7,17 +7,6 @@
 
 #include <cstring>
 
-bool PersistableStoreBase::writeDocToFile(const char* path, const JsonDocument& doc) {
-  Storage.mkdir("/.crossdink");
-  String json;
-  serializeJson(doc, json);
-  if (!Storage.writeFile(path, json)) {
-    LOG_ERR("PERSIST", "Failed to write %s", path);
-    return false;
-  }
-  return true;
-}
-
 bool PersistableStoreBase::writeDocToFileAtomically(const char* path, const JsonDocument& doc) {
   String json;
   serializeJson(doc, json);

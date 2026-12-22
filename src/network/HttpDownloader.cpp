@@ -907,8 +907,10 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
       LOG_ERR("HTTP", "Final buffered write failed after %zu bytes", sink.downloaded);
       result = FILE_ERROR;
     }
-    file.flush();
-    file.close();
+    if (!file.close() && result == OK) {
+      LOG_ERR("HTTP", "Could not close the download after %zu bytes", sink.downloaded);
+      result = FILE_ERROR;
+    }
   }
   if (insufficientSpace) result = INSUFFICIENT_SPACE;
   if (destinationError != OK) result = destinationError;

@@ -1,5 +1,6 @@
 #include "LookupHistory.h"
 
+#include <DownloadFileSwap.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <common/FsApiConstants.h>
@@ -99,7 +100,9 @@ void LookupHistory::addWordIf(const std::string& cachePath, const std::string& w
 }
 
 std::vector<LookupHistory::Entry> LookupHistory::load(const std::string& cachePath) {
-  auto entries = readRecent(filePath(cachePath));
+  const std::string path = filePath(cachePath);
+  DownloadFileSwap::recover(path);  // a removal cut off between its renames
+  auto entries = readRecent(path);
   std::reverse(entries.begin(), entries.end());
   return entries;
 }
@@ -141,18 +144,21 @@ bool LookupHistory::removeRecentAt(const std::string& cachePath, int indexFromNe
   bool ok = true;
   while (source.available()) {
     const int byte = source.read();
-    if (byte < 0) break;
+    if (byte < 0) {  // a short copy must not replace the history
+      ok = false;
+      break;
+    }
     if (currentLine != skipLine && destination.write(static_cast<uint8_t>(byte)) != 1) {
       ok = false;
       break;
     }
     if (byte == '\n') currentLine++;
   }
-  destination.flush();
   source.close();
-  destination.close();
+  ok = destination.sync() && ok;
+  ok = destination.close() && ok;
 
-  if (!ok || !Storage.remove(path.c_str()) || !Storage.rename(tempPath.c_str(), path.c_str())) {
+  if (!ok || !DownloadFileSwap::publishFrom(path, tempPath)) {
     LOG_ERR("LH", "Failed to remove history entry: %s", path.c_str());
     Storage.remove(tempPath.c_str());
     return false;

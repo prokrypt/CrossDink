@@ -344,6 +344,7 @@ class EpubReaderActivity final : public Activity {
     LimitReached,
   };
   bool pendingBookmarkFeedback = false;
+  bool pendingBookmarkSave = false;  // written by the next loop(), under the feedback's ink
   BookmarkFeedbackType bookmarkFeedbackType = BookmarkFeedbackType::Added;
   unsigned long bookmarkFeedbackShowTime = 0UL;
   bool pendingCompletedFeedback = false;

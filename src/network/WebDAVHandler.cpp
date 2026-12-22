@@ -46,7 +46,7 @@ bool replaceFile(const String& srcPath, const String& dstPath, const bool dstExi
   return false;
 }
 
-// Ends a PUT whose body is in <path>.davtmp: the temp replaces `path` when
+// Ends a PUT or COPY whose body is in <path>.davtmp: the temp replaces `path` when
 // every write landed (`ok`), else it is removed and the old file stays.
 bool commitPut(HalFile& file, const String& path, const bool existed, bool ok) {
   const String tempPath = path + ".davtmp";
@@ -58,7 +58,7 @@ bool commitPut(HalFile& file, const String& path, const bool existed, bool ok) {
     ok = replaceFile(tempPath, path, existed);
   }
   if (!ok) {
-    LOG_ERR("DAV", "Failed to finish PUT: %s", path.c_str());
+    LOG_ERR("DAV", "Failed to finish PUT/COPY: %s", path.c_str());
     Storage.remove(tempPath.c_str());
     return false;
   }
@@ -927,13 +927,16 @@ void WebDAVHandler::handleCopy(WebServer& s) {
     return;
   }
 
-  sdFontSystem.markRegistryDirtyForPath(dstPath.c_str());
-  if (dstExists) {
-    Storage.remove(dstPath.c_str());
+#ifndef SIMULATOR
+  if (putStreamHolds(dstPath)) {  // its temp file is open
+    srcFile.close();
+    s.send(423, "text/plain", "Locked: upload to this path in progress");
+    return;
   }
-
+#endif
+  // Staged like a PUT, so an existing destination survives a failed copy.
   HalFile dstFile;
-  if (!Storage.openFileForWrite("DAV", dstPath, dstFile)) {
+  if (!Storage.openFileForWrite("DAV", dstPath + ".davtmp", dstFile)) {
     srcFile.close();
     s.send(500, "text/plain", "Failed to create destination");
     return;
@@ -944,7 +947,7 @@ void WebDAVHandler::handleCopy(WebServer& s) {
   if (!buf) {
     srcFile.close();
     dstFile.close();
-    Storage.remove(dstPath.c_str());
+    Storage.remove((dstPath + ".davtmp").c_str());
     s.send(500, "text/plain", "Copy failed - out of memory");
     return;
   }
@@ -965,14 +968,10 @@ void WebDAVHandler::handleCopy(WebServer& s) {
   }
 
   srcFile.close();
-  dstFile.close();
 
-  if (copyOk) {
-    ImageFolderIndex::invalidateForPath(dstPath.c_str());
-    sdFontSystem.markRegistryDirtyForPath(dstPath.c_str());
+  if (commitPut(dstFile, dstPath, dstExists, copyOk)) {
     s.send(dstExists ? 204 : 201);
   } else {
-    Storage.remove(dstPath.c_str());
     s.send(500, "text/plain", "Copy failed - disk full?");
   }
 }

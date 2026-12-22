@@ -123,8 +123,9 @@ class CrossPointWebServer {
     bool success = false;
     String error = "";
     int errorStatus = 400;
-    // ?offset=N uploads land in <file>.part, renamed on success; empty otherwise.
+    // Uploads land in <file>.part, renamed on success.
     String partPath;
+    bool resumable = false;  // ?offset=N: a dropped part is kept for a retry
 
     // Upload write buffer - batches small writes into larger SD card operations
     // 4KB is a good balance: large enough to reduce syscall overhead, small enough
