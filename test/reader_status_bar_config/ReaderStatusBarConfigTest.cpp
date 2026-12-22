@@ -471,6 +471,16 @@ TEST(ReaderStatusBarConfig, DateKeepsExistingItemIdsAndRequiresClock) {
   EXPECT_EQ(loaded.slots, config.slots);
 }
 
+TEST(ReaderStatusBarConfig, WpmItemsUseStableIdsAndStayReaderOnly) {
+  EXPECT_EQ(static_cast<int>(ReaderStatusBarItem::SessionWpm), 12);
+  EXPECT_EQ(static_cast<int>(ReaderStatusBarItem::BookWpm), 13);
+  for (const int item : {12, 13}) {
+    EXPECT_TRUE(validReaderStatusBarItemValue(item, false));
+    EXPECT_FALSE(validDisplayStatusBarItemValue(item, true));
+    EXPECT_EQ(crossInkReaderStatusBarItemValue(item), item);
+  }
+}
+
 TEST(DisplayStatusBarConfig, MapsThreeIndependentPositionsWithoutProgress) {
   DisplayStatusBarConfig display;
   display.slots = {ReaderStatusBarItem::Battery, ReaderStatusBarItem::Date, ReaderStatusBarItem::Clock};

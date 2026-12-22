@@ -25,6 +25,8 @@ enum class ReaderStatusBarItem : uint8_t {
   TitleChapter,
   ChapterProgressPercentage,
   Date,
+  SessionWpm,
+  BookWpm,
   Count,
 };
 
