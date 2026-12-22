@@ -43,6 +43,7 @@ enum class SettingAction {
   ControlsTwoFingerSwipe,
   ControlsEdgeGestures,
   About,
+  PrepareBooksCharging,
   SystemDevice,
   SystemAdvanced,
   SystemFilesCache,

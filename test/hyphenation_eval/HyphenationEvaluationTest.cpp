@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "lib/Epub/Epub/hyphenation/HyphenationCommon.h"
+#include "lib/Epub/Epub/hyphenation/Hyphenator.h"
 #include "lib/Epub/Epub/hyphenation/LanguageHyphenator.h"
 #include "lib/Epub/Epub/hyphenation/LanguageRegistry.h"
 
@@ -233,3 +234,57 @@ TEST(HyphenationEval, Italian) { runLanguageEval("italian", "it", "italian_hyphe
 TEST(HyphenationEval, Polish) { runLanguageEval("polish", "pl", "polish_hyphenation_tests.txt", 98.92); }
 TEST(HyphenationEval, Portuguese) { runLanguageEval("portuguese", "pt", "portuguese_hyphenation_tests.txt", 99.00); }
 TEST(HyphenationEval, Swedish) { runLanguageEval("swedish", "sv", "swedish_hyphenation_tests.txt", 94.01); }
+
+TEST(HyphenationEval, AddedLanguagesBreakRealWordsInBothCases) {
+  struct Example {
+    const char* language;
+    const char* lower;
+    const char* upper;
+  };
+  constexpr Example examples[] = {
+      {"nl-NL", "let=ter=gre=pen", "LET=TER=GRE=PEN"},
+      {"dut", "let=ter=gre=pen", "LET=TER=GRE=PEN"},
+      {"sqi", "gju=hë=so=re", "GJU=HË=SO=RE"},
+      {"be-BY", "паў=на=ва=р=та=с=ны", "ПАЎ=НА=ВА=Р=ТА=С=НЫ"},
+      {"bul", "учи=ли=ще=то", "УЧИ=ЛИ=ЩЕ=ТО"},
+      {"cat", "llen=guat=ge", "LLEN=GUAT=GE"},
+      {"hrv", "je=zič=nog", "JE=ZIČ=NOG"},
+      {"ces", "pří=le=ži=tost", "PŘÍ=LE=ŽI=TOST"},
+      {"dan", "sæt=nings=de=ling", "SÆT=NINGS=DE=LING"},
+      {"fin", "kir=jal=li=suus", "KIR=JAL=LI=SUUS"},
+      {"glg", "tra=du=ción", "TRA=DU=CIÓN"},
+      {"isl", "bók=mennt=ir", "BÓK=MENNT=IR"},
+      {"kmr-Latn", "kur=man=cî", "KUR=MAN=CÎ"},
+      {"lat", "lit=te=ra=rum", "LIT=TE=RA=RUM"},
+      {"lit", "lie=tu=viš=kas", "LIE=TU=VIŠ=KAS"},
+      {"mn-Cyrl", "тө=лөв=лө=гөө", "ТӨ=ЛӨВ=ЛӨ=ГӨӨ"},
+      {"no-NO", "bok=sta=ver", "BOK=STA=VER"},
+      {"nb-NO", "bok=sta=ver", "BOK=STA=VER"},
+      {"nn", "bok=sta=ver", "BOK=STA=VER"},
+      {"sr-Cyrl", "књи=жев=ност", "КЊИ=ЖЕВ=НОСТ"},
+      {"slv", "slo=ven=šči=na", "SLO=VEN=ŠČI=NA"},
+      {"tr-TR", "ışık=lı", "IŞIK=LI"},
+      {"tur", "is=tan=bul", "İS=TAN=BUL"},
+  };
+  const auto check = [](const char* annotated) {
+    std::string plain;
+    std::vector<size_t> expected;
+    for (const char byte : std::string(annotated)) {
+      if (byte == '=') {
+        expected.push_back(plain.size());
+      } else {
+        plain.push_back(byte);
+      }
+    }
+    std::vector<size_t> observed;
+    for (const auto& point : Hyphenator::breakOffsets(plain, false)) observed.push_back(point.byteOffset);
+    EXPECT_EQ(observed, expected) << annotated;
+  };
+  for (const auto& example : examples) {
+    SCOPED_TRACE(example.language);
+    Hyphenator::setPreferredLanguage(example.language);
+    check(example.lower);
+    check(example.upper);
+  }
+  Hyphenator::setPreferredLanguage("en");
+}

@@ -312,6 +312,8 @@ saved choices.
 
 - **Hyphenation**: Whether to hyphenate text in Reading Mode; options are "ON" or "OFF". Korean text wraps at spaces when "OFF"; when "ON", a Korean word may also split at a line end without drawing a hyphen.
 
+- **Ruled Lines**: Draws notebook-style lines under EPUB and TXT text; options are "Off", "Light", "Medium" and "Dark".
+
 - **Reading Orientation**: Set the screen orientation for reading EPUB files:
   - "Portrait" (default) - Standard portrait orientation
   - "Landscape CW" - Landscape, rotated clockwise
@@ -435,6 +437,11 @@ which status-bar items are shown.
   on to see the saved history and resume recording. Time and pages from the off
   period are not added later. See [Reader Features](./reader-features.md#turn-tracking-on-or-off)
   for per-book controls.
+
+- **Prepare Books While Charging**: Choose a folder, or Off (the default).
+  While the reader is asleep and plugged in, it indexes the book you are
+  reading, your recent books, and the EPUBs in that folder and its subfolders.
+  See [EPUB Indexing](./epub-indexing.md#prepare-books-while-charging).
 
 - **Wi-Fi Networks**: Connect to Wi-Fi networks for file transfers and firmware updates.
 

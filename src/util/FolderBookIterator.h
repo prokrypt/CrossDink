@@ -7,12 +7,15 @@
 class FolderBookIterator {
  public:
   enum class Result { Entry, Book, Done, Error };
-  explicit FolderBookIterator(std::string root);
+  // What a name, path or depth past the limits does: end the walk, or leave that entry out.
+  enum class OverLimit { Fail, Skip };
+  explicit FolderBookIterator(std::string root, OverLimit overLimit = OverLimit::Fail);
   Result next(std::string& bookPath);
 
  private:
   static constexpr unsigned MAX_DEPTH = 16;
   static constexpr size_t MAX_PATH = 1024;
+  const OverLimit overLimit;
   std::string directory;
   uint64_t positions[MAX_DEPTH]{};
   unsigned depth = 0;

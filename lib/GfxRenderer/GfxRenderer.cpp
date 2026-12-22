@@ -343,6 +343,7 @@ bool GfxRenderer::copyFontFrom(const GfxRenderer& source, const int fontId) {
   if (source.isSdCardFont(fontId)) return false;
   const auto it = source.fontMap.find(fontId);
   if (it == source.fontMap.end()) return false;
+  ruledFontCached_ = false;
   fontMap.insert_or_assign(fontId, it->second);
   for (const auto& [id, family] : source.fontMap) {
     if (sameSizeFamily(it->second, family)) fontMap.insert_or_assign(id, family);
@@ -447,6 +448,7 @@ void GfxRenderer::FrameBufferLoan::end() {
 bool GfxRenderer::isFontCacheScanning() const { return fontCacheManager_ && fontCacheManager_->isScanning(); }
 
 void GfxRenderer::insertFont(const int fontId, EpdFontFamily font) {
+  ruledFontCached_ = false;
   auto result = fontMap.insert({fontId, font});
   if (!result.second) {
     LOG_ERR("GFX", "Font ID %d already registered, ignoring duplicate", fontId);
@@ -466,6 +468,7 @@ void GfxRenderer::removeFont(const int fontId) {
     for (auto& [id, family] : fontMap) family.clearPublisherGlyphFallback(&removed->second);
     fontMap.erase(removed);
   }
+  ruledFontCached_ = false;
   sdCardFonts_.erase(fontId);
 }
 
@@ -1074,6 +1077,38 @@ bool GfxRenderer::isPixelBlack(const int x, const int y) const {
   return (target[byteIndex] & (1 << bitPosition)) == 0;
 }
 
+// Check a logical rectangle in framebuffer bytes, including only the requested
+// bits in the first and last bytes. Off-screen pixels and absent strip rows are white.
+bool GfxRenderer::hasBlackPixels(int x, int y, int width, int height) const {
+  if (width <= 0 || height <= 0) return false;
+  int x0, y0, x1, y1;
+  rotateCoordinates(orientation, x, y, &x0, &y0, panelWidth, panelHeight);
+  rotateCoordinates(orientation, x + width - 1, y + height - 1, &x1, &y1, panelWidth, panelHeight);
+  const int left = std::max(0, std::min(x0, x1));
+  const int right = std::min<int>(panelWidth - 1, std::max(x0, x1));
+  const int origin = getWriteOriginY();
+  const int top = std::max(origin, std::min(y0, y1));
+  const int bottom = std::min(origin + getWriteRows() - 1, std::max(y0, y1));
+  if (left > right || top > bottom) return false;
+
+  const int first = left / 8, last = right / 8;
+  const uint8_t leftMask = 0xff >> (left % 8);
+  const uint8_t rightMask = 0xff << (7 - right % 8);
+  const uint8_t* row = getWriteTarget() + (top - origin) * panelWidthBytes;
+  for (int py = top; py <= bottom; ++py) {
+    if (first == last) {
+      if (~row[first] & leftMask & rightMask) return true;
+    } else {
+      if ((~row[first] & leftMask) || (~row[last] & rightMask)) return true;
+      for (int i = first + 1; i < last; ++i) {
+        if (row[i] != 0xff) return true;
+      }
+    }
+    row += panelWidthBytes;
+  }
+  return false;
+}
+
 void GfxRenderer::drawPixel(const int x, const int y, const bool state) const {
   if (textClipActive_ && (x < textClipLeft_ || x >= textClipRight_ || y < textClipTop_ || y >= textClipBottom_)) {
     return;
@@ -1232,24 +1267,74 @@ int GfxRenderer::getTextWidth(const int fontId, const char* text, const EpdFontF
   return w;
 }
 
-GfxRenderer::TextVerticalBounds GfxRenderer::getTextVerticalBounds(const int fontId, const char* text) const {
+void GfxRenderer::selectRuledFont(int fontId) const {
+  if (ruledFontCached_ && ruledFontId_ == fontId) return;
+  ruledFontId_ = fontId;
+  latinBodyValid_ = false;
+  latinLetters_.fill({});
+  ruledFontCached_ = true;
+}
+
+bool GfxRenderer::getLatinBodyBounds(int fontId, TextVerticalBounds& body, TextVerticalBounds& extent) const {
 #if CROSSDINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
-  if (!text || !*text) return {};
-  const int resolvedFontId = fontId;
-  const auto fontIt = fontMap.find(resolvedFontId);
-  if (fontIt == fontMap.end()) {
-    LOG_ERR("GFX", "Font %d not found", resolvedFontId);
-    return {};
+  const std::lock_guard<std::mutex> lock(ruledFontMutex_);
+  selectRuledFont(fontId);
+  if (latinBodyValid_) {
+    body = latinBody_;
+    extent = latinExtent_;
+    return true;
   }
+  const auto it = fontMap.find(fontId);
+  if (it == fontMap.end()) return false;
+  const auto sd = sdCardFonts_.find(fontId);
+  SdCardFont::MetricsScope metrics(sd == sdCardFonts_.end() ? nullptr : sd->second);
+  const auto& font = it->second;
+  const int baseline = font.getData(EpdFontFamily::REGULAR)->ascender;
+  // The h stem spans the ordinary ascender-to-baseline band without a tail.
+  EpdGlyph decoded;
+  const auto* stem = font.findGlyphData(decoded, 'h').glyph;
+  if (!stem || !stem->width || !stem->height || stem->top <= 0) return false;
+  body = {baseline - stem->top, baseline};
+  extent = body;
+  // Paired punctuation often reaches higher than capitals and lower than the baseline.
+  bool complete = true;
+  for (const char cp : {'H', 'l', 'f', 'j', 'g', '(', ')', '[', ']'}) {
+    const auto* glyph = font.findGlyphData(decoded, cp).glyph;
+    if (!glyph)
+      complete = false;
+    else if (glyph->width)
+      extent.include(baseline - glyph->top, glyph->height);
+  }
+  // A transient SD or scalable-font miss can leave the sampled extent incomplete.
+  if (complete) {
+    latinBody_ = body;
+    latinExtent_ = extent;
+    latinBodyValid_ = true;
+  }
+  return true;
+}
 
-  std::string visualBuffer;
-  const char* textCursor = resolveVisualText(text, visualBuffer, BidiUtils::BidiBaseDir::AUTO);
-  int width = 0, height = 0, minY = 0, maxY = 0;
-  fontIt->second.getTextDimensions(textCursor, &width, &height, EpdFontFamily::REGULAR, &minY, &maxY);
-  const int ascender = fontIt->second.getData(EpdFontFamily::REGULAR)->ascender;
-  return {ascender - maxY, ascender - minY};
+GfxRenderer::TextVerticalBounds GfxRenderer::getTextVerticalBounds(const int fontId, const char* text,
+                                                                   EpdFontFamily::Style style,
+                                                                   BidiUtils::BidiBaseDir baseDir,
+                                                                   int8_t spacing) const {
+  TextVerticalBounds bounds;
+  if (!text || !*text) return bounds;
+#if CROSSDINK_SCALABLE_FONTS
+  ScalableFontAccess access;
+#endif
+  const auto sd = sdCardFonts_.find(fontId);
+  SdCardFont::MetricsScope metrics(sd == sdCardFonts_.end() ? nullptr : sd->second);
+  if (style == EpdFontFamily::REGULAR) {
+    const std::lock_guard<std::mutex> lock(ruledFontMutex_);
+    selectRuledFont(fontId);
+    drawOrMeasureText(fontId, 0, 0, text, true, style, baseDir, spacing, &bounds, latinLetters_.data());
+  } else {
+    drawOrMeasureText(fontId, 0, 0, text, true, style, baseDir, spacing, &bounds);
+  }
+  return bounds;
 }
 
 void GfxRenderer::drawCenteredText(const int fontId, const int y, const char* text, const bool black,
@@ -1275,6 +1360,13 @@ void GfxRenderer::endTextClip() const {
 void GfxRenderer::drawText(const int fontId, const int x, const int y, const char* text, const bool black,
                            const EpdFontFamily::Style style, const BidiUtils::BidiBaseDir baseDir,
                            const int8_t characterSpacing) const {
+  drawOrMeasureText(fontId, x, y, text, black, style, baseDir, characterSpacing, nullptr);
+}
+
+void GfxRenderer::drawOrMeasureText(const int fontId, const int x, const int y, const char* text, const bool black,
+                                    const EpdFontFamily::Style style, const BidiUtils::BidiBaseDir baseDir,
+                                    const int8_t characterSpacing, TextVerticalBounds* bounds,
+                                    LetterInk* letters) const {
   // cannot draw a NULL / empty string
   if (text == nullptr || *text == '\0') {
     return;
@@ -1288,7 +1380,7 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
   int lastBaseTop = 0;
   int32_t prevAdvanceFP = 0;  // 12.4 fixed-point: prev glyph's advance + next kern for snap
 
-  if (fontCacheManager_ && fontCacheManager_->isScanning()) {
+  if (!bounds && fontCacheManager_ && fontCacheManager_->isScanning()) {
     // Prewarm the exact codepoints the real pass will draw. Arabic shaping can
     // replace logical characters with presentation forms; recording the input
     // text here left those visual glyphs cold and produced replacement diamonds
@@ -1308,6 +1400,9 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
   }
   const auto& font = fontIt->second;
 
+#if CROSSDINK_SCALABLE_FONTS
+  if (letters && font.getData(style)->dynamicGlyphHandler) letters = nullptr;
+#endif
   uint32_t cp;
   int trackingGaps = 0;
   uint32_t prevCp = 0;
@@ -1323,7 +1418,10 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
           combiningMark::raiseAboveBase(anchor, combiningGlyph->top, combiningGlyph->height, lastBaseTop);
       const int combiningX = combiningMark::anchorOver(anchor, lastBaseX, lastBaseLeft, lastBaseWidth,
                                                        combiningGlyph->left, combiningGlyph->width);
-      renderCharImpl<TextRotation::None>(*this, renderMode, font, cp, combiningX, yPos - raiseBy, black, style);
+      if (bounds) {
+        if (combiningGlyph->width) bounds->include(yPos - raiseBy - combiningGlyph->top, combiningGlyph->height);
+      } else
+        renderCharImpl<TextRotation::None>(*this, renderMode, font, cp, combiningX, yPos - raiseBy, black, style);
       continue;
     }
 
@@ -1333,14 +1431,29 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
     } else if (characterSpacing == 0) {
       cp = font.applyLigatures(cp, textCursor, style);
     }
+    // After ligature substitution, ordinary letters have the same vertical ink in
+    // every word. Combining marks still need the preceding base glyph's original top.
+    LetterInk* letter = letters && cp >= 32 && cp <= 126 ? &letters[cp - 32] : nullptr;
+    if (letter && letter->encodedTop) {
+      lastBaseTop = letter->encodedTop - 128;
+      bounds->include(yPos - lastBaseTop, letter->height);
+      prevCp = cp;
+      continue;
+    }
+    const uint32_t originalCp = cp;
     cp = font.getFallbackCodepoint(cp, style);
     EpdGlyph decoded;
-    const bool hasRealGlyph = font.findGlyphData(decoded, cp, style).glyph != nullptr;
+    const EpdGlyph* realGlyph = font.findGlyphData(decoded, cp, style).glyph;
+    const bool hasRealGlyph = realGlyph != nullptr;
+    if (letter && realGlyph && cp == originalCp && realGlyph->top >= -127 && realGlyph->top <= 127) {
+      letter->encodedTop = static_cast<uint8_t>(realGlyph->top + 128);
+      letter->height = realGlyph->width ? realGlyph->height : 0;
+    }
 
     // Differential rounding: snap (previous advance + current kern) as one unit so
     // identical character pairs always produce the same pixel step regardless of
     // where they fall on the line.
-    if (prevCp != 0) {
+    if (!bounds && prevCp != 0) {
       int32_t kernFP = font.getKerning(prevCp, cp, style);  // 4.4 fixed-point kern
       if (prevScaledSmallCap || scaledSmallCap) {
         kernFP = smallCapsAdvanceFP(kernFP);
@@ -1366,7 +1479,10 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
 
     if (!hasRealGlyph && syntheticGlyph::isSolid(cp)) {
       const auto metrics = getSyntheticSolidGlyphMetrics(font, style, cp);
-      fillSyntheticSolidGlyph(*this, metrics, lastBaseX, yPos, black);
+      if (bounds)
+        bounds->include(yPos - metrics.top, metrics.height);
+      else
+        fillSyntheticSolidGlyph(*this, metrics, lastBaseX, yPos, black);
       lastBaseLeft = metrics.left;
       lastBaseWidth = metrics.width;
       lastBaseTop = metrics.top;
@@ -1378,7 +1494,10 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
 
     if (!hasRealGlyph && syntheticGlyph::isGreekFallback(cp)) {
       const auto metrics = getSyntheticGreekGlyphMetrics(font, style, cp);
-      drawSyntheticGreekGlyph(*this, metrics, cp, lastBaseX, yPos, black);
+      if (bounds)
+        bounds->include(yPos - metrics.top, metrics.height);
+      else
+        drawSyntheticGreekGlyph(*this, metrics, cp, lastBaseX, yPos, black);
       lastBaseLeft = metrics.left;
       lastBaseWidth = metrics.width;
       lastBaseTop = metrics.top;
@@ -1390,7 +1509,10 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
 
     if (!hasRealGlyph && syntheticGlyph::isReplacementFallback(cp)) {
       const auto metrics = getSyntheticReplacementGlyphMetrics(font, style);
-      drawSyntheticReplacementGlyph(*this, metrics, lastBaseX, yPos, black);
+      if (bounds)
+        bounds->include(yPos - metrics.top, metrics.height);
+      else
+        drawSyntheticReplacementGlyph(*this, metrics, lastBaseX, yPos, black);
       lastBaseLeft = metrics.left;
       lastBaseWidth = metrics.width;
       lastBaseTop = metrics.top;
@@ -1426,7 +1548,14 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
       prevAdvanceFP = smallCapsAdvanceFP(prevAdvanceFP);
     }
 
-    if (isSupSub) {
+    if (bounds) {
+      if (!glyph->width || !glyph->height) continue;
+      const int top = isSupSub ? glyph->top / 2 : scaledSmallCap ? scaleSmallCapsMetric(glyph->top) : glyph->top;
+      const int height = isSupSub         ? (glyph->height + 1) / 2
+                         : scaledSmallCap ? smallCapsScaledExtent(glyph->height)
+                                          : glyph->height;
+      bounds->include(yPos - top, height);
+    } else if (isSupSub) {
       // yPos already carries the vertical offset applied by TextBlock::render().
       renderCharScaled(*this, renderMode, font, cp, lastBaseX, yPos, black, style);
     } else if (scaledSmallCap) {
@@ -3122,6 +3251,8 @@ bool GfxRenderer::getCodepointMetrics(const int fontId, const uint32_t cp, const
 #endif
   const auto fontIt = fontMap.find(fontId);
   if (fontIt == fontMap.end()) return false;
+  const auto sd = sdCardFonts_.find(fontId);
+  SdCardFont::MetricsScope metrics(sd == sdCardFonts_.end() ? nullptr : sd->second);
   EpdGlyph decoded;
   if (syntheticGlyph::isBlankSpace(cp, cp == 0x1680 && fontIt->second.findGlyphData(decoded, cp, style).glyph)) {
     advanceFP = fontIt->second.getSpaceAdvanceX(cp, style);

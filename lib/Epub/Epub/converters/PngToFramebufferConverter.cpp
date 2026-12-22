@@ -3,6 +3,7 @@
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <ImageToneMapper.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <MemoryBudget.h>
@@ -15,6 +16,7 @@
 #include "DirectPixelWriter.h"
 #include "DitherUtils.h"
 #include "PixelCache.h"
+#include "PngToneMapperPolicy.h"
 
 namespace {
 
@@ -37,6 +39,7 @@ struct PngContext {
   PixelCache cache;
   bool caching{false};
 
+  freeink::ImageToneMapper* toneMapper{nullptr};  // Averages a downscaled image; null keeps nearest-neighbor.
   uint8_t* grayLineBuffer{nullptr};
   uint32_t lastYieldMs{0};
 
@@ -223,6 +226,30 @@ void pngDrawRows(PngContext* ctx, const int firstDstY, const int endDstY, const 
   }
 }
 
+// Writes one averaged, error-diffused row to the framebuffer and the pixel cache.
+void drawTonedPngRow(void* context, const int dstY, const uint8_t* levels, const int width) {
+  auto* ctx = static_cast<PngContext*>(context);
+  const int outY = ctx->config->y + dstY;
+  DirectPixelWriter pw;
+  pw.init(*ctx->renderer);
+  pw.beginRow(outY);
+  DirectCacheWriter cw;
+  if (ctx->caching) {
+    if (ctx->cache.advanceTo(dstY)) {
+      cw.init(ctx->cache.buffer, ctx->cache.bytesPerRow, ctx->cache.bandRows, ctx->cache.originX);
+      cw.beginRow(outY, ctx->config->y + ctx->cache.bandStart);
+    } else {
+      ctx->caching = false;
+    }
+  }
+  const bool rowOnScreen = outY >= 0 && outY < ctx->screenHeight;
+  for (int x = 0; x < width; ++x) {
+    const int outX = ctx->config->x + x;
+    if (rowOnScreen && outX >= 0 && outX < ctx->screenWidth) pw.writePixel(outX, levels[x]);
+    if (ctx->caching) cw.writePixel(outX, levels[x]);
+  }
+}
+
 // Handle one decoded source row. Returns false to stop decoding.
 bool pngHandleRow(PngContext* ctx, const int srcY, const uint8_t* pixels) {
   if (!ctx || !ctx->config || !ctx->renderer || !ctx->grayLineBuffer) return false;
@@ -233,7 +260,7 @@ bool pngHandleRow(PngContext* ctx, const int srcY, const uint8_t* pixels) {
   if (ctx->pipeline) {
     // Worker core. The caller repeats this mapping against its own lastDstY
     // and gets the same rows, since it sees every row this side sends.
-    if (!pngOutputRows(*ctx, srcY, ctx->workerLastDstY, firstDstY, endDstY)) return true;
+    if (!ctx->toneMapper && !pngOutputRows(*ctx, srcY, ctx->workerLastDstY, firstDstY, endDstY)) return true;
     ctx->workerLastDstY = endDstY - 1;
     uint8_t* slot = ctx->pipeline->acquire();
     if (!slot) return false;
@@ -249,12 +276,16 @@ bool pngHandleRow(PngContext* ctx, const int srcY, const uint8_t* pixels) {
 
   if (ctx->config->cancel && ctx->config->cancel->load(std::memory_order_relaxed)) return false;
   ImageToFramebufferDecoder::yieldDuringDecode(ctx->lastYieldMs);
-  if (!pngOutputRows(*ctx, srcY, ctx->lastDstY, firstDstY, endDstY)) return true;
+  if (!ctx->toneMapper && !pngOutputRows(*ctx, srcY, ctx->lastDstY, firstDstY, endDstY)) return true;
 
   // Convert entire source line to grayscale (improves cache locality)
   convertLineToGray(pixels, ctx->grayLineBuffer, ctx->srcWidth, png.colorType(), png.bitDepth(), png.palette(),
                     png.hasAlpha());
-  pngDrawRows(ctx, firstDstY, endDstY, ctx->grayLineBuffer);
+  if (ctx->toneMapper) {
+    ctx->toneMapper->addSourceRow(ctx->grayLineBuffer);
+  } else {
+    pngDrawRows(ctx, firstDstY, endDstY, ctx->grayLineBuffer);
+  }
   return true;
 }
 
@@ -272,6 +303,10 @@ int decodePngRows(PngContext* ctx) {
 bool drawPipelinedPngRow(void* context, const DecodePipeline::Block& block) {
   auto* ctx = static_cast<PngContext*>(context);
   ImageToFramebufferDecoder::yieldDuringDecode(ctx->lastYieldMs);
+  if (ctx->toneMapper) {
+    ctx->toneMapper->addSourceRow(block.pixels);
+    return true;
+  }
   int firstDstY = 0;
   int endDstY = 0;
   if (pngOutputRows(*ctx, block.y, ctx->lastDstY, firstDstY, endDstY)) {
@@ -399,6 +434,19 @@ bool PngToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     }
   }
 
+  // Averaging keeps thin lines that nearest-neighbor drops. The decode pass that
+  // fills the cache runs once; its row buffers (2 B/source + 17 B/output column)
+  // land in PSRAM, and a failed allocation keeps nearest-neighbor.
+  freeink::ImageToneMapper toneMapper;
+  if (config.useDithering && ctx.caching && renderer.getRenderMode() == GfxRenderer::BW &&
+      PngToneMapperPolicy::admits(ctx.srcWidth, ctx.srcHeight, ctx.dstWidth, ctx.dstHeight)) {
+    if (toneMapper.begin(ctx.srcWidth, ctx.srcHeight, ctx.dstWidth, ctx.dstHeight, 4, drawTonedPngRow, &ctx)) {
+      ctx.toneMapper = &toneMapper;
+    } else {
+      LOG_ERR("PNG", "Tone mapper out of memory; using nearest-neighbor scaling");
+    }
+  }
+
   ctx.lastYieldMs = millis();
   // Inflate and row conversion on the worker core while this task dithers the
   // previous rows; the split falls back to an inline decode.
@@ -411,6 +459,7 @@ bool PngToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     ctx.pipeline = nullptr;
   }
   if (!decoded) rc = decodePngRows(&ctx);
+  if (rc == 0 && ctx.toneMapper) toneMapper.finish();
 
   ctx.grayLineBuffer = nullptr;
   if (file) file.close();

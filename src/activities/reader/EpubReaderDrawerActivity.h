@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "CrossPointSettings.h"
 #include "EpubReaderMenuModel.h"
 #include "ReaderOptionsActivity.h"
 #include "TouchReaderPreviewModel.h"
@@ -48,6 +49,13 @@ class EpubReaderDrawerActivity final : public Activity {
       void* dictionaryFontChangedContext = nullptr,
       const ReaderDrawerState& initialState = initialReaderDrawerState(CROSSDINK_APP_CAP_TOUCH),
       std::unique_ptr<EpubReaderPreviewModel> ownedPreviewModel = nullptr);
+
+  using SaveBookWordHoldAction = bool (*)(void* context, uint8_t action);
+  // Uses the reader settings context supplied to the constructor.
+  void setBookWordHoldAction(uint8_t action, SaveBookWordHoldAction save) {
+    bookWordHoldAction = action;
+    saveBookWordHoldAction = save;
+  }
 
   // Button menu only: shown under the book title. Set before the activity starts.
   void setTimeLeft(const ReaderTimeLeftLabels& labels) { timeLeft = labels; }
@@ -191,6 +199,8 @@ class EpubReaderDrawerActivity final : public Activity {
 
   ReaderOptionsActivity::SaveSettingsCallback saveReaderSettingsCallback = nullptr;
   void* saveReaderSettingsContext = nullptr;
+  uint8_t bookWordHoldAction = CrossPointSettings::WORD_HOLD_USE_GLOBAL;
+  SaveBookWordHoldAction saveBookWordHoldAction = nullptr;
   ReaderOptionsActivity::SaveGlobalSettingsCallback saveGlobalSettingsCallback = nullptr;
   void* saveGlobalSettingsContext = nullptr;
   ReaderOptionsActivity::GlobalSettingsEditCallback beginGlobalSettingsEditCallback = nullptr;
