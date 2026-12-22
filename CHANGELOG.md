@@ -346,6 +346,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Plugins get at most four network requests before sleep, take turns when that budget runs out, and the plugin picker scans the SD card once.
 - Reopening an EPUB returns to the exact saved page when several pages start at the same text position, and chapter titles no longer show soft hyphens.
 - Font and dictionary companion downloads retry a failed or corrupt file up to three times instead of failing the whole install, and an OPDS entry's own search link no longer replaces the catalog search.
+- EPUB layout catches up with upstream CrossInk: covers and chapter art sized with `vh`/`vw`/`auto` keep their proportions, the reader's alignment no longer overrides headings, figures and captions, line breaks no longer add paragraph spacing, `text-transform` and Greek final sigma are honored, closing punctuation stays with its dash, justified spaces before quotes stretch, chapter ornaments and drop caps fit their containers, SD-font words no longer swallow the following space, publisher text uses the nearest SD font size, missing publisher glyphs fall back to the reader font, and the chapter layout is kept after a dictionary lookup. Books rebuild their page cache once on open.
 
 ### Added
 
