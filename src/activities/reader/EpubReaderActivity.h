@@ -132,13 +132,17 @@ class EpubReaderActivity final : public Activity {
   std::shared_ptr<Epub> epub;
   ActiveBookReaderSettingsData initialBookReaderSettings;
   std::unique_ptr<Section> section = nullptr;
-  // Next chapter, built on buildWorker while the last pages of this one are read.
+  // Next chapter, built on buildWorker while the last pages of this one are read, or
+  // another part of a chapter split over several files.
   // Dropping it mid-build suspends to a partial cache that resumes when the chapter opens.
   std::unique_ptr<Section> nextSection = nullptr;
   bool exitingForSleep = false;
   ReaderRenderSpec nextSectionSpec;
   const char* nextSectionSuffix = "";
-  int nextSectionSpine = -1;  // one try per spine, so a cached or failed chapter is not retried
+  int nextSectionSpine = -1;        // the spine item in nextSection
+  bool nextSectionResumed = false;  // its build continues a partial cache
+  int nextSpineTried = -1;          // one try per spine, so a cached or failed chapter is not retried
+  int siblingsTried = 0;            // parts of this split chapter handed to nextSection since the section loaded
   int currentSpineIndex = 0;
   // Last chapter checked for being a contents document (-1 = none), and the answer.
   int navDocSpine = -1;
@@ -202,6 +206,9 @@ class EpubReaderActivity final : public Activity {
     uint16_t precedingUnknownCount = 0;
     bool siblingEstimateUsed = false;
     bool valid = false;
+    void addKnown(int spineIndex, uint32_t bytes, const Section& part);
+    // A part counted as unknown now has its whole layout.
+    void noteBuilt(int spineIndex, uint32_t bytes, const Section& part);
   } chapterGroupEstimate;
   bool pendingRelayoutReposition = false;
   // The resume target came from this device's own save (page + text offset).
@@ -514,6 +521,8 @@ class EpubReaderActivity final : public Activity {
   static void buildWorkerMain(void* param);
   // One page of the background build; caller owns RenderLock. False once it should stop ticking.
   bool backgroundBuildTick();
+  uint32_t spineItemBytes(int spineIndex) const;
+  int nextSpineToBuild();  // -1 when nothing is left to lay out ahead
   void queueNextSectionBuild();
   bool nextSectionBuildTick();
   // Joins a finished worker; with stop, asks it to stop and waits. loop() or onExit.

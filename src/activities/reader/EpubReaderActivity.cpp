@@ -3295,19 +3295,42 @@ bool EpubReaderActivity::backgroundBuildTick() {
   return true;
 }
 
-void EpubReaderActivity::queueNextSectionBuild() {
+uint32_t EpubReaderActivity::spineItemBytes(const int spineIndex) const {
+  const size_t previous = spineIndex > 0 ? epub->getCumulativeSpineItemSize(spineIndex - 1) : 0;
+  const size_t cumulative = epub->getCumulativeSpineItemSize(spineIndex);
+  return cumulative > previous ? static_cast<uint32_t>(std::min<size_t>(cumulative - previous, UINT32_MAX)) : 0;
+}
+
+int EpubReaderActivity::nextSpineToBuild() {
+  // Near the end of this spine item the next one goes first, so the turn into it finds a cache.
   const int next = currentSpineIndex + 1;
-  if (nextSection || nextSectionSpine == next || !section || section->isBuilding() || section->isPartial() ||
-      activeFootnotePreview || buildViewportWidth == 0 || next >= epub->getSpineItemsCount() ||
-      section->currentPage + NEXT_SECTION_BUILD_PAGES_LEFT < static_cast<int>(section->pageCount) ||
-      millis() - lastRenderCompleteMs < NEXT_SECTION_BUILD_IDLE_MS) {
+  if (nextSpineTried != next && next < epub->getSpineItemsCount() &&
+      section->currentPage + NEXT_SECTION_BUILD_PAGES_LEFT >= static_cast<int>(section->pageCount)) {
+    nextSpineTried = next;
+    return next;
+  }
+  // Then the other parts of a chapter split over several files, the following ones first:
+  // once all are laid out its page count is exact.
+  const ChapterGroupEstimateCache& group = chapterGroupEstimate;
+  const int parts = group.lastSpineIndex - group.firstSpineIndex + 1;
+  if (!group.valid || group.currentSpineIndex != currentSpineIndex || siblingsTried + 1 >= parts ||
+      (group.unknownSiblingCount == 0 && !group.siblingEstimateUsed)) {
+    return -1;
+  }
+  ++siblingsTried;
+  return group.firstSpineIndex + (currentSpineIndex - group.firstSpineIndex + siblingsTried) % parts;
+}
+
+void EpubReaderActivity::queueNextSectionBuild() {
+  if (nextSection || !section || section->isBuilding() || section->isPartial() || activeFootnotePreview ||
+      buildViewportWidth == 0 || millis() - lastRenderCompleteMs < NEXT_SECTION_BUILD_IDLE_MS) {
     return;
   }
-  nextSectionSpine = next;
+  const int spine = nextSpineToBuild();
+  if (spine < 0) return;
   // A big chapter's inflate would hold RenderLock long enough to delay a tap; it keeps its Indexing popup.
-  if (epub->getCumulativeSpineItemSize(next) - epub->getCumulativeSpineItemSize(currentSpineIndex) >
-      BUILD_POPUP_BYTE_THRESHOLD) {
-    LOG_DBG("ERS", "Next chapter too big to prebuild: spine=%d", next);
+  if (spineItemBytes(spine) > BUILD_POPUP_BYTE_THRESHOLD) {
+    LOG_DBG("ERS", "Chapter too big to prebuild: spine=%d", spine);
     return;
   }
   // Same font, mode and viewport the chapter open uses, so it finds this cache.
@@ -3315,8 +3338,9 @@ void EpubReaderActivity::queueNextSectionBuild() {
   nextSectionSpec =
       readerRenderSpecForProfile(SETTINGS.getReaderFontId(), buildViewportWidth, buildViewportHeight, profile);
   nextSectionSuffix = sectionCacheSuffixForRenderMode(profile.renderMode);
-  nextSection = makeUniqueNoThrow<Section>(epub, next, renderer, nextSectionSuffix);
-  if (!nextSection) LOG_ERR("ERS", "Failed to allocate next-chapter section for spine %d", next);
+  nextSectionSpine = spine;
+  nextSection = makeUniqueNoThrow<Section>(epub, spine, renderer, nextSectionSuffix);
+  if (!nextSection) LOG_ERR("ERS", "Failed to allocate next-chapter section for spine %d", spine);
 }
 
 bool EpubReaderActivity::nextSectionBuildTick() {
@@ -3328,7 +3352,8 @@ bool EpubReaderActivity::nextSectionBuildTick() {
       nextSection.reset();
       return false;
     }
-    if (!nextSection->isPartial()) {
+    nextSectionResumed = nextSection->isPartial();
+    if (!nextSectionResumed) {
       nextSection = makeUniqueNoThrow<Section>(epub, spine, renderer, nextSectionSuffix);
       if (!nextSection) {
         LOG_ERR("ERS", "Failed to allocate next-chapter section builder for spine %d", spine);
@@ -3350,6 +3375,11 @@ bool EpubReaderActivity::nextSectionBuildTick() {
   }
   if (nextSection->isBuildComplete()) {
     LOG_DBG("ERS", "Next chapter built: spine=%d pages=%u", spine, nextSection->pageCount);
+    // shortcut: a resumed partial is already in the estimate, so its exact count waits for the
+    // next part or open; keep each part's units if that ever shows.
+    // Nor count a layout in another font than the estimate's (this chapter fell back to one).
+    const bool sameFont = activeSectionFontId == 0 || activeSectionFontId == SETTINGS.getReaderFontId();
+    if (sameFont && !nextSectionResumed) chapterGroupEstimate.noteBuilt(spine, spineItemBytes(spine), *nextSection);
     nextSection.reset();
     return false;
   }
@@ -7509,6 +7539,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   if (!section) {
     // Suspends a half-built next chapter so the load below resumes its partial cache.
     nextSection.reset();
+    siblingsTried = 0;
     // A freshly loaded section can reuse the old one's address, and relayout-only
     // settings (spacing, alignment, hyphenation) are not in the prerender key, so
     // a frame drawn ahead for the previous section must never be taken.
@@ -9894,6 +9925,31 @@ void EpubReaderActivity::renderStatusBar(const bool keep) const {
   GUI.drawReaderStatusBar(renderer, ReaderStatusBarPosition::Bottom, content);
 }
 
+void EpubReaderActivity::ChapterGroupEstimateCache::addKnown(const int spineIndex, const uint32_t bytes,
+                                                             const Section& part) {
+  const uint64_t imageUnits = part.estimatedProtectedImageUnits();
+  const uint64_t nonImageUnits = part.estimatedNonImageProjectionUnits();
+  knownSiblingImageUnits += imageUnits;
+  knownSiblingNonImageUnits += nonImageUnits;
+  knownSiblingBytes += bytes;
+  if (spineIndex < currentSpineIndex) {
+    precedingKnownImageUnits += imageUnits;
+    precedingKnownNonImageUnits += nonImageUnits;
+  }
+}
+
+void EpubReaderActivity::ChapterGroupEstimateCache::noteBuilt(const int spineIndex, const uint32_t bytes,
+                                                              const Section& part) {
+  if (!valid || unknownSiblingCount == 0 || spineIndex < firstSpineIndex || spineIndex > lastSpineIndex) return;
+  unknownSiblingCount--;
+  unknownSiblingBytes -= bytes;
+  if (spineIndex < currentSpineIndex) {
+    precedingUnknownCount--;
+    precedingUnknownBytes -= bytes;
+  }
+  addKnown(spineIndex, bytes, part);
+}
+
 void EpubReaderActivity::refreshChapterGroupEstimate(const uint16_t viewportWidth, const uint16_t viewportHeight) {
   if (!epub || !section) {
     chapterGroupEstimate = {};
@@ -9944,27 +10000,16 @@ void EpubReaderActivity::refreshChapterGroupEstimate(const uint16_t viewportWidt
 
   for (int spineIndex = firstSpineIndex; spineIndex <= lastSpineIndex; ++spineIndex) {
     if (spineIndex == currentSpineIndex) continue;
-    const size_t previousCumulative = spineIndex > 0 ? epub->getCumulativeSpineItemSize(spineIndex - 1) : 0;
-    const size_t cumulative = epub->getCumulativeSpineItemSize(spineIndex);
-    const uint32_t spineBytes =
-        cumulative > previousCumulative
-            ? static_cast<uint32_t>(std::min<size_t>(cumulative - previousCumulative, UINT32_MAX))
-            : 0;
+    const uint32_t spineBytes = spineItemBytes(spineIndex);
 
     Section sibling(epub, spineIndex, renderer, sectionCacheSuffixForRenderMode(renderMode));
     const bool loaded = sibling.loadSectionFile(
         readerRenderSpecForProfile(readerFontId, viewportWidth, viewportHeight, buildProfileForRenderMode(renderMode)));
-    const uint64_t siblingImageUnits = loaded ? sibling.estimatedProtectedImageUnits() : 0;
-    const uint64_t siblingNonImageUnits = loaded ? sibling.estimatedNonImageProjectionUnits() : 0;
-    if ((siblingImageUnits > 0 || siblingNonImageUnits > 0) && spineBytes > 0) {
-      refreshed.knownSiblingImageUnits += siblingImageUnits;
-      refreshed.knownSiblingNonImageUnits += siblingNonImageUnits;
-      refreshed.knownSiblingBytes += spineBytes;
+    // A complete part without any page is a known zero, not a missing cache.
+    if (loaded && (!sibling.isPartial() || sibling.estimatedProtectedImageUnits() > 0 ||
+                   sibling.estimatedNonImageProjectionUnits() > 0)) {
+      refreshed.addKnown(spineIndex, spineBytes, sibling);
       refreshed.siblingEstimateUsed = refreshed.siblingEstimateUsed || sibling.isPartial() || sibling.isBuilding();
-      if (spineIndex < currentSpineIndex) {
-        refreshed.precedingKnownImageUnits += siblingImageUnits;
-        refreshed.precedingKnownNonImageUnits += siblingNonImageUnits;
-      }
     } else {
       refreshed.unknownSiblingBytes += spineBytes;
       refreshed.unknownSiblingCount++;
@@ -9991,12 +10036,7 @@ bool EpubReaderActivity::resolveChapterGroupPageProgress(int& currentPage, int& 
   if (!chapterGroupEstimate.valid || !section || chapterGroupEstimate.currentSpineIndex != currentSpineIndex) {
     return false;
   }
-  const size_t previousCumulative = currentSpineIndex > 0 ? epub->getCumulativeSpineItemSize(currentSpineIndex - 1) : 0;
-  const size_t cumulative = epub->getCumulativeSpineItemSize(currentSpineIndex);
-  const uint32_t currentBytes =
-      cumulative > previousCumulative
-          ? static_cast<uint32_t>(std::min<size_t>(cumulative - previousCumulative, UINT32_MAX))
-          : 0;
+  const uint32_t currentBytes = spineItemBytes(currentSpineIndex);
   const uint64_t currentImageUnits = section->estimatedProtectedImageUnits();
   const uint64_t currentNonImageUnits = section->estimatedNonImageProjectionUnits();
   const uint64_t knownImageUnits = chapterGroupEstimate.knownSiblingImageUnits + currentImageUnits;
