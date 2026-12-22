@@ -160,12 +160,122 @@ void checkUniqueCodepointSet() {
 }
 }  // namespace
 
+// Synthetic kerned .cpfont: 320 covered BMP glyphs and two 320-entry class
+// tables; the matrix holds positive and negative pairs.
+void kernFixture(const std::string& path, uint8_t classes = 255, bool sparseLayout = false) {
+  constexpr uint32_t count = 320;
+  std::vector<uint8_t> bytes(64, 0);
+  std::memcpy(bytes.data(), "CPFONT\0\0", 8);
+  bytes[8] = CPFONT_VERSION;
+  bytes[12] = 1;
+  put32(bytes, 36, 2);
+  put32(bytes, 40, count + 1);
+  bytes[44] = 20;
+  bytes[49] = bytes[51] = count & 255;
+  bytes[50] = bytes[52] = count >> 8;
+  bytes[53] = bytes[54] = classes;
+  bytes[55] = 1;
+  put32(bytes, 56, 64);
+  const EpdUnicodeInterval iv{0x100, 0x100 + count - 1, 0};
+  append(bytes, &iv, sizeof(iv));
+  const EpdUnicodeInterval replacement{0xfffd, 0xfffd, count};
+  append(bytes, &replacement, sizeof(replacement));
+  for (uint32_t i = 0; i <= count; ++i) {
+    EpdGlyph g{};
+    g.width = g.height = g.dataLength = 1;
+    g.advanceX = i + 16;
+    append(bytes, &g, sizeof(g));
+  }
+  for (int side = 0; side < 2; ++side) {
+    for (uint32_t i = 0; i < count; ++i) {
+      EpdKernClassEntry e{static_cast<uint16_t>(0x100 + i), static_cast<uint8_t>(i % 255 + 1)};
+      append(bytes, &e, sizeof(e));
+    }
+  }
+  for (uint32_t l = 0; l < classes; ++l)
+    for (uint32_t rr = 0; rr < classes; ++rr) {
+      const int value = sparseLayout ? (l == 254 && rr == 254 ? 127 : 0) : int((l + rr) % 11) - 5;
+      bytes.push_back(static_cast<uint8_t>(value));
+    }
+  const EpdLigaturePair lig{(0x100u << 16) | 0x101u, 0x102};
+  append(bytes, &lig, sizeof(lig));
+  bytes.push_back(0x80);
+  std::ofstream out(path, std::ios::binary);
+  out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+}
+std::string kernText(uint32_t first, uint32_t count) {
+  std::string text;
+  for (uint32_t cp = first; cp < first + count; ++cp) {
+    text.push_back(char(0xc0 | (cp >> 6)));
+    text.push_back(char(0x80 | (cp & 63)));
+  }
+  return text;
+}
+// Layout widths count positive kern pairs from a compact table built once per section.
+void layoutKernChecks(const std::string& path) {
+  kernFixture(path, 32);
+  SdCardFont font;
+  assert(font.load(path.c_str()));
+  const auto text = kernText(0x100, 34);
+  font.beginLayoutKerning();
+  assert(font.buildAdvanceTable(text.c_str(), 1) == 0);
+  const auto tableBytes = font.layoutKernBytes_;
+  assert(tableBytes > 0 && tableBytes <= 2 * (33 + 32 * 32));
+  const int reads = readCalls;
+  for (uint32_t l = 0; l < 32; ++l) {
+    const auto left = font.getLayoutMetrics(0x100 + l, 0);
+    assert(left.leftClass == l + 1 && left.advanceX == 16 + l);
+    for (uint32_t r = 0; r < 32; ++r) {
+      const auto right = font.getLayoutMetrics(0x100 + r, 0);
+      assert(right.rightClass == r + 1);
+      assert(font.getLayoutKerning(0, left.leftClass, right.rightClass) == std::max(0, int((l + r) % 11) - 5));
+    }
+  }
+  assert(readCalls == reads);
+  // Class IDs past the matrix are unkerned.
+  const auto badClass = font.getLayoutMetrics(0x120, 0);
+  assert(badClass.leftClass == 0 && badClass.rightClass == 0);
+  assert(font.getLayoutKerning(0, 33, 1) == 0 && font.getLayoutKerning(0, 1, 33) == 0);
+
+  font.releaseLayoutKerning();
+  assert(font.layoutKernBytes_ == 0);
+  assert(font.getAdvance(0x107, 0) == 23 && font.getLayoutKerning(0, 8, 1) == 0);
+  // Outside a section build the table is never loaded.
+  assert(font.buildAdvanceTable(text.c_str(), 1) == 0);
+  assert(font.layoutKernBytes_ == 0);
+  font.freeAll();
+  clean(font);
+
+  // A sparse row at both maximum class IDs uses extended delta and value bytes.
+  kernFixture(path, 255, true);
+  assert(font.load(path.c_str()));
+  const auto tail = kernText(0x1FD, 2);
+  font.beginLayoutKerning();
+  assert(font.buildAdvanceTable(tail.c_str(), 1) == 0);
+  assert(font.getLayoutMetrics(0x1FE, 0).leftClass == 255);
+  assert(font.getLayoutKerning(0, 255, 255) == 127);
+  assert(font.getLayoutKerning(0, 255, 254) == 0 && font.getLayoutKerning(0, 254, 255) == 0);
+  assert(font.layoutKernBytes_ == 2 * 256 + 4);
+  font.freeAll();
+  clean(font);
+
+  // A dense positive payload past the 20 KB cap keeps advance-only layout.
+  kernFixture(path);
+  assert(font.load(path.c_str()));
+  font.beginLayoutKerning();
+  assert(font.buildAdvanceTable(text.c_str(), 1) == 0);
+  assert(font.layoutKernBytes_ == 0 && font.getAdvance(0x107, 0) == 23);
+  font.freeAll();
+  clean(font);
+}
+
 int main() {
   EpdGlyph decoded;
   checkUniqueCodepointSet();
   auto dir = std::filesystem::temp_directory_path() / "crossdink-font-interval-tests";
   std::filesystem::create_directories(dir);
   const auto path = (dir / "test.cpfont").string();
+  layoutKernChecks(path);
   const auto bmp = table({{0, 2}, {0x41, 0x44}, {0xFFFD, 0xFFFF}});
   const auto mixed =
       table({{0x41, 0x44}, {0x4E00, 0x4E02}, {0xFFFD, 0xFFFF}, {0x10000, 0x10002}, {0x10FFFF, 0x10FFFF}});

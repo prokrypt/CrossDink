@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 
 class HalFile : public Print {
  public:
@@ -36,7 +37,8 @@ class HalFile : public Print {
   bool isOpen() const { return false; }
   operator bool() const { return !data.empty(); }
   size_t write(uint8_t) override { return 0; }
-  size_t write(const uint8_t*, size_t) { return 0; }
+  size_t write(const void*, size_t) { return 0; }
+  bool sync() { return false; }
 };
 
 using FsFile = HalFile;
@@ -47,7 +49,13 @@ class HalStorage {
     static HalStorage instance;
     return instance;
   }
-  bool openFileForRead(const char*, const std::string&, HalFile&) { return false; }
+  std::unordered_map<std::string, std::string> files;
+  bool openFileForRead(const char*, const std::string& path, HalFile& file) {
+    const auto it = files.find(path);
+    if (it == files.end()) return false;
+    file.setContents(it->second);
+    return true;
+  }
   bool openFileForWrite(const char*, const std::string&, HalFile&) { return false; }
   bool remove(const char*) { return false; }
   bool exists(const char*) const { return false; }

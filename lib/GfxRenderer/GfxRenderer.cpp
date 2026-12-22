@@ -53,14 +53,17 @@ uint8_t resolveSdCardStyle(const SdCardFont& font, const EpdFontFamily::Style st
 }
 
 int32_t resolveSdCardAdvanceFP(const SdCardFont& sdFont, const EpdFontFamily& font, const uint32_t cp,
-                               const EpdFontFamily::Style style, const uint8_t styleIdx) {
+                               const EpdFontFamily::Style style, const uint8_t styleIdx,
+                               SdCardFont::LayoutMetrics* metrics = nullptr) {
   if (utf8IsVariationSelector(cp)) return 0;
   if (syntheticGlyph::isZeroWidthSpace(cp)) return 0;
   // Missing codepoints may have a replacement advance in the table. Native
   // spaces keep the metadata-only fast path rather than loading glyph bitmaps.
   if (syntheticGlyph::isSpaceFallback(cp) && !font.hasCodepoint(cp, style)) return font.getSpaceAdvanceX(cp, style);
 
-  uint16_t advanceFP = sdFont.getAdvance(cp, styleIdx);
+  const auto cached = sdFont.getLayoutMetrics(cp, styleIdx);
+  if (metrics) *metrics = cached;
+  uint16_t advanceFP = cached.advanceX;
   if (advanceFP != 0 || utf8IsCombiningMark(cp)) {
     return advanceFP;
   }
@@ -433,6 +436,22 @@ void GfxRenderer::insertFont(const int fontId, EpdFontFamily font) {
   if (!result.second) {
     LOG_ERR("GFX", "Font ID %d already registered, ignoring duplicate", fontId);
   }
+}
+
+void GfxRenderer::setPublisherGlyphFallback(const int fontId, const int fallbackId) {
+  const auto font = fontMap.find(fontId);
+  if (font == fontMap.end()) return;
+  const auto fallback = fontMap.find(fallbackId);
+  font->second.setPublisherGlyphFallback(fallback != fontMap.end() && fallback != font ? &fallback->second : nullptr);
+}
+
+void GfxRenderer::removeFont(const int fontId) {
+  const auto removed = fontMap.find(fontId);
+  if (removed != fontMap.end()) {
+    for (auto& [id, family] : fontMap) family.clearPublisherGlyphFallback(&removed->second);
+    fontMap.erase(removed);
+  }
+  sdCardFonts_.erase(fontId);
 }
 
 int GfxRenderer::filenameFontId(const int primaryFontId) const {
@@ -2908,8 +2927,8 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
   text = resolveVisualText(text, visual, BidiUtils::BidiBaseDir::AUTO);
 
   // Advance table fast-path for SD card fonts during layout.
-  // No kerning/ligature lookup — consistent with previous metadataOnly behavior
-  // where kern/lig data was not loaded.
+  // Only positive kerning is needed to stop words drawing wider than their slots.
+  // Do not change the existing ligature policy of the metrics-only path.
   if (sdIt != sdCardFonts_.end() && sdIt->second->hasAdvanceTable()) {
     int widthPx = 0;
     int trackingGaps = 0;
@@ -2923,6 +2942,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
     }
     const auto& font = fontIt->second;
     uint32_t lastCp = 0;
+    uint8_t lastLeftClass = 0;
     bool lastScaledSmallCap = false;
     while (uint32_t cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text))) {
       if (utf8IsVariationSelector(cp) || utf8IsCombiningMark(cp) || BidiUtils::isTransparentMark(cp)) {
@@ -2932,10 +2952,15 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
       if (scaledSmallCap) {
         cp = smallCapsUppercaseCodepoint(cp);
       }
-      const int32_t advFP = resolveSdCardAdvanceFP(*sdIt->second, font, cp, style, styleIdx);
+      SdCardFont::LayoutMetrics glyphMetrics;
+      const int32_t advFP = resolveSdCardAdvanceFP(*sdIt->second, font, cp, style, styleIdx, &glyphMetrics);
       // Snap each glyph separately, as drawing does; retain half-pixel tracking
       // accumulation independently so spacing does not round up at every gap.
-      if (lastCp != 0) widthPx += fp4::toPixel(prevAdvanceFP);
+      if (lastCp != 0) {
+        int32_t kernFP = sdIt->second->getLayoutKerning(styleIdx, lastLeftClass, glyphMetrics.rightClass);
+        if (lastScaledSmallCap || scaledSmallCap) kernFP = smallCapsAdvanceFP(kernFP);
+        widthPx += fp4::toPixel(prevAdvanceFP + kernFP);
+      }
       prevAdvanceFP = isSupSub ? halfAdvanceFP(advFP) : (scaledSmallCap ? smallCapsAdvanceFP(advFP) : advFP);
       if (characterSpacing != 0 && characterSpacingBoundary(lastCp, cp)) {
         widthPx += characterSpacingPixels(trackingGaps + 1, characterSpacing) -
@@ -2943,6 +2968,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
         ++trackingGaps;
       }
       lastCp = cp;
+      lastLeftClass = glyphMetrics.leftClass;
       lastScaledSmallCap = scaledSmallCap;
     }
     if (followingCp != 0 && lastCp != 0) {
@@ -2952,6 +2978,9 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
         adjustedFollowingCp = smallCapsUppercaseCodepoint(adjustedFollowingCp);
       }
       int32_t kernFP = font.getKerning(lastCp, adjustedFollowingCp, style);
+      const auto followingMetrics = sdIt->second->getLayoutMetrics(adjustedFollowingCp, styleIdx);
+      const int32_t layoutKernFP = sdIt->second->getLayoutKerning(styleIdx, lastLeftClass, followingMetrics.rightClass);
+      if (layoutKernFP > 0) kernFP = std::max(kernFP, layoutKernFP);
       if (lastScaledSmallCap || followingScaledSmallCap) {
         kernFP = smallCapsAdvanceFP(kernFP);
       }
@@ -3642,25 +3671,17 @@ int GfxRenderer::getFontIdForSize(const int fontId, const uint8_t points) const 
   int chosenId = fontId;
   unsigned distance = 256;
   uint8_t chosenSize = 0;
-  // Shrinking rounds down when possible; growth picks the nearest installed
-  // bitmap (ties grow). No storage I/O or font allocation happens here.
-  bool foundBelow = false;
+  // SD families may have only the body and one small-print strike resident.
+  // Pick the nearest size; on a tie keep SD text from shrinking past the request.
+  const bool preferLarger = points >= base.pointSize() || sdCardFonts_.count(fontId) != 0;
   for (const auto& [id, family] : fontMap) {
     if (family.sizeFamilyId() != base.sizeFamilyId() || !family.pointSize()) continue;
     const uint8_t size = family.pointSize();
-    if (points < base.pointSize() && size <= points) {
-      if (!foundBelow || size > chosenSize) {
-        chosenId = id;
-        chosenSize = size;
-      }
-      foundBelow = true;
-    } else if (!foundBelow) {
-      const unsigned delta = std::abs(int(size) - int(points));
-      if (delta < distance || (delta == distance && size > chosenSize)) {
-        chosenId = id;
-        chosenSize = size;
-        distance = delta;
-      }
+    const unsigned delta = std::abs(int(size) - int(points));
+    if (delta < distance || (delta == distance && (preferLarger ? size > chosenSize : size < chosenSize))) {
+      chosenId = id;
+      chosenSize = size;
+      distance = delta;
     }
   }
   return chosenId;

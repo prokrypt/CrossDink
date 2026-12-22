@@ -676,15 +676,8 @@ void EpubReaderDrawerActivity::discoverDictionaries() {
 
 void EpubReaderDrawerActivity::commitSettings() {
   if (!settingsChanged) return;
-  if (!mappedInput.hasTouchHardware() && draft.sdFontFamilyName[0] != '\0' &&
-      (draft.sdFontFamilyName != lastGoodPreviewSettings.sdFontFamilyName ||
-       draft.readerFontPointSize != lastGoodPreviewSettings.readerFontPointSize)) {
-    // A queued preview may not have rendered before Back or an external exit.
-    // Save only an SD font whose preview already loaded and prewarmed.
-    LOG_ERR("ERDM", "Selected SD font was not previewed; retaining previous reader font");
-    restoreReaderDraftFont(draft, lastGoodPreviewSettings);
-    state.pendingFontIndex = -1;
-  }
+  // A size picked from the previewed SD family is kept even when its sample could not be drawn.
+  if (!mappedInput.hasTouchHardware()) restoreUnpreviewedSdFamily(draft, lastGoodPreviewSettings);
   applySettings(draft);
   if (saveReaderSettingsCallback) {
     saveReaderSettingsCallback(saveReaderSettingsContext);
@@ -2438,6 +2431,8 @@ void EpubReaderDrawerActivity::onKeypadBackspaceEvent(const fui::ActionEvent&, v
 void EpubReaderDrawerActivity::completePercentSelection() {
   const bool changed = didChangeSettings;
   commitSettings();
+  ownedPreviewModel.reset();
+  if (!mappedInput.hasTouchHardware()) previewModel = nullptr;
   MenuResult menu{static_cast<int>(EpubReaderMenuAction::GO_TO_PERCENT), draft.orientation, changed};
   menu.drawerState = state;
   menu.changeMask = changeMask;
@@ -2450,6 +2445,8 @@ void EpubReaderDrawerActivity::completePercentSelection() {
 void EpubReaderDrawerActivity::completeStablePageSelection() {
   const bool changed = didChangeSettings;
   commitSettings();
+  ownedPreviewModel.reset();
+  if (!mappedInput.hasTouchHardware()) previewModel = nullptr;
   MenuResult menu{static_cast<int>(EpubReaderMenuAction::GO_TO_STABLE_PAGE), draft.orientation, changed};
   menu.drawerState = state;
   menu.changeMask = changeMask;
@@ -2461,6 +2458,8 @@ void EpubReaderDrawerActivity::completeStablePageSelection() {
 void EpubReaderDrawerActivity::completeAutoPageTurnSelection() {
   const bool changed = didChangeSettings;
   commitSettings();
+  ownedPreviewModel.reset();
+  if (!mappedInput.hasTouchHardware()) previewModel = nullptr;
   MenuResult menu{static_cast<int>(EpubReaderMenuAction::AUTO_PAGE_TURN), draft.orientation, changed};
   menu.drawerState = state;
   menu.changeMask = changeMask;
@@ -2715,7 +2714,7 @@ bool EpubReaderDrawerActivity::renderPreview(int& previewFontId,
       return false;
     LOG_ERR("ERDM", "Button preview exhausted EPUB layout reserve: free=%lu maxAlloc=%lu", heap.freeHeap,
             heap.maxAllocHeap);
-    restoreReaderDraftFont(draft, lastGoodPreviewSettings);
+    restoreUnpreviewedSdFamily(draft, lastGoodPreviewSettings);
     state.pendingFontIndex = -1;
     previewUnavailable = true;
     previewFontId = -1;
@@ -2761,7 +2760,7 @@ bool EpubReaderDrawerActivity::renderPreview(int& previewFontId,
                           previewFontId);  // Scan the page text before loading the selected font's glyphs.
     if (!prewarmScope->endScanAndPrewarm() && ownedPreviewModel) {
       LOG_ERR("ERDM", "Could not prewarm selected font for button preview");
-      restoreReaderDraftFont(draft, lastGoodPreviewSettings);
+      restoreUnpreviewedSdFamily(draft, lastGoodPreviewSettings);
       state.pendingFontIndex = -1;
       previewUnavailable = true;
       previewFontId = -1;
@@ -2772,7 +2771,7 @@ bool EpubReaderDrawerActivity::renderPreview(int& previewFontId,
   }
   renderPreviewContents(previewSettings, previewFontId);
   if (releasePreviewIfBelowReserve()) return false;
-  lastGoodPreviewSettings = draft;
+  lastGoodPreviewSettings = previewSettings;
   previewUnavailable = false;
   return true;
 }
