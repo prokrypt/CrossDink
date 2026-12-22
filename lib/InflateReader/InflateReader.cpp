@@ -1,6 +1,9 @@
 #include "InflateReader.h"
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
+
 void InflateReader::init() {
   memset(&decomp, 0, sizeof(decomp));
   uzlib_uncompress_init(&decomp, nullptr, 0);
@@ -9,10 +12,9 @@ void InflateReader::init() {
 bool InflateReader::initWithSegments(uint8_t* const (&segments)[RING_SEGMENTS]) {
   init();
   static_assert(RING_SEGMENTS <= UZLIB_DICT_MAX_SEGS);
-  for (auto* segment : segments) {
-    if (!segment) return false;
-    memset(segment, 0, RING_SEGMENT_BYTES);
-  }
+  if (std::any_of(std::begin(segments), std::end(segments), [](const uint8_t* s) { return s == nullptr; }))
+    return false;
+  for (auto* segment : segments) memset(segment, 0, RING_SEGMENT_BYTES);
   uzlib_uncompress_init_segmented(&decomp, segments, RING_SEGMENTS, 13);
   return true;
 }
