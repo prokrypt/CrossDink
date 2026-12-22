@@ -552,6 +552,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t textAntiAliasing = TEXT_AA_OFF;
   // Shade of anti-aliased text edges: 0 normal, 1 dark, 2 darker. No effect with text AA off.
   uint8_t textDarkness = 0;
+  // Notebook rules under reader text: 0 Off, 1 Light, 2 Medium, 3 Dark.
+  uint8_t ruledLines = 0;
   // Shortcut-only pause of page-turn taps/swipes; keeps the saved tap/swipe choices unchanged.
   uint8_t disablePageTurnGestures = 0;
   uint8_t pageTurnGesture = TAP_AND_SWIPE;
@@ -562,6 +564,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t disableReaderTouchscreen = 0;
   // What a long press on a word does when the finger lifts without dragging.
   enum WordHoldAction : uint8_t { WORD_HOLD_LOOKUP, WORD_HOLD_CLIP, WORD_HOLD_ASK };
+  // Only used by the per-book setting.
+  static constexpr uint8_t WORD_HOLD_USE_GLOBAL = 3;
   uint8_t wordHoldAction = WORD_HOLD_ASK;
   // Available only on multi-touch hardware; defaults on for pinch font resizing.
   uint8_t pinchFontResizeEnabled = 1;

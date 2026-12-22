@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <iterator>
 #include <vector>
 
 #include "HyphenationCommon.h"
@@ -17,14 +18,19 @@ namespace {
 // Normalize ISO 639-2 (three-letter) codes to ISO 639-1 (two-letter) codes used by the
 // hyphenation registry.  EPUBs may use either form in their dc:language metadata (e.g.
 // "eng" instead of "en").  Both the bibliographic ("fre"/"ger") and terminological
-// ("fra"/"deu") ISO 639-2 variants are mapped.
+// ("fra"/"deu") ISO 639-2 variants are mapped, and both written forms of Norwegian share
+// one pattern set.
 struct Iso639Mapping {
-  const char* iso639_2;
+  const char* tag;
   const char* iso639_1;
 };
-static constexpr Iso639Mapping kIso639Mappings[] = {{"eng", "en"}, {"fra", "fr"}, {"fre", "fr"}, {"deu", "de"},
-                                                    {"ger", "de"}, {"rus", "ru"}, {"spa", "es"}, {"ita", "it"},
-                                                    {"ukr", "uk"}, {"swe", "sv"}, {"por", "pt"}};
+static constexpr Iso639Mapping kIso639Mappings[] = {
+    {"eng", "en"}, {"fra", "fr"}, {"fre", "fr"}, {"deu", "de"}, {"ger", "de"}, {"rus", "ru"}, {"spa", "es"},
+    {"ita", "it"}, {"ukr", "uk"}, {"swe", "sv"}, {"por", "pt"}, {"pol", "pl"}, {"nld", "nl"}, {"dut", "nl"},
+    {"bel", "be"}, {"bul", "bg"}, {"cat", "ca"}, {"ces", "cs"}, {"cze", "cs"}, {"dan", "da"}, {"fin", "fi"},
+    {"glg", "gl"}, {"hrv", "hr"}, {"isl", "is"}, {"ice", "is"}, {"kmr", "ku"}, {"lat", "la"}, {"lit", "lt"},
+    {"mon", "mn"}, {"nor", "no"}, {"nob", "no"}, {"nno", "no"}, {"nb", "no"},  {"nn", "no"},  {"slv", "sl"},
+    {"sqi", "sq"}, {"alb", "sq"}, {"srp", "sr"}, {"tur", "tr"}};
 
 // Maps a BCP-47 or ISO 639-2 language tag to a language-specific hyphenator.
 const LanguageHyphenator* hyphenatorForLanguage(const std::string& langTag) {
@@ -41,12 +47,9 @@ const LanguageHyphenator* hyphenatorForLanguage(const std::string& langTag) {
   if (primary.empty()) return nullptr;
 
   // Normalize ISO 639-2 three-letter codes to two-letter equivalents.
-  for (const auto& mapping : kIso639Mappings) {
-    if (primary == mapping.iso639_2) {
-      primary = mapping.iso639_1;
-      break;
-    }
-  }
+  const auto* mapping = std::find_if(std::begin(kIso639Mappings), std::end(kIso639Mappings),
+                                     [&primary](const Iso639Mapping& entry) { return primary == entry.tag; });
+  if (mapping != std::end(kIso639Mappings)) primary = mapping->iso639_1;
 
   return getLanguageHyphenatorForPrimaryTag(primary);
 }

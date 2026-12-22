@@ -19,6 +19,7 @@
 #include "MappedInputManager.h"
 #include "QuickActions.h"
 #include "ReaderProgressShadow.h"
+#include "ReaderRuling.h"
 #include "ReaderUtils.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
@@ -33,21 +34,38 @@ constexpr size_t CHUNK_SIZE = 8 * 1024;      // 8KB chunk for reading
 KNOB_ALIAS(LONG_PRESS_MENU_MS, menuHoldMs);  // Goodies > Knobs
 // Cache file magic and version
 constexpr uint32_t CACHE_MAGIC = 0x54585449;  // "TXTI"
-constexpr uint8_t CACHE_VERSION = 5;          // Increment when cache format changes
+constexpr uint8_t CACHE_VERSION = 6;          // Increment when cache format changes
 constexpr uint32_t MAX_CACHE_PAGES = 65535;   // Sanity cap to prevent unbounded reserve()
 constexpr size_t kWholeLineProbeBytes = 256;  // longer TXT lines practically never fit one screen line
 
+}  // namespace
+
 // Parses and word-wraps lines from a file chunk into outLines.
 // Returns the number of bytes consumed from the start of buffer.
-size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOffset, size_t fileSize, int linesPerPage,
-                         const GfxRenderer& renderer, int fontId, int vw, std::vector<std::string>& outLines,
-                         int8_t characterSpacing) {
+size_t TxtReaderActivity::parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOffset, size_t fileSize,
+                                            int linesPerPage, const GfxRenderer& renderer, int fontId, int vw,
+                                            std::vector<PageLine>* outLines, int8_t characterSpacing,
+                                            int ruledViewportHeight, int requestedHeight) {
+  // Indexing only needs the next byte offset. Keep text and geometry for visible pages.
+  if (outLines) outLines->reserve(linesPerPage);
+  int lineCount = 0;
+  const auto appendLine = [&](std::string value) {
+    RuledLineLayout row{requestedHeight, 0};
+    if (ruledViewportHeight >= 0) {
+      row = ReaderRuling::textRow(renderer, fontId, value.c_str(), requestedHeight, characterSpacing);
+      if (lineCount > 0 && row.height > ruledViewportHeight) return false;
+      ruledViewportHeight = std::max(0, ruledViewportHeight - row.height);
+    }
+    if (outLines) outLines->push_back({std::move(value), row});
+    ++lineCount;
+    return true;
+  };
   size_t pos = 0;
-  while (pos < chunkSize && static_cast<int>(outLines.size()) < linesPerPage) {
+  while (pos < chunkSize && lineCount < linesPerPage) {
     size_t lineEnd = pos;
     while (lineEnd < chunkSize && buffer[lineEnd] != '\n') lineEnd++;
     bool lineComplete = (lineEnd < chunkSize) || (fileOffset + lineEnd >= fileSize);
-    if (!lineComplete && !outLines.empty()) break;
+    if (!lineComplete && lineCount > 0) break;
 
     size_t lineContentLen = lineEnd - pos;
     bool hasCR = (lineContentLen > 0 && buffer[pos + lineContentLen - 1] == '\r');
@@ -57,7 +75,7 @@ size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOff
 
     do {
       if (line.empty()) {
-        outLines.emplace_back();
+        if (!appendLine({})) return pos + lineBytePos;
         break;
       }
 
@@ -66,7 +84,7 @@ size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOff
       if (line.length() <= kWholeLineProbeBytes &&
           renderer.getTextWidth(fontId, line.c_str(), EpdFontFamily::REGULAR, BidiUtils::BidiBaseDir::AUTO,
                                 characterSpacing) <= vw) {
-        outLines.push_back(line);
+        if (!appendLine(std::move(line))) return pos + lineBytePos;
         lineBytePos = displayLen;
         line.clear();
         break;
@@ -95,12 +113,13 @@ size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOff
         breakPos = 1;
         while (breakPos < line.length() && (line[breakPos] & 0xC0) == 0x80) breakPos++;
       }
-      outLines.push_back(line.substr(0, breakPos));
+      if (!appendLine(line.substr(0, breakPos))) return pos + lineBytePos;
       size_t skipChars = breakPos;
       if (breakPos < line.length() && line[breakPos] == ' ') skipChars++;
       lineBytePos += skipChars;
       line = line.substr(skipChars);
-    } while (!line.empty() && static_cast<int>(outLines.size()) < linesPerPage);
+      // cppcheck-suppress knownConditionTrueFalse ; appendLine() raises lineCount through its capture
+    } while (!line.empty() && lineCount < linesPerPage);
 
     if (line.empty()) {
       pos = lineEnd + 1;
@@ -109,12 +128,13 @@ size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOff
       break;
     }
   }
-  if (pos == 0 && !outLines.empty()) {
+  if (pos == 0 && lineCount > 0) {
     pos = 1;
   }
   return pos;
 }
 
+namespace {
 int getReaderLineHeight(const GfxRenderer& renderer, const int fontId) {
   return std::max(1, static_cast<int>(renderer.getLineHeight(fontId) * SETTINGS.getReaderLineCompression() + 0.5f));
 }
@@ -706,9 +726,10 @@ void TxtReaderActivity::initializeReader() {
 
   viewportWidth = renderer.getScreenWidth() - cachedOrientedMarginLeft - cachedOrientedMarginRight;
   const int viewportHeight = renderer.getScreenHeight() - cachedOrientedMarginTop - cachedOrientedMarginBottom;
-  const int lineHeight = getReaderLineHeight(renderer, cachedFontId);
+  cachedRowHeight = getReaderLineHeight(renderer, cachedFontId);
 
-  linesPerPage = viewportHeight / lineHeight;
+  cachedRuledViewport = SETTINGS.ruledLines ? viewportHeight : -1;
+  linesPerPage = viewportHeight / cachedRowHeight;
   if (linesPerPage < 1) linesPerPage = 1;
 
   // Try to load cached page index first
@@ -743,10 +764,9 @@ void TxtReaderActivity::buildPageIndex() {
     return;
   }
   while (offset < fileSize) {
-    std::vector<std::string> tempLines;
     size_t nextOffset = offset;
 
-    if (!loadPageAtOffset(offset, tempLines, nextOffset, scratch.get())) {
+    if (!loadPageAtOffset(offset, nullptr, nextOffset, scratch.get())) {
       break;
     }
 
@@ -769,9 +789,9 @@ void TxtReaderActivity::buildPageIndex() {
   totalPages = pageOffsets.size();
 }
 
-bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>& outLines, size_t& nextOffset,
+bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<PageLine>* outLines, size_t& nextOffset,
                                          uint8_t* scratch) {
-  outLines.clear();
+  if (outLines) outLines->clear();
   const size_t fileSize = txt->getFileSize();
 
   if (offset >= fileSize) {
@@ -800,13 +820,13 @@ bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<std::string>
   }
 
   size_t pos = parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, cachedFontId,
-                                 viewportWidth, outLines, SETTINGS.characterSpacingLevel(SETTINGS.characterSpacing));
+                                 viewportWidth, outLines, cachedCharacterSpacing, cachedRuledViewport, cachedRowHeight);
   nextOffset = offset + pos;
   if (nextOffset > fileSize) {
     nextOffset = fileSize;
   }
 
-  return !outLines.empty();
+  return pos > 0;
 }
 
 void TxtReaderActivity::render(RenderLock&&) {
@@ -820,7 +840,9 @@ void TxtReaderActivity::render(RenderLock&&) {
 
   bool relayout = false;
   size_t readingOffset = 0;
-  if (initialized && (cachedViewableInsets != renderer.getViewableInsets() ||
+  if (initialized && ((cachedRuledViewport >= 0) != (SETTINGS.ruledLines != 0) ||
+                      cachedRowHeight != getReaderLineHeight(renderer, cachedFontId) ||
+                      cachedViewableInsets != renderer.getViewableInsets() ||
                       cachedTopStatusBarHeight != ReaderUtils::getTopStatusBarReservedHeight(renderer) ||
                       cachedFooterReservedHeight != ReaderUtils::getReaderFooterReservedHeight(renderer, false))) {
     if (currentPage >= 0 && currentPage < static_cast<int>(pageOffsets.size())) {
@@ -858,8 +880,7 @@ void TxtReaderActivity::render(RenderLock&&) {
   // Load current page content
   size_t offset = pageOffsets[currentPage];
   size_t nextOffset;
-  currentPageLines.clear();
-  loadPageAtOffset(offset, currentPageLines, nextOffset);
+  loadPageAtOffset(offset, &currentPageLines, nextOffset);
   showOpeningFeedback();
 
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
@@ -874,13 +895,14 @@ void TxtReaderActivity::render(RenderLock&&) {
 
 void TxtReaderActivity::renderPage() {
   const GfxRenderer::TextDarknessScope darkness(renderer, SETTINGS.textDarkness);
-  const int lineHeight = getReaderLineHeight(renderer, cachedFontId);
   const int contentWidth = viewportWidth;
 
+  const ReaderRuling ruling{SETTINGS.ruledLines, cachedOrientedMarginLeft, contentWidth,
+                            renderer.getScreenHeight() - cachedOrientedMarginBottom, SETTINGS.lineHeightPercent};
   // Render text lines with alignment
   auto renderLines = [&]() {
     int y = cachedOrientedMarginTop;
-    for (const auto& line : currentPageLines) {
+    for (const auto& [line, row] : currentPageLines) {
       if (!line.empty()) {
         int x = cachedOrientedMarginLeft;
         const bool lineIsRtl = BidiUtils::startsWithRtl(line.c_str(), BidiUtils::RTL_PARAGRAPH_PROBE_DEPTH);
@@ -912,11 +934,12 @@ void TxtReaderActivity::renderPage() {
             break;
         }
 
-        renderer.drawText(cachedFontId, x, y, line.c_str(), ReaderUtils::readerForegroundBlack(),
+        renderer.drawText(cachedFontId, x, y + row.offset, line.c_str(), ReaderUtils::readerForegroundBlack(),
                           EpdFontFamily::REGULAR, BidiUtils::BidiBaseDir::AUTO,
                           SETTINGS.characterSpacingLevel(SETTINGS.characterSpacing));
       }
-      y += lineHeight;
+      y += row.height;
+      if (!line.empty() && ruling.enabled(renderer)) ruling.draw(renderer, y);
     }
   };
 
@@ -1150,6 +1173,12 @@ bool TxtReaderActivity::loadPageIndexCache() {
 
   uint32_t numPages;
   serialization::readPod(f, numPages);
+  int32_t ruledViewport = 0, ruledHeight = 0;
+  if (!serialization::tryReadPod(f, ruledViewport) || !serialization::tryReadPod(f, ruledHeight) ||
+      ruledViewport != cachedRuledViewport || ruledHeight != (cachedRuledViewport < 0 ? 0 : cachedRowHeight)) {
+    f.close();
+    return false;
+  }
   if (numPages > MAX_CACHE_PAGES) {
     LOG_ERR("TRS", "Cache numPages %" PRIu32 " exceeds cap %lu, cache invalid", numPages, MAX_CACHE_PAGES);
     f.close();
@@ -1190,6 +1219,9 @@ void TxtReaderActivity::savePageIndexCache() const {
   serialization::writePod(f, static_cast<int32_t>(cachedHorizontalMargin));
   serialization::writePod(f, cachedParagraphAlignment);
   serialization::writePod(f, static_cast<uint32_t>(pageOffsets.size()));
+
+  serialization::writePod(f, static_cast<int32_t>(cachedRuledViewport));
+  serialization::writePod(f, static_cast<int32_t>(cachedRuledViewport < 0 ? 0 : cachedRowHeight));
 
   // Write page offsets
   for (size_t offset : pageOffsets) {
@@ -1293,9 +1325,15 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
       uint32_t numPages;
       serialization::readPod(cacheFile, numPages);
 
-      if (magic == CACHE_MAGIC && version == CACHE_VERSION && cachedFileSize == txt.getFileSize() && cachedVw == vw &&
-          cachedLpp == linesPerPage && cachedFontId == fontId && cachedVerticalMargin == verticalMargin &&
-          cachedHorizontalMargin == horizontalMargin && cachedAlignment == paragraphAlignment &&
+      int32_t ruledViewport = 0, ruledHeight = 0;
+      const bool matchesRows = version == CACHE_VERSION && serialization::tryReadPod(cacheFile, ruledViewport) &&
+                               serialization::tryReadPod(cacheFile, ruledHeight) &&
+                               ruledViewport == (SETTINGS.ruledLines ? vh : -1) &&
+                               ruledHeight == (SETTINGS.ruledLines ? lineHeight : 0);
+      if (matchesRows && magic == CACHE_MAGIC && version == CACHE_VERSION && cachedFileSize == txt.getFileSize() &&
+          cachedVw == vw && cachedLpp == linesPerPage && cachedFontId == fontId &&
+          cachedVerticalMargin == verticalMargin && cachedHorizontalMargin == horizontalMargin &&
+          cachedAlignment == paragraphAlignment &&
           cachedSpacing == SETTINGS.characterSpacingLevel(SETTINGS.characterSpacing) && numPages > 0 &&
           numPages <= MAX_CACHE_PAGES) {
         if (savedPage < 0 || savedPage >= static_cast<int>(numPages)) savedPage = 0;
@@ -1327,7 +1365,7 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
   }
 
   // Load the page lines from file
-  std::vector<std::string> pageLines;
+  std::vector<PageLine> pageLines;
   const size_t fileSize = txt.getFileSize();
   size_t offset = savedOffset;
   if (offset >= fileSize) {
@@ -1345,16 +1383,18 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
   }
   buffer[chunkSize] = '\0';
 
-  parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, fontId, vw, pageLines,
-                    SETTINGS.characterSpacingLevel(SETTINGS.characterSpacing));
+  parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, fontId, vw, &pageLines,
+                    SETTINGS.characterSpacingLevel(SETTINGS.characterSpacing), SETTINGS.ruledLines ? vh : -1,
+                    lineHeight);
   free(buffer);
 
   if (pageLines.empty()) return false;
 
   // Render lines to frame buffer (no displayBuffer call)
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
+  const ReaderRuling ruling{SETTINGS.ruledLines, marginLeft, vw, marginTop + vh, SETTINGS.lineHeightPercent};
   int y = marginTop;
-  for (const auto& line : pageLines) {
+  for (const auto& [line, row] : pageLines) {
     if (!line.empty()) {
       int x = marginLeft;
       switch (paragraphAlignment) {
@@ -1372,10 +1412,12 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
         default:
           break;
       }
-      renderer.drawText(fontId, x, y, line.c_str(), ReaderUtils::readerForegroundBlack(), EpdFontFamily::REGULAR,
-                        BidiUtils::BidiBaseDir::AUTO, SETTINGS.characterSpacingLevel(SETTINGS.characterSpacing));
+      renderer.drawText(fontId, x, y + row.offset, line.c_str(), ReaderUtils::readerForegroundBlack(),
+                        EpdFontFamily::REGULAR, BidiUtils::BidiBaseDir::AUTO,
+                        SETTINGS.characterSpacingLevel(SETTINGS.characterSpacing));
     }
-    y += lineHeight;
+    y += row.height;
+    if (!line.empty() && ruling.enabled(renderer)) ruling.draw(renderer, y);
   }
   return true;
 }

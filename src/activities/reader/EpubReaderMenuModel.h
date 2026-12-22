@@ -103,6 +103,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   TextDarkness,
   Focus,
   GuideDots,
+  RuledLines,
   Margins,
   Orientation,
   Alignment,
@@ -154,6 +155,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   SyncProgress,
   NearbyPositionSync,
   SendNearbyBook,
+  BookWordHoldAction,
 };
 
 struct ReaderDrawerAvailability {
@@ -190,6 +192,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   font.add(ReaderDrawerCatalogItem::TextDarkness);
   font.add(ReaderDrawerCatalogItem::Focus);
   font.add(ReaderDrawerCatalogItem::GuideDots);
+  font.add(ReaderDrawerCatalogItem::RuledLines);
 
   auto& layout = catalog[static_cast<size_t>(ReaderDrawerTab::Layout)];
   layout.add(ReaderDrawerCatalogItem::Margins);
@@ -234,6 +237,9 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   auto& settings = catalog[static_cast<size_t>(ReaderDrawerTab::Settings)];
   settings.add(ReaderDrawerCatalogItem::StatusBar);
   settings.add(ReaderDrawerCatalogItem::Controls);
+#if CROSSDINK_APP_CAP_TOUCH
+  if (!available.buttonDevice) settings.add(ReaderDrawerCatalogItem::BookWordHoldAction);
+#endif
   settings.add(ReaderDrawerCatalogItem::BookDictionary);
   settings.add(ReaderDrawerCatalogItem::RenderMode);
   settings.add(ReaderDrawerCatalogItem::ToggleCompleted);
@@ -251,14 +257,18 @@ constexpr bool readerDrawerStepChangesSettings(const ReaderDrawerPane pane) {
          pane == ReaderDrawerPane::Margins || pane == ReaderDrawerPane::AutoPageTurn;
 }
 
+constexpr bool readerDrawerPreviewsEnum(const ReaderDrawerCatalogItem row) {
+  return row == ReaderDrawerCatalogItem::FontSize || row == ReaderDrawerCatalogItem::Alignment ||
+         row == ReaderDrawerCatalogItem::RuledLines;
+}
+
 // Only settings with an existing live text preview reserve sample space.
 constexpr bool readerDrawerShowsSamplePreview(const ReaderDrawerPane pane, const ReaderDrawerTab tab,
                                               const ReaderDrawerCatalogItem option) {
   return (pane == ReaderDrawerPane::Root && tab == ReaderDrawerTab::Font) || pane == ReaderDrawerPane::ReaderFont ||
          pane == ReaderDrawerPane::FontFamily || pane == ReaderDrawerPane::CharacterSpacing ||
          pane == ReaderDrawerPane::Spacing || pane == ReaderDrawerPane::Margins ||
-         (pane == ReaderDrawerPane::EnumOptions &&
-          (option == ReaderDrawerCatalogItem::FontSize || option == ReaderDrawerCatalogItem::Alignment));
+         (pane == ReaderDrawerPane::EnumOptions && readerDrawerPreviewsEnum(option));
 }
 
 constexpr bool readerDrawerSliderPreviewsText(const ReaderDrawerPane pane) {
@@ -343,6 +353,7 @@ struct ReaderSettingsDraft {
   uint8_t paragraphAlignment = 0;
   uint8_t textAntiAliasing = 0;
   uint8_t textDarkness = 0;
+  uint8_t ruledLines = 0;
   uint8_t focusReadingEnabled = 0;
   uint8_t guideReadingEnabled = 0;
   uint8_t hyphenationEnabled = 0;

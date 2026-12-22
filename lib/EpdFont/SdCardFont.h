@@ -351,6 +351,7 @@ class SdCardFont {
   HeapByteBuffer contentBitmaps_;
   uint16_t contentBitmapStride_ = 0;
   bool contentBitmapsAttempted_ = false;
+  bool bodyMetricsAttempted_ = false;
   uint16_t metricsDepth_ = 0;
   ContentMetricsEntry* contentGlyphMetrics(uint32_t codepoint, uint8_t styleIdx, int32_t glyphIndex) const;
   void prepareContentBitmaps();

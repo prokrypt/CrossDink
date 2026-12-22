@@ -11,6 +11,7 @@
 #include <optional>
 
 #include "MappedInputManager.h"
+#include "ReaderRuling.h"
 #include "ReaderUtils.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -186,7 +187,9 @@ void EpubReaderFootnoteSelectActivity::render(RenderLock&&) {
   }
 
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
-  page->render(renderer, fontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
+  page->renderText(renderer, fontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
+  ReaderRuling::drawSelectionPage(renderer, *page, fontId, marginLeft, marginTop);
+  page->renderImages(renderer, fontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
   drawHighlightWithSnapshot();
   drawChrome();
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);

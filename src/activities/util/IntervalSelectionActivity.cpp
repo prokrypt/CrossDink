@@ -397,7 +397,8 @@ void IntervalSelectionActivity::renderReaderPreview(const Rect& area) {
   const int height = std::max(0, textHeight - marginY * 2);
   renderer.beginTextClip(left, top, width, height);
   previewModel->renderText(renderer, fontId, left, top, width, lineHeight, wordSpacing, SETTINGS.paragraphAlignment,
-                           SETTINGS.focusReadingEnabled, SETTINGS.guideReadingEnabled, true, top + height);
+                           SETTINGS.focusReadingEnabled, SETTINGS.guideReadingEnabled, true, top + height, 0,
+                           SETTINGS.ruledLines);
   renderer.endTextClip();
 }
 
