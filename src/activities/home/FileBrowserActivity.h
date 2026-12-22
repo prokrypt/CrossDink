@@ -42,9 +42,7 @@ class FileBrowserActivity final : public Activity {
   void unpinBootFavorite();
   static bool isPinnedBootFavorite(const std::string& fullPath);
   void showFileActionMenu(const std::string& entry);
-  void startRenameFile(const std::string& fullPath, const std::string& entry);
-  void renameFile(const std::string& oldPath, const std::string& oldEntry, const std::string& newStem,
-                  const std::string& extension);
+  void onRenamed(const std::string& newPath);
 
   ButtonNavigator buttonNavigator;
 

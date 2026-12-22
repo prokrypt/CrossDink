@@ -140,6 +140,7 @@ class DictionaryDefinitionActivity final : public Activity {
   int currentPage = 0;
   int linesPerPage = 0;
   int totalPages = 0;
+  DictionaryDefinitionSource definitionSource_;
   uint32_t definitionOffset_ = 0;
   uint32_t definitionSize_ = 0;
   bool definitionIsHtml_ = false;
@@ -214,7 +215,7 @@ class DictionaryDefinitionActivity final : public Activity {
   void collectDefinitionAdvanceText(const char* text, EpdFontFamily::Style style);
   static void collectSpanForAdvances(void* ctx, const StyledSpan& span);
   void extractWordsFromLayout();
-  void openDictionarySwitch();
+  void openDictionarySwitch(const std::string& displayedDictionary = {});
 #if CROSSDINK_APP_CAP_TOUCH
   bool showTouchDictionarySwitch() const;
   bool dictionarySwitchButtonContains(int x, int y) const;

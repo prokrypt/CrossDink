@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "./FileBrowserActivity.h"
+#include "AppCapabilities.h"
 #include "CrossPointSettings.h"
 #include "QuickActions.h"
 #include "activities/Activity.h"
@@ -49,6 +50,9 @@ class HomeActivity final : public Activity {
   int selectorIndex = 0;
   int lastCarouselBookIndex = 0;  // remembered position when leaving carousel row
   int carouselCoverTouchDownIndex = -1;
+#if CROSSDINK_APP_CAP_TOUCH
+  int heldCoverIndex = -1;  // book whose cover the finger went down on
+#endif
   bool carouselCoverTouchDownWasSelected = false;
   // Touch menus use a momentary pressed state. Keep it separate from the
   // keyboard selection so a returned Home screen cannot retain an icon tint.
@@ -162,6 +166,14 @@ class HomeActivity final : public Activity {
   // Returns true when a cover path was newly resolved, so Home needs a repaint.
   bool loadCoverGridThumbnails();
   void activateCoverGridSelection();
+#if CROSSDINK_APP_CAP_TOUCH
+  // Holding a book cover opens the book's action menu.
+  bool handleCoverLongPress();
+  void showBookActionMenu(size_t index);
+  void openBookDialog(std::unique_ptr<Activity>&& child, ActivityResultHandler handler);
+  // Starts Home over with this book selected: an action can change covers, stats and Recents.
+  void reloadAfterBookAction(const std::string& bookPath);
+#endif
   void beginPackHome();
   void activatePackSelection();
   // Opens a pack Home or user page entry; path: its card path or page id.

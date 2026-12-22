@@ -27,12 +27,13 @@ class SleepActivity final : public Activity {
  private:
   void renderDefaultSleepScreen() const;
   void renderCustomSleepScreen() const;
+  bool renderCustomSleepBmp(const std::string& path) const;
   void renderCoverSleepScreen() const;
   void renderReadingStatsSleepScreen() const;
   void renderMinimalSleepScreen() const;
   void renderMinimalStatsSleepScreen() const;
   void renderDashboardSleepScreen() const;
-  bool renderBitmapSleepScreen(Bitmap& bitmap, HalFile& file, const std::string& sourcePath) const;
+  bool renderBitmapSleepScreen(Bitmap& bitmap, HalFile& file, const std::string& cachePath) const;
   void renderLastScreenSleepScreen() const;
   void renderBlankSleepScreen() const;
   void renderOverlaySleepScreen() const;

@@ -49,6 +49,14 @@ class UiAppHost {
     return true;
   }
 
+  // Drop the pressed look of a contact the owner took over (a long press it handles itself).
+  void cancelTouch() {
+    freeink::ui::InputSnapshot release{};
+    release.touchReleased = true;
+    release.touchX = release.touchY = -1;
+    app.route(release);
+  }
+
   void closeRouting() { ready.store(false, std::memory_order_release); }
   bool routingReady() const { return ready.load(std::memory_order_acquire); }
 

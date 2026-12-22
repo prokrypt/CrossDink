@@ -8,10 +8,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <string_view>
 
+#include "DictZip.h"
 #include "TextPool.h"
 
 // Static member definitions
@@ -290,7 +292,6 @@ std::string Dictionary::readConfiguredDictPath(const char* cachePath) {
     // Per-book file absent or empty ("Use Global") — fall through to global.
   }
 
-  // Read global dictionary.bin.
   snprintf(binPath, sizeof(binPath), "%s/%s", GLOBAL_DICT_DIR, DICT_BIN);
   HalFile f;
   if (!Storage.openFileForRead("DICT", binPath, f)) return "";
@@ -343,26 +344,23 @@ bool Dictionary::hasGlobalDictPathFile() {
 // Validity checks
 // ---------------------------------------------------------------------------
 
-bool Dictionary::exists(const char* cachePath) {
-  std::string folderPath = readDictPath(cachePath);
+bool Dictionary::exists(const char* cachePath) { return existsAt(readDictPath(cachePath)); }
+
+bool Dictionary::existsAt(const std::string& folderPath) {
   if (folderPath.empty()) return false;
   DictPaths dp(folderPath);
   if (!Storage.exists(dp.idx().c_str())) return false;
-  return Storage.exists(dp.dict().c_str());
+  return Storage.exists(dp.dict().c_str()) || Storage.exists(dp.dictDz().c_str());
 }
 
-bool Dictionary::hasAltForms(const char* cachePath) {
-  std::string folderPath = readDictPath(cachePath);
-  if (folderPath.empty()) return false;
-  return Storage.exists(DictPaths(folderPath).syn().c_str());
+bool Dictionary::hasAltFormsAt(const std::string& path) {
+  return !path.empty() && Storage.exists(DictPaths(path).syn().c_str());
 }
 
 bool Dictionary::isValidDictionary() {
   std::string folderPath = readDictPath(nullptr);
   if (folderPath.empty()) return false;
-  DictPaths dp(folderPath);
-  const bool idxExists = Storage.exists(dp.idx().c_str());
-  const bool valid = idxExists && Storage.exists(dp.dict().c_str());
+  const bool valid = existsAt(folderPath);
   if (!valid) {
     LOG_DBG("DICT", "Stored dictionary path no longer valid, resetting");
     saveGlobalDictPath("");
@@ -660,7 +658,10 @@ bool Dictionary::ensureQuickIndex(const std::string& sourcePath, const std::stri
 }
 
 bool Dictionary::prepareQuickIndex(const DictLookupCallbacks& cbs, const char* cachePath) {
-  const std::string folderPath = readDictPath(cachePath);
+  return prepareQuickIndexIn(readDictPath(cachePath), cbs);
+}
+
+bool Dictionary::prepareQuickIndexIn(const std::string& folderPath, const DictLookupCallbacks& cbs) {
   if (folderPath.empty()) return false;
   const DictPaths paths(folderPath);
   const bool hasSyn = Storage.exists(paths.syn().c_str());
@@ -841,9 +842,68 @@ void Dictionary::findPageBounds(HalFile& oft, HalFile& src, uint32_t srcFileSize
 // Reading helpers
 // ---------------------------------------------------------------------------
 
-std::string Dictionary::readDefinition(const std::string& folderPath, uint32_t offset, uint32_t size) {
+void DictionaryDefinitionSource::reset() {
+  if (temporary_ && !path_.empty() && Storage.exists(path_.c_str()) && !Storage.remove(path_.c_str())) {
+    LOG_ERR("DICT", "Failed to remove temporary definition %s", path_.c_str());
+  }
+  path_.clear();
+  dictionaryPath_.clear();
+  entryOffset_ = entrySize_ = 0;
+  offset_ = 0;
+  temporary_ = false;
+}
+
+bool DictionaryDefinitionSource::open(const DictLocation& location) {
+  // Font fallback and modal redraw reflow an unchanged definition, sometimes
+  // under memory pressure. Keep its backing without allocating inflate buffers
+  // again or discarding a usable scratch file.
+  if (location.found && dictionaryPath_ == location.folderPath && entryOffset_ == location.offset &&
+      entrySize_ == location.size && !path_.empty() && Storage.exists(path_.c_str())) {
+    return true;
+  }
+  reset();
+  if (!location.found || location.folderPath.empty() || location.size == 0) return false;
+  dictionaryPath_ = location.folderPath;
+  entryOffset_ = location.offset;
+  entrySize_ = location.size;
+  const DictPaths paths(location.folderPath);
+  path_ = paths.dict();
+  if (Storage.exists(path_.c_str())) {
+    offset_ = location.offset;
+    return true;
+  }
+  path_.clear();
+  if (!Storage.ensureDirectoryExists("/.crossdink")) {
+    LOG_ERR("DICT", "Cannot create temporary definition directory");
+    return false;
+  }
+  // Each owner gets its own scratch file, so another lookup cannot overwrite
+  // the entry being paged. Only the selected entry is written, never the book.
+  char temporaryPath[80];
+  snprintf(temporaryPath, sizeof(temporaryPath), "/.crossdink/dict-entry-%p.tmp", static_cast<void*>(this));
+  path_ = temporaryPath;
+  temporary_ = true;
+  HalFile output;
+  if (!Storage.openFileForWrite("DICT", path_.c_str(), output)) {
+    LOG_ERR("DICT", "Cannot create temporary definition");
+    reset();
+    return false;
+  }
+  DictZip::ExtractError error = DictZip::ExtractError::None;
+  const bool extracted = DictZip::extractEntry(paths.dictDz().c_str(), location.offset, location.size, output, &error);
+  const bool synced = extracted && output.sync();
+  output.close();  // Hardware cannot reopen the same file until its writer closes.
+  if (!synced) {
+    LOG_ERR("DICT", "Cannot extract definition (dictzip error %u)", static_cast<unsigned>(error));
+    reset();
+    return false;
+  }
+  return true;
+}
+
+std::string Dictionary::readDefinition(const std::string& path, uint32_t offset, uint32_t size) {
   HalFile dict;
-  if (!Storage.openFileForRead("DICT", DictPaths(folderPath).dict().c_str(), dict)) return "";
+  if (!Storage.openFileForRead("DICT", path.c_str(), dict)) return "";
 
   dict.seekSet(offset);
 
@@ -856,16 +916,23 @@ std::string Dictionary::readDefinition(const std::string& folderPath, uint32_t o
   return def;
 }
 
-DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& location, const DictInfo& info) {
+DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& location, const DictInfo& info,
+                                                       const DictionaryDefinitionSource& source) {
   DictDefinitionSlice slice;
   slice.folderPath = location.folderPath;
   if (!location.found || location.folderPath.empty() || location.size == 0) return slice;
 
-  const uint32_t entryEnd = location.offset + location.size;
-  if (entryEnd < location.offset) return slice;
+  const uint32_t entryStart = source.offset();
+  const uint32_t entryEnd = entryStart + location.size;
+  if (entryEnd < entryStart) return slice;
 
   HalFile dict;
-  if (!Storage.openFileForRead("DICT", DictPaths(location.folderPath).dict().c_str(), dict)) return slice;
+  if (!Storage.openFileForRead("DICT", source.path().c_str(), dict)) return slice;
+  if (entryEnd > dict.fileSize()) {
+    LOG_ERR("DICT", "Definition exceeds data bounds");
+    dict.close();
+    return slice;
+  }
 
   auto setSlice = [&](uint32_t offset, uint32_t size, char type) {
     slice.offset = offset;
@@ -876,7 +943,7 @@ DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& locat
   };
 
   if (info.valid && info.sametypesequence[0] != '\0') {
-    uint32_t pos = location.offset;
+    uint32_t pos = entryStart;
     for (size_t i = 0; info.sametypesequence[i] != '\0' && pos < entryEnd; i++) {
       const char type = info.sametypesequence[i];
       if (isTextDefinitionType(type)) {
@@ -890,7 +957,7 @@ DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& locat
       break;
     }
   } else if (info.valid) {
-    uint32_t pos = location.offset;
+    uint32_t pos = entryStart;
     while (pos < entryEnd) {
       dict.seekSet(pos);
       const int typeRaw = dict.read();
@@ -911,7 +978,7 @@ DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& locat
 
   // Fallback for dictionaries without usable .ifo metadata: preserve the old
   // behavior and render the raw range as plain text.
-  setSlice(location.offset, location.size, 'm');
+  setSlice(entryStart, location.size, 'm');
   dict.close();
   return slice;
 }
@@ -932,8 +999,8 @@ static bool setEntryLocation(DictLocation& result, const char* headword, const u
   return true;
 }
 
-bool Dictionary::openLookupSession(LookupSession& session, const char* cachePath) {
-  session.folderPath = readDictPath(cachePath);
+bool Dictionary::openLookupSession(LookupSession& session, const std::string& folderPath) {
+  session.folderPath = folderPath;
   if (session.folderPath.empty()) return false;
 
   const DictPaths paths(session.folderPath);
@@ -1084,7 +1151,7 @@ DictLocation Dictionary::locateExactInSession(LookupSession& session, const char
 
 DictLocation Dictionary::locate(const std::string& word, const DictLookupCallbacks& cbs, const char* cachePath) {
   LookupSession session;
-  if (!openLookupSession(session, cachePath)) {
+  if (!openLookupSession(session, readDictPath(cachePath))) {
     DictLocation result;
     result.readError = !session.folderPath.empty();
     return result;
@@ -1097,9 +1164,14 @@ DictLocation Dictionary::locate(const std::string& word, const DictLookupCallbac
 
 DictLocation Dictionary::locateWithStemVariants(const std::string& word, bool* matchedStem,
                                                 const DictLookupCallbacks& cbs, const char* cachePath) {
+  return locateWithStemVariantsIn(readDictPath(cachePath), word, matchedStem, cbs);
+}
+
+DictLocation Dictionary::locateWithStemVariantsIn(const std::string& folderPath, const std::string& word,
+                                                  bool* matchedStem, const DictLookupCallbacks& cbs) {
   if (matchedStem) *matchedStem = false;
   LookupSession session;
-  if (!openLookupSession(session, cachePath)) {
+  if (!openLookupSession(session, folderPath)) {
     DictLocation result;
     result.readError = !session.folderPath.empty();
     return result;
@@ -1131,9 +1203,11 @@ std::string Dictionary::lookup(const std::string& word, const DictLookupCallback
   auto loc = locate(word, cbs, cachePath);
   if (!loc.found) return "";
   const DictInfo info = readInfo(loc.folderPath.c_str());
-  const DictDefinitionSlice slice = resolveDefinitionSlice(loc, info);
+  DictionaryDefinitionSource source;
+  if (!source.open(loc)) return "";
+  const DictDefinitionSlice slice = resolveDefinitionSlice(loc, info, source);
   if (!slice.found) return "";
-  return readDefinition(slice.folderPath, slice.offset, slice.size);
+  return readDefinition(source.path(), slice.offset, slice.size);
 }
 
 // ---------------------------------------------------------------------------
@@ -1141,7 +1215,8 @@ std::string Dictionary::lookup(const std::string& word, const DictLookupCallback
 // ---------------------------------------------------------------------------
 
 // Read the exact index record named by a synonym, including its definition range.
-DictLocation Dictionary::locateByOrdinal(const std::string& folderPath, uint32_t ordinal) {
+DictLocation Dictionary::locateByOrdinal(const std::string& folderPath, uint32_t ordinal,
+                                         const DictLookupCallbacks& cbs) {
   DictLocation result;
   const DictPaths paths(folderPath);
   const uint8_t suffixBytes = idxEntrySuffixBytes(readInfo(folderPath.c_str()));
@@ -1181,6 +1256,7 @@ DictLocation Dictionary::locateByOrdinal(const std::string& folderPath, uint32_t
   uint8_t suffix[12];
   bool ok = idx.seekSet(offset);
   while (ok && idx.position() < idxSize) {
+    if (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx)) break;
     ok = readWordInto(idx, wordBuf, sizeof(wordBuf)) >= 0 && idx.read(suffix, suffixBytes) == suffixBytes;
     if (!ok) break;
     if (toSkip == 0) {
@@ -1198,12 +1274,17 @@ DictLocation Dictionary::locateByOrdinal(const std::string& folderPath, uint32_t
 }
 
 DictLocation Dictionary::resolveAltForm(const std::string& word, const char* cachePath) {
-  const std::string folderPath = readDictPath(cachePath);
-  if (folderPath.empty()) return {};
-  return probeLookupFallbacks(word, {}, [&](const char* query) { return resolveExactAltForm(query, folderPath); });
+  return resolveAltFormIn(readDictPath(cachePath), word, {});
 }
 
-DictLocation Dictionary::resolveExactAltForm(const char* word, const std::string& folderPath) {
+DictLocation Dictionary::resolveAltFormIn(const std::string& path, const std::string& word,
+                                          const DictLookupCallbacks& cbs) {
+  if (path.empty()) return {};
+  return probeLookupFallbacks(word, cbs, [&](const char* query) { return resolveExactAltForm(query, path, cbs); });
+}
+
+DictLocation Dictionary::resolveExactAltForm(const char* word, const std::string& folderPath,
+                                             const DictLookupCallbacks& cbs) {
   DictPaths dp(folderPath);
   if (!Storage.exists(dp.syn().c_str())) return {};
 
@@ -1239,6 +1320,10 @@ DictLocation Dictionary::resolveExactAltForm(const char* word, const std::string
   // As with .idx lookup, include a case-equivalent entry that begins exactly
   // on the next accelerator boundary.
   while (static_cast<uint32_t>(syn.position()) < synFileSize) {
+    if (cbs.shouldCancel && cbs.shouldCancel(cbs.ctx)) {
+      syn.close();
+      return {};
+    }
     int len = readWordInto(syn, wordBuf, sizeof(wordBuf));
     uint8_t idxBuf[4];
     if (len < 0 || syn.read(idxBuf, sizeof(idxBuf)) != sizeof(idxBuf)) {
@@ -1253,7 +1338,7 @@ DictLocation Dictionary::resolveExactAltForm(const char* word, const std::string
       uint32_t originalIdx = readBigEndian32(idxBuf);
       if (strcmp(wordBuf, word) == 0) {
         syn.close();
-        return locateByOrdinal(folderPath, originalIdx);
+        return locateByOrdinal(folderPath, originalIdx, cbs);
       }
       if (!fallbackFound) {
         fallbackFound = true;
@@ -1266,7 +1351,7 @@ DictLocation Dictionary::resolveExactAltForm(const char* word, const std::string
   }
 
   syn.close();
-  return fallbackFound ? locateByOrdinal(folderPath, fallbackIdx) : DictLocation{};
+  return fallbackFound ? locateByOrdinal(folderPath, fallbackIdx, cbs) : DictLocation{};
 }
 
 // ---------------------------------------------------------------------------

@@ -216,6 +216,7 @@ bool DictionaryWordSelectActivity::buildWorkingSet(const bool consumeInitialConf
     }
     touchDragLookup_ = navigator.beginTouchMultiSelect();
     touchSelectionActive_ = touchDragLookup_;
+    applyWordHoldAction_ = touchDragLookup_;
     resetTouchDragTracking(initialTouchX_, initialTouchY_);
   }
 #else
@@ -992,13 +993,14 @@ void DictionaryWordSelectActivity::openDictionarySwitch() {
       return;
     }
     Dictionary::setLookupDictPathOverride(selection->path.c_str());
-    controller.startLookup(controller.getLookupWord(), false);
+    controller.startLookup(controller.getLookupWord(), false, false);
   });
 }
 
 #if CROSSDINK_APP_CAP_TOUCH
 void DictionaryWordSelectActivity::showTouchSelectionActions(std::string phrase, const size_t wordCount) {
   RenderLock lock(*this);
+  applyWordHoldAction_ = false;
   pendingTouchPhrase_ = std::move(phrase);
   pendingTouchWordCount_ = wordCount;
   touchDragLookup_ = false;
@@ -1124,6 +1126,17 @@ void DictionaryWordSelectActivity::updateTouchDrag() {
   hasPendingClippingRequest_ = false;
   captureClippingRequest();
   touchLookupEnabled_ = Dictionary::exists(cachePath.c_str());
+  // A plain hold and release runs the Long-press Text action; a drag always gets the toolbar.
+  const bool applyAction = applyWordHoldAction_ && !touchDragHasMoved_ && !hasCrossPageSelection_;
+  applyWordHoldAction_ = false;
+  if (applyAction && ((SETTINGS.wordHoldAction == CrossPointSettings::WORD_HOLD_LOOKUP && touchLookupEnabled_) ||
+                      (SETTINGS.wordHoldAction == CrossPointSettings::WORD_HOLD_CLIP && hasPendingClippingRequest_))) {
+    lock.unlock();
+    performTouchSelectionAction(SETTINGS.wordHoldAction == CrossPointSettings::WORD_HOLD_LOOKUP
+                                    ? TextSelectionOverlay::lookupAction
+                                    : TextSelectionOverlay::clipAction);
+    return;
+  }
   forceFullRepaintOnNextRender();
   requestUpdate();
 }

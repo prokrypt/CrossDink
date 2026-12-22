@@ -148,6 +148,7 @@ def register_build_info(env, project_dir, scoped_defines):
         # The commit and dirty flag change with every commit or first edit; as
         # global defines they forced a full rebuild each time.
         ('CROSSDINK_GIT_SHA', f'\\"{get_git_short_sha(project_dir)}\\"'),
+        ('CROSSDINK_SDK_SHA', f'\\"{get_git_short_sha(os.path.join(project_dir, "freeink-sdk"))}\\"'),
         ('CROSSDINK_GIT_DIRTY', f'\\"{get_git_dirty(project_dir)}\\"'),
         # The version carries the branch and commit in test builds.
         *scoped_defines,
