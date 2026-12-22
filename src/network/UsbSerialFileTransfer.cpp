@@ -22,6 +22,7 @@
 #include "CrossPointState.h"
 #include "SerialRemote.h"
 #include "UsbProgressSync.h"
+#include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/RenderLock.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
