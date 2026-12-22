@@ -1886,6 +1886,9 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::ResetBookReaderSettings:
       closeAndReturn(false, EpubReaderMenuAction::RESET_BOOK_READER_SETTINGS);
       return;
+    case RowId::SetBookReaderSettingsAsDefault:
+      closeAndReturn(false, EpubReaderMenuAction::SET_BOOK_READER_SETTINGS_AS_DEFAULT);
+      return;
     case RowId::Focus:
     case RowId::GuideDots:
     case RowId::Hyphenation:
@@ -3245,6 +3248,8 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_RESET_READING_PACE);
     case RowId::ResetBookReaderSettings:
       return tr(STR_RESET_BOOK_READER_SETTINGS);
+    case RowId::SetBookReaderSettingsAsDefault:
+      return tr(STR_SET_BOOK_READER_SETTINGS_AS_DEFAULT);
     case RowId::DeleteCache:
       return tr(STR_DELETE_CACHE);
     case RowId::DeleteStats:
@@ -3435,6 +3440,7 @@ bool EpubReaderDrawerActivity::rowShowsNavigationCaret(const RowId row) const {
     case RowId::SaveClipping:
     case RowId::ResetReadingPace:
     case RowId::ResetBookReaderSettings:
+    case RowId::SetBookReaderSettingsAsDefault:
     case RowId::DeleteBookmarks:
     case RowId::DeleteCache:
     case RowId::DeleteStats:
