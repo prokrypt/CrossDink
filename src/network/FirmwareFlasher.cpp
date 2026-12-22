@@ -10,6 +10,7 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <mbedtls/sha256.h>
+#include <sdkconfig.h>
 #include <spi_flash_mmap.h>
 
 #include <algorithm>
@@ -107,23 +108,29 @@ class IoBuffer {
 };
 }  // namespace
 
-uint16_t runningPartitionChipId() {
-  // Reading SPI flash is relatively expensive; the running image is immutable,
-  // so cache its chip ID once per boot.
-  static const uint16_t cached = [] {
-    const esp_partition_t* running = esp_ota_get_running_partition();
-    if (running == nullptr) return static_cast<uint16_t>(0xFFFF);
+namespace {
+// The MCU this binary runs on, not the header bytes on flash: a vendor tool may have patched those.
+constexpr uint16_t TARGET_CHIP = CONFIG_IDF_FIRMWARE_CHIP_ID;
+constexpr uint8_t MAX_SEGMENTS = 16;  // ESP_IMAGE_MAX_SEGMENTS
 
-    uint16_t chipId = 0xFFFF;
-    if (esp_partition_read(running, 12, &chipId, sizeof(chipId)) != ESP_OK) {
-      return static_cast<uint16_t>(0xFFFF);
-    }
-    return chipId;
-  }();
-  return cached;
+// The inactive OTA slot, or nullptr when it must stay as it is: ota_boot::switchTo()
+// only handles two slots, and until this firmware is confirmed the other slot
+// holds the image to fall back to.
+const esp_partition_t* updateSlot() {
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  const esp_partition_t* dest = esp_ota_get_next_update_partition(nullptr);
+  if (!running || !dest || dest == running || esp_ota_get_app_partition_count() != 2) {
+    LOG_ERR("FLASH", "no inactive OTA slot");
+    return nullptr;
+  }
+  esp_ota_img_states_t state;
+  if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
+    LOG_ERR("FLASH", "running firmware not confirmed yet; keeping the previous one");
+    return nullptr;
+  }
+  return dest;
 }
 
-namespace {
 // Stream `length` bytes from `file` starting at the current read offset, feeding them through
 // both the XOR-checksum and SHA256 accumulators. Used by validateImageFile so the whole image
 // is verified end-to-end without holding it in RAM (ESP32-C3 only has ~380 KB).
@@ -175,12 +182,15 @@ Result validateOpenImageFile(HalFile& file, size_t partitionSize) {
   }
   uint16_t imageChipId;
   std::memcpy(&imageChipId, header + 12, sizeof(imageChipId));
-  const uint16_t runningChipId = runningPartitionChipId();
-  if (runningChipId != 0xFFFF && imageChipId != runningChipId) {
-    LOG_ERR("FLASH", "validate: wrong chip: image=0x%04X device=0x%04X", imageChipId, runningChipId);
+  if (imageChipId != TARGET_CHIP) {
+    LOG_ERR("FLASH", "validate: wrong chip: image=0x%04X device=0x%04X", imageChipId, TARGET_CHIP);
     return Result::BAD_CHIP;
   }
   const uint8_t segCount = header[1];
+  if (segCount == 0 || segCount > MAX_SEGMENTS) {
+    LOG_ERR("FLASH", "validate: bad segment count %u", segCount);
+    return Result::BAD_SEGMENTS;
+  }
   const bool hashAppended = header[23] != 0;
 
   const IoBuffer buf;
@@ -215,7 +225,7 @@ Result validateOpenImageFile(HalFile& file, size_t partitionSize) {
 
     uint32_t dataLen;
     std::memcpy(&dataLen, segHdr + 4, sizeof(dataLen));
-    if (pos + dataLen > fileSize) {
+    if (dataLen > fileSize - pos) {
       LOG_ERR("FLASH", "validate: seg %u data overruns EOF (%u + %u > %u)", i, static_cast<unsigned>(pos),
               static_cast<unsigned>(dataLen), static_cast<unsigned>(fileSize));
       mbedtls_sha256_free(&shaCtx);
@@ -313,14 +323,17 @@ Result checkImageHeader(HalFile& file, const size_t partitionSize) {
   }
   uint16_t imageChipId;
   std::memcpy(&imageChipId, header + 12, sizeof(imageChipId));
-  const uint16_t runningChipId = runningPartitionChipId();
-  if (runningChipId != 0xFFFF && imageChipId != runningChipId) {
-    LOG_ERR("FLASH", "header: wrong chip: image=0x%04X device=0x%04X", imageChipId, runningChipId);
+  if (imageChipId != TARGET_CHIP) {
+    LOG_ERR("FLASH", "header: wrong chip: image=0x%04X device=0x%04X", imageChipId, TARGET_CHIP);
     return Result::BAD_CHIP;
   }
   // Walk the segment table by seeking (a few 8-byte reads, no data) so a
   // truncated or mis-sized file fails here instead of after the slot erase.
   const uint8_t segCount = header[1];
+  if (segCount == 0 || segCount > MAX_SEGMENTS) {
+    LOG_ERR("FLASH", "header: bad segment count %u", segCount);
+    return Result::BAD_SEGMENTS;
+  }
   const bool hashAppended = header[23] != 0;
   size_t pos = HEADER_SIZE;
   for (uint8_t i = 0; i < segCount; i++) {
@@ -487,21 +500,21 @@ class ImageVerifier {
     }
     uint16_t imageChipId;
     std::memcpy(&imageChipId, header_ + 12, sizeof(imageChipId));
-    const uint16_t runningChipId = runningPartitionChipId();
-    if (runningChipId != 0xFFFF && imageChipId != runningChipId) {
-      LOG_ERR("FLASH", "verify: wrong chip: image=0x%04X device=0x%04X", imageChipId, runningChipId);
+    if (imageChipId != TARGET_CHIP) {
+      LOG_ERR("FLASH", "verify: wrong chip: image=0x%04X device=0x%04X", imageChipId, TARGET_CHIP);
       error_ = Result::BAD_CHIP;
       return;
     }
     segCount_ = header_[1];
+    if (segCount_ == 0 || segCount_ > MAX_SEGMENTS) {
+      LOG_ERR("FLASH", "verify: bad segment count %u", segCount_);
+      error_ = Result::BAD_SEGMENTS;
+      return;
+    }
     hashAppended_ = header_[23] != 0;
     segIndex_ = 0;
-    if (segCount_ == 0) {
-      enterPad(HEADER_SIZE);
-    } else {
-      part_ = Part::SegHeader;
-      fill_ = 0;
-    }
+    part_ = Part::SegHeader;
+    fill_ = 0;
   }
 
   void onSegHeader(const size_t end) {
@@ -853,12 +866,24 @@ Result verifyPartition(const esp_partition_t* part) {
 }
 
 namespace {
-Result flashValidatedFileImpl(HalFile& file, ProgressCb onProgress, void* ctx) {
-  const esp_partition_t* dest = esp_ota_get_next_update_partition(nullptr);
-  if (!dest) {
-    LOG_ERR("FLASH", "no next-update partition");
-    return Result::NO_PARTITION;
+// Select a freshly written slot. The write was verified on the way in; read it
+// back first (1-2 s) so an image the flash did not keep is never booted.
+Result activate(const esp_partition_t* dest) {
+  const Result stored = verifyPartition(dest);
+  if (stored != Result::OK) {
+    LOG_ERR("FLASH", "readback failed: %s; otadata left unchanged", resultName(stored));
+    return stored;
   }
+  if (!ota_boot::switchTo(dest)) {
+    LOG_ERR("FLASH", "otadata switch failed");
+    return Result::OTADATA_FAIL;
+  }
+  return Result::OK;
+}
+
+Result flashValidatedFileImpl(HalFile& file, ProgressCb onProgress, void* ctx) {
+  const esp_partition_t* dest = updateSlot();
+  if (!dest) return Result::NO_PARTITION;
   ImageVerifier verifier(file.fileSize());
   const Result written = writeImage(file, dest, onProgress, ctx, verifier);
   if (written != Result::OK) {
@@ -872,11 +897,7 @@ Result flashValidatedFileImpl(HalFile& file, ProgressCb onProgress, void* ctx) {
     LOG_ERR("FLASH", "written image failed verification: %s; otadata left unchanged", resultName(verified));
     return verified;
   }
-  if (!ota_boot::switchTo(dest)) {
-    LOG_ERR("FLASH", "otadata switch failed");
-    return Result::OTADATA_FAIL;
-  }
-  return Result::OK;
+  return activate(dest);
 }
 }  // namespace
 
@@ -1009,7 +1030,7 @@ Result endStep(const Result r) {
 
 Result beginHere(const size_t totalSize) {
   closeStream();
-  stream.dest = esp_ota_get_next_update_partition(nullptr);
+  stream.dest = updateSlot();
   if (!stream.dest) return failStream(Result::NO_PARTITION);
   if (totalSize < MIN_FIRMWARE_SIZE) return failStream(Result::TOO_SMALL);
   if (totalSize > stream.dest->size) return failStream(Result::TOO_LARGE);
@@ -1054,10 +1075,10 @@ Result finishHere() {
   if (verified != Result::OK) return failStream(verified);
   const esp_partition_t* dest = stream.dest;
   closeStream();
-  if (!ota_boot::switchTo(dest)) {
-    LOG_ERR("FLASH", "stream: otadata switch failed");
-    BatteryLog::event("fw_fail", resultName(Result::OTADATA_FAIL));
-    return Result::OTADATA_FAIL;
+  const Result activated = activate(dest);
+  if (activated != Result::OK) {
+    BatteryLog::event("fw_fail", resultName(activated));
+    return activated;
   }
   LOG_INF("FLASH", "stream: verified, boots %s next", dest->label);
   BatteryLog::event("fw_ok", "stream");
@@ -1100,11 +1121,8 @@ bool streamActive() { return streamOpen.load(std::memory_order_relaxed); }
 Result flashFromSdPath(const char* sdPath, ProgressCb onProgress, void* ctx) {
   // Resolve destination first so the header check can enforce the OTA
   // partition limit before the same open file is used for the write pass.
-  const esp_partition_t* dest = esp_ota_get_next_update_partition(nullptr);
-  if (!dest) {
-    LOG_ERR("FLASH", "no next-update partition");
-    return Result::NO_PARTITION;
-  }
+  const esp_partition_t* dest = updateSlot();
+  if (!dest) return Result::NO_PARTITION;
 
   HalFile file;
   if (!Storage.openFileForRead("FLASH", sdPath, file) || !file) {

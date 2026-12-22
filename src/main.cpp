@@ -107,6 +107,7 @@
 #include "platform/InputTask.h"
 #include "platform/InputWake.h"
 #include "platform/PanelProbe.h"
+#include "platform/PendingFirmwareBoot.h"
 #include "platform/PinMon.h"
 #include "util/PluginBundle.h"
 #include "util/PluginEvents.h"
@@ -1819,6 +1820,17 @@ static void runBootTail(const bool sleeping = false) {
   bootTailDictionary = false;
 }
 
+// setup() got as far as opening a screen: the SD card and settings work.
+static bool bootRouted = false;
+
+// First boot of a new firmware: accept it once a real screen has been drawn and
+// the loop runs, or when the user puts the device to sleep before that. Until
+// then a crash or hang makes the bootloader return to the previous firmware.
+static void confirmNewFirmware(const bool sleeping = false) {
+  if (!pending_firmware_boot::pending() || !bootRouted) return;
+  if (sleeping || activityManager.hasRenderedUsableScreen()) pending_firmware_boot::confirm();
+}
+
 static void bootPhase(const char* name) {
   bootStep = name;
   PerfLog::noteBootPhase(name);
@@ -2128,6 +2140,7 @@ void enterDeepSleep(bool fromTimeout, bool powerOff) {
     // Last chance to sample: startDeepSleep() cuts the SD rail on X3, so nothing
     // can be written again until the next wake.
     runBootTail(true);
+    confirmNewFirmware(true);
     BatteryDiagnosticLog::record(BatteryDiagnosticLog::Event::Sleep, BoardConfig::ACTIVE.name);
     BatteryLog::onSleep(fromTimeout ? "idle-timeout" : (powerOff ? "power-off" : "request"));
 #if CROSSDINK_PERF_LOG && !defined(SIMULATOR)
@@ -2895,6 +2908,7 @@ void setup() {
   }
 
   bootPhase("route");
+  bootRouted = true;
   if (resume == BootResume::Silent || resume == BootResume::Network) {
     // Block until the first paint physically completes. refreshDisplay()
     // waits on the panel BUSY pin so when this returns the user can see the
@@ -3441,6 +3455,7 @@ static void loopPass() {
   const unsigned long loopStartTime = millis();
   PerfLog::noteLoopPass();
   runBootTail();
+  confirmNewFirmware();
   static unsigned long lastSysLog = 0;
 
   // Keep release suppression in the mapped-input layer in sync with every

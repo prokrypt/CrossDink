@@ -172,6 +172,7 @@ class ActivityManager {
   // This variable must only be set by the main loop, to avoid race conditions
   std::atomic<bool> requestedUpdate{false};
   std::atomic<bool> firstFrameRendered{false};
+  std::atomic<bool> usableScreenRendered{false};
   // A popped full-screen child leaves its pixels in the framebuffer until the
   // restored activity renders. Partial-screen overlays must not preserve that
   // stale child as their backdrop.
@@ -258,6 +259,8 @@ class ActivityManager {
   bool isRenderIdle() const;
   // A frame has been rendered since boot (its refresh may still be running). Any task.
   bool hasRenderedFirstFrame() const { return firstFrameRendered.load(std::memory_order_acquire); }
+  // The same for a screen past the splash (Activity::isUsableBootScreen). Any task.
+  bool hasRenderedUsableScreen() const { return usableScreenRendered.load(std::memory_order_acquire); }
   // Serial remote control: forwards typed text to the foreground activity.
   bool injectText(const char* utf8);
   bool isReaderActivity() const;

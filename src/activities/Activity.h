@@ -118,6 +118,8 @@ class Activity {
   // Lists use spatial menu directions; text-selection/keyboard screens keep their own navigation rules.
   virtual bool usesMenuButtonOrientation() const { return !isBookReaderActivity(); }
   virtual bool isHomeActivity() const { return false; }
+  // A frame of it shows that a freshly installed firmware works (PendingFirmwareBoot.h).
+  virtual bool isUsableBootScreen() const { return true; }
   // Main loop, render lock held, just before a toast refresh: redraw the shown
   // book's KOSync badge into the framebuffer so the toast's refresh carries it.
   // True when the badge changed.
