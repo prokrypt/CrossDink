@@ -92,6 +92,13 @@ bool wasTapped(const MappedInputManager& input, const GfxRenderer& renderer) {
   return wasTapped(input, headerRect(renderer, input));
 }
 
+bool wasTitleTapped(const MappedInputManager& input, const GfxRenderer& renderer) {
+  if (!input.hasTouchHardware()) return false;
+  const Rect header = headerRect(renderer, input);
+  const Rect touchRect = layout(header).touchRect;
+  return input.wasTapInRect(header.x, touchRect.y, header.width / 2, touchRect.height);
+}
+
 void draw(GfxRenderer& renderer, const Rect& header, const char* title, const bool readerContext,
           const int rightReserve, const char* subtitle, const int verticalOffset, const bool showStatus,
           const bool showBack) {

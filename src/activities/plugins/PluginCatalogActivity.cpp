@@ -299,6 +299,8 @@ bool PluginCatalogActivity::loadManifest() {
   manifest.dlUser = dl["username"] | "";
   manifest.dlPass = dl["password"] | "";
   manifest.destDir = pluginhttp::inPluginDir(pluginDir, dl["dest_dir"] | "");
+  // Published plugin catalogs name CrossPoint's folder, which CrossDink never writes to.
+  if (manifest.destDir == "/.crosspoint/plugins") manifest.destDir = PluginLocations::ROOTS[0];
   if (!manifest.destDir.empty() && !protectedpaths::isPluginPath(manifest.destDir)) {
     LOG_ERR("PCAT", "dest_dir outside plugin space: %s", manifest.destDir.c_str());
     return false;

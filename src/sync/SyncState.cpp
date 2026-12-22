@@ -16,6 +16,7 @@ constexpr uint8_t VERSION = 2;
 constexpr uint8_t VERSION_WITHOUT_SCOPES = 1;
 constexpr uint8_t FLAG_STATS_CAUGHT_UP = 1 << 0;
 constexpr uint8_t FLAG_CLIPPINGS_CAUGHT_UP = 1 << 1;
+constexpr uint8_t FLAG_FINISHED_TITLES = 1 << 2;
 constexpr uint8_t SCOPE_PREPARED = 1 << 0;
 constexpr uint8_t SCOPE_STATS_CAUGHT_UP = 1 << 1;
 constexpr uint8_t SCOPE_CLIPPINGS_CAUGHT_UP = 1 << 2;
@@ -50,13 +51,15 @@ bool readHeader(SyncFiles::Reader& reader, SyncState& state, uint8_t& version) {
   }
   state.statsCaughtUp = flags & FLAG_STATS_CAUGHT_UP;
   state.clippingsCaughtUp = flags & FLAG_CLIPPINGS_CAUGHT_UP;
+  state.finishedTitles = flags & FLAG_FINISHED_TITLES;
   if (!state.nextStampId) state.nextStampId = randomStamp();
   return true;
 }
 
 bool writeHeader(SyncFiles::Writer& writer, const SyncState& state) {
-  const uint8_t flags =
-      (state.statsCaughtUp ? FLAG_STATS_CAUGHT_UP : 0) | (state.clippingsCaughtUp ? FLAG_CLIPPINGS_CAUGHT_UP : 0);
+  const uint8_t flags = (state.statsCaughtUp ? FLAG_STATS_CAUGHT_UP : 0) |
+                        (state.clippingsCaughtUp ? FLAG_CLIPPINGS_CAUGHT_UP : 0) |
+                        (state.finishedTitles ? FLAG_FINISHED_TITLES : 0);
   return writer.pod(VERSION) && writer.string16(state.baseUrl) && writer.string16(state.username) &&
          writer.pod(flags) && writer.pod(state.statsCatchupId) && writer.pod(state.clippingsCatchupId) &&
          writer.pod(state.nextStampId);
@@ -282,6 +285,21 @@ void SyncState::restartCatchup(const bool stats) {
   rewrite.edit = clearScopeBits;
   rewrite.context = &which;
   rewriteState(rewrite);
+}
+
+bool SyncState::setFinishedTitles(const bool enabled) {
+  SyncState state = load();
+  if (state.finishedTitles == enabled) return true;
+  state.finishedTitles = enabled;
+  if (!enabled) return state.save();
+  state.statsCaughtUp = false;
+  state.statsCatchupId = 0;
+  uint8_t which = 1;
+  Rewrite rewrite;
+  rewrite.header = &state;
+  rewrite.edit = clearScopeBits;
+  rewrite.context = &which;
+  return rewriteState(rewrite);
 }
 
 void SyncState::resetForNewDocumentIds() {

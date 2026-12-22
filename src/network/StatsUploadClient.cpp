@@ -97,7 +97,9 @@ StatsUploadClient::Result StatsUploadClient::put(const char* endpoint, const cha
   LOG_INF("StatsSync", "PUT %s: HTTP %d", endpoint, status);
   // A missing sessions endpoint on an older Sync server does not invalidate
   // support for the existing stats endpoints. Keep the outbox for an upgrade.
-  if (!sessionId) recordMissingApi(status);
+  // The same holds for the title endpoint.
+  const bool documents = strcmp(endpoint, "/api/v1/documents") == 0;
+  if (!sessionId && !documents) recordMissingApi(status);
   auto failure = [&](Result result) {
     http.end();
     return result;
@@ -118,7 +120,7 @@ StatsUploadClient::Result StatsUploadClient::put(const char* endpoint, const cha
     return failure(Result::InvalidResponse);
   }
   // Only a valid extension reply proves support; a catch-all 200 page does not.
-  KOREADER_STORE.setServerSupport(SyncServerSupport::SUPPORTED);
+  if (!documents) KOREADER_STORE.setServerSupport(SyncServerSupport::SUPPORTED);
   return Result::Ok;
 }
 

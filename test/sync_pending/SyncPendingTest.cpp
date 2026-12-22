@@ -357,3 +357,30 @@ TEST_F(SyncPendingTest, VersionOneStateIsReadAndUpgraded) {
   EXPECT_TRUE(SyncState::findScope("/Read", found));
   EXPECT_TRUE(SyncState::load().statsCaughtUp);
 }
+
+TEST_F(SyncPendingTest, TurningOnFinishedTitlesRepeatsTheStatsCatchupOnce) {
+  SyncState state = SyncState::load();
+  state.statsCaughtUp = state.clippingsCaughtUp = true;
+  ASSERT_TRUE(state.save());
+  SyncScope scope;
+  scope.path = "/Read";
+  scope.prepared = scope.statsCaughtUp = scope.clippingsCaughtUp = true;
+  ASSERT_TRUE(SyncState::putScope(scope));
+
+  ASSERT_TRUE(SyncState::setFinishedTitles(false));  // already off
+  EXPECT_TRUE(SyncState::load().statsCaughtUp);
+  ASSERT_TRUE(SyncState::setFinishedTitles(true));
+  state = SyncState::load();
+  EXPECT_FALSE(state.statsCaughtUp);
+  EXPECT_TRUE(state.clippingsCaughtUp);
+  SyncScope found;
+  ASSERT_TRUE(SyncState::findScope("/Read", found));
+  EXPECT_TRUE(found.prepared);
+  EXPECT_FALSE(found.statsCaughtUp);
+  EXPECT_TRUE(found.clippingsCaughtUp);
+
+  state.statsCaughtUp = true;
+  ASSERT_TRUE(state.save());
+  ASSERT_TRUE(SyncState::setFinishedTitles(true));
+  EXPECT_TRUE(SyncState::load().statsCaughtUp);
+}

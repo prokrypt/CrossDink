@@ -539,7 +539,7 @@ in `sync_state.bin` are reset so they run again.
 | version | `uint8` | `1` |
 | baseUrl | `uint16` length + bytes | account this state belongs to |
 | username | `uint16` length + bytes | |
-| flags | `uint8` | bit 0 stats caught up, bit 1 clippings caught up |
+| flags | `uint8` | bit 0 stats caught up, bit 1 clippings caught up, bit 2 stats uploads include finished books' titles |
 | statsCatchupId | `uint32` | non-zero while a stats catch-up is unfinished |
 | clippingsCatchupId | `uint32` | same for clippings |
 | nextStampId | `uint32` | next catch-up/walk id; random start, never reused |

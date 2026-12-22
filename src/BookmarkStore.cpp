@@ -65,6 +65,14 @@ bool readBookmarkCount(FsFile& file, const uint8_t version, uint16_t& count) {
   return false;
 }
 
+bool onPage(const Bookmark& bookmark, const uint16_t spine, const float start, const int pageCount) {
+  if (pageCount <= 0 || bookmark.spineIndex != spine || bookmark.progress < start) return false;
+  // A bookmark synced by CrossInk can sit at the chapter's very end. Compare page
+  // starts so rounding start + slice down cannot leave it off the last page.
+  if (bookmark.progress == 1.0f) return start >= static_cast<float>(pageCount - 1) / static_cast<float>(pageCount);
+  return bookmark.progress < start + 1.0f / static_cast<float>(pageCount);
+}
+
 bool bookmarksMatchIdentity(const Bookmark& a, const Bookmark& b) {
   return a.spineIndex == b.spineIndex && a.progress == b.progress;
 }
@@ -338,14 +346,7 @@ void BookmarkStore::unload() {
 BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float progress, int pageCount,
                                                     const char* chapterTitle, uint16_t paragraphIndex,
                                                     const char* snippet) {
-  if (pageCount > 0) {
-    const float pageSlice = 1.0f / static_cast<float>(pageCount);
-    const float pageStart = progress;
-    const float pageEnd = progress + pageSlice;
-    std::erase_if(bookmarks, [&](const Bookmark& b) {
-      return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-    });
-  }
+  std::erase_if(bookmarks, [&](const Bookmark& b) { return onPage(b, spineIndex, progress, pageCount); });
 
   if (bookmarks.size() >= MAX_BOOKMARKS) {
     LOG_ERR("BKS", "Bookmark limit (%u) reached", MAX_BOOKMARKS);
@@ -367,14 +368,8 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
 }
 
 void BookmarkStore::removeBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount) {
-  if (pageCount <= 0) return;
-  float pageSlice = 1.0f / static_cast<float>(pageCount);
-  float pageStart = pageProgress;
-  float pageEnd = pageProgress + pageSlice;
-
-  auto it = std::find_if(bookmarks.begin(), bookmarks.end(), [&](const Bookmark& b) {
-    return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-  });
+  auto it = std::find_if(bookmarks.begin(), bookmarks.end(),
+                         [&](const Bookmark& b) { return onPage(b, spineIndex, pageProgress, pageCount); });
   if (it == bookmarks.end()) return;
 
   bookmarks.erase(it);
@@ -392,14 +387,8 @@ bool BookmarkStore::removeBookmarkAt(size_t index) {
 }
 
 bool BookmarkStore::hasBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount) {
-  if (pageCount <= 0) return false;
-  float pageSlice = 1.0f / static_cast<float>(pageCount);
-  float pageStart = pageProgress;
-  float pageEnd = pageProgress + pageSlice;
-
-  return std::any_of(bookmarks.begin(), bookmarks.end(), [&](const Bookmark& b) {
-    return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-  });
+  return std::any_of(bookmarks.begin(), bookmarks.end(),
+                     [&](const Bookmark& b) { return onPage(b, spineIndex, pageProgress, pageCount); });
 }
 
 void BookmarkStore::saveToFile() {

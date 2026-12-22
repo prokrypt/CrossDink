@@ -168,15 +168,9 @@ void BookStatsActivity::applyCompletedState(const bool completed) {
     return;
   }
 
-  stats.isCompleted = completed;
+  stats.setCompleted(completed);
   if (completed) {
     globalStats.completedBooks++;
-    if (!stats.finishedDateManual && !stats.finishedDate.isValid()) {
-      ReadingStatsDateTime now;
-      if (getCurrentLocalReadingStatsDateTime(now)) {
-        stats.finishedDate = now.date;
-      }
-    }
   } else if (globalStats.completedBooks > 0) {
     globalStats.completedBooks--;
   }

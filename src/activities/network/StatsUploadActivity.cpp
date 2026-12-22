@@ -210,6 +210,11 @@ bool StatsUploadActivity::startTargeted(const bool stats) {
 void StatsUploadActivity::start() {
   // Created before any catch-up can be recorded as done (see SyncPending::ensureExists).
   SyncPending::ensureExists();
+  if (scope != Scope::Clippings && KOREADER_STORE.getSyncStats() &&
+      !SyncState::setFinishedTitles(ReadingSyncUpload::canSendFinishedTitles())) {
+    fail(tr(STR_SYNC_FAILED_MSG));
+    return;
+  }
   // Small and bounded, reserved now so a failure late in a low-memory run
   // records without growing the vectors.
   failures.reserve(MAX_FAILURE_DETAILS);
@@ -1163,7 +1168,7 @@ bool StatsUploadActivity::uploadBookExtras(const std::string& bookPath, bool* se
     extrasFailureReason = tr(STR_HASH_FAILED);
     return false;
   }
-  const auto result = ReadingSyncUpload::extras(bookPath, document, cancelClippings, this);
+  const auto result = ReadingSyncUpload::extras(bookPath, document, cancelClippings, this, /*finishedDetails=*/true);
   extrasFailedParts = (StatsUploadClient::failed(result.stats) ? SyncPending::STATS_BIT : 0) |
                       (StatsUploadClient::failed(result.clippings) ? SyncPending::CLIPPINGS_BIT : 0);
   if (extrasFailedParts) {
@@ -1200,6 +1205,7 @@ void StatsUploadActivity::addBookStats(const std::string& bookPath) {
     requestUpdate();
     return;
   }
+  ReadingSyncUpload::resolveFinishedDate(bookPath, stats);
   if (!batch.add(document.c_str(), stats)) {
     // Full: send what is queued and start a new request with this book.
     if (batch.count() == 0 || !flushBookStats() || !batch.add(document.c_str(), stats)) {
@@ -1209,6 +1215,7 @@ void StatsUploadActivity::addBookStats(const std::string& bookPath) {
       return;
     }
   }
+  batchFinished[batchPaths.size()] = stats.isCompleted;
   batchPaths.push_back(bookPath);
   if (batch.count() >= StatsUploadPayload::BookBatch::MAX_ITEMS) flushBookStats();
 }
@@ -1218,12 +1225,33 @@ bool StatsUploadActivity::flushBookStats() {
   if (count == 0) return true;
   StatsUploadClient::lastHttpCode = 0;
   auto result = StatsUploadClient::Result::InvalidResponse;
+  StatsUploadClient client;
   if (batch.finish()) {
-    StatsUploadClient client;
     result = client.put("/api/v1/stats/books", batch.payload(), count);
   }
   LOG_INF("StatsSync", "Stats batch of %u books: %d", static_cast<unsigned>(count), static_cast<int>(result));
+  uint32_t untitled = 0;
   if (result == StatsUploadClient::Result::Ok) {
+    // A finished book whose title could not be sent stays pending; its stats are safe to send again.
+    size_t settled = 0;
+    for (size_t i = 0; i < batchPaths.size(); ++i) {
+      if (batchFinished[i] && ReadingSyncUpload::canSendFinishedTitles()) {
+        const auto document = documentIdFor(batchPaths[i]);
+        const auto titled = document.empty() ? StatsUploadClient::Result::InvalidResponse
+                                             : ReadingSyncUpload::finishedTitle(client, batchPaths[i], document);
+        if (StatsUploadClient::failed(titled)) {
+          char detail[128];
+          failBook(batchPaths[i], SyncPending::STATS_BIT,
+                   StatsUploadClient::formatResult(detail, sizeof(detail), titled,
+                                                   document.empty() ? 0 : StatsUploadClient::lastHttpCode));
+          ++untitled;
+          continue;
+        }
+      }
+      if (i != settled) batchPaths[settled] = std::move(batchPaths[i]);
+      ++settled;
+    }
+    batchPaths.resize(settled);
     SyncPending::clearPaths(batchPaths, SyncPending::STATS_BIT);
     if (phase == Phase::CatchUp)
       for (const auto& bookPath : batchPaths) BookSyncFile::stamp(bookPath, true, catchupStamp);
@@ -1237,10 +1265,12 @@ bool StatsUploadActivity::flushBookStats() {
   batchPaths.clear();
   {
     RenderLock lock(*this);
-    if (result == StatsUploadClient::Result::Ok)
-      statsUploaded += count;
-    else if (StatsUploadClient::failed(result))
+    if (result == StatsUploadClient::Result::Ok) {
+      statsUploaded += count - untitled;
+      statsFailed += untitled;
+    } else if (StatsUploadClient::failed(result)) {
       statsFailed += count;
+    }
   }
   requestUpdate();
   // Start the next request even after a failure; the queued books are counted as failed.

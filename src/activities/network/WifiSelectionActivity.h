@@ -111,11 +111,20 @@ class WifiSelectionActivity final : public Activity {
   static constexpr unsigned long CONNECTION_STATUS_LOG_INTERVAL_MS = 2000;
   static KNOB_ALIAS(AUTO_CONNECTION_TIMEOUT_MS, autoConnectTimeoutMs);  // Goodies > Knobs
   unsigned long connectionStartTime = 0;
+  unsigned long connectionTimeoutMs = 0;  // this attempt's limit, set by attemptConnection()
+  bool usedFirstAutoConnectionTimeout = false;
   // Auto-connect: millis() at which to draw the Connecting screen (0 = drawn or not due).
   unsigned long connectingScreenDueMs = 0;
   static constexpr unsigned long CONNECTING_SCREEN_DELAY_MS = 700;
   unsigned long lastConnectionStatusLogTime = 0;
   int lastLoggedWifiStatus = -1;
+
+  static constexpr uint8_t SCAN_RETRIES = 3;
+  static constexpr unsigned long SCAN_RETRY_DELAY_MS = 500;
+  static constexpr unsigned long SCAN_REFUSED_WITHIN_MS = 5000;
+  uint8_t scanRetriesLeft = 0;
+  unsigned long scanRequestedAt = 0;
+  bool scanRetryPending = false;
 
   // FreeInkApp hosts the network list (themed rows, touch routing); every
   // other state keeps its legacy centered-text rendering.
@@ -141,6 +150,8 @@ class WifiSelectionActivity final : public Activity {
   void promptForget();
 
   void startWifiScan(bool autoScan = false);
+  void requestWifiScan();
+  void handleWifiScanFailure();
   void releaseWifiForNetworkList();
   void showWifiScanFailure();
   void processWifiScanResults();
@@ -148,6 +159,7 @@ class WifiSelectionActivity final : public Activity {
   void selectNetwork(int index);
   void promptHiddenSsid();
   void promptPasswordEntry();
+  unsigned long selectConnectionTimeout();
   void attemptConnection();
   void checkConnectionStatus();
   bool tryAutoConnectCredential(const WifiCredential& cred);

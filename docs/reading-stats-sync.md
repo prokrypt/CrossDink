@@ -95,6 +95,7 @@ With a CrossPoint Sync account (Settings > System > Sync Server), reading stats 
 - **Sync Folder** (folder long-press menu in Browse Files) and **File Transfer > Sync Server > Sync Books** (whole card): every book's progress, stats and clippings. The first run walks the folder; later runs send only books queued since (opened, read, finished, clipped) and apply positions other readers uploaded.
 - **Sync Reading Stats** / **Sync Clippings** (File Transfer, and the Sync button on Reading Stats > This Device): that data only.
 - **Auto Sync > At close** also sends the closed book's stats and clippings after its progress push, in the same Wi-Fi session.
+- **Books marked finished without a reading position** sync with their finish date (today if none was saved; a date you set is kept). **Send Document Metadata** in the sync server settings also sends their title, author and file name.
 - A position another reader moved further, fetched by a bulk sync, is kept and offered when the book opens: "Continue from 45% (Phone)?". Stay here keeps this reader's position and sends it on the next sync.
 
 Queued books live in `/.crossdink/sync_pending.bin`; see [file formats](file-formats.md) for it and the other sync files. The reader adds a book there at its held exit writes (sleep, restart, leaving for another screen), never on a page turn.

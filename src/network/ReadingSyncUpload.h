@@ -27,7 +27,17 @@ StatsUploadClient::Result globalStats(GlobalStatsStep* failedStep = nullptr);
 // Reuse the explicit stats activity's existing buffer/client rather than allocating a second pair.
 StatsUploadClient::Result globalStats(StatsUploadClient& client, char* payload, size_t capacity, const char* deviceId,
                                       GlobalStatsStep* failedStep = nullptr);
-StatsUploadClient::Result stats(const std::string& path, const std::string& document);
+// `finishedDetails` (main task only: it can save the stats file) also dates a
+// finished book that has no finish date and sends its title. Books whose
+// position is synced don't need it: their progress upload names them.
+StatsUploadClient::Result stats(const std::string& path, const std::string& document, bool finishedDetails = false);
+// Sends a finished book's title, author and file name, without a position.
+// Skipped when Send Document Metadata is off, Unsupported on a server without the endpoint.
+bool canSendFinishedTitles();
+StatsUploadClient::Result finishedTitle(StatsUploadClient& client, const std::string& path,
+                                        const std::string& document);
+// Dates a finished book that was marked while the clock was unset, and saves it.
+void resolveFinishedDate(const std::string& path, BookReadingStats& stats);
 // A book's saved stats when there are any to send (stats tracking on for it).
 // Only a stats-file existence check and one small read; never loads the book.
 bool loadBookStats(const std::string& path, BookReadingStats& stats);
@@ -37,7 +47,7 @@ bool loadBookStats(const std::string& path, BookReadingStats& stats);
 bool canSyncReadingStats();
 bool canSyncClippings();
 ExtrasResult extras(const std::string& path, const std::string& document, bool (*cancel)(void*) = nullptr,
-                    void* context = nullptr);
+                    void* context = nullptr, bool finishedDetails = false);
 // Shared result wording for every sync screen: "Not supported" on a progress-only
 // server, "OFF" when the user turned that data off, otherwise the upload result.
 const char* statusLabel(StatsUploadClient::Result result, bool clippings);

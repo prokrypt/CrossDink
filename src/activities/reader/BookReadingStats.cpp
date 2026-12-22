@@ -309,6 +309,28 @@ void BookReadingStats::formatDuration(uint32_t seconds, char* buf, size_t len) {
   }
 }
 
+void BookReadingStats::setCompleted(const bool completed) {
+  if (isCompleted == completed) return;
+  isCompleted = completed;
+  if (!completed || finishedDateManual) return;
+
+  // A previous completion is not a fallback for this one. If offline without
+  // a clock, leave the date unset so sync can supply it later.
+  finishedDate.clear();
+  ensureFinishedDate();
+}
+
+bool BookReadingStats::ensureFinishedDate() {
+  if (!isCompleted || finishedDate.isValid()) return false;
+
+  ReadingStatsDateTime now;
+  if (!getCurrentLocalDailyReadingDateTime(now)) return false;  // rejects an unset clock
+
+  finishedDate = now.date;
+  finishedDateManual = false;
+  return true;
+}
+
 bool BookReadingStats::save(const std::string& cachePath) const {
   const std::string statsPath = localStatsPath(cachePath);
   if (statsPath.empty()) return false;
