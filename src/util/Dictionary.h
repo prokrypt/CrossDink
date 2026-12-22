@@ -172,9 +172,8 @@ class Dictionary {
 
   static bool openLookupSession(LookupSession& session, const char* cachePath);
   static void closeLookupSession(LookupSession& session);
-  static DictLocation resolveExactAltForm(const std::string& word, const std::string& folderPath);
-  static DictLocation locateExactInSession(LookupSession& session, const std::string& word,
-                                           const DictLookupCallbacks& cbs);
+  static DictLocation resolveExactAltForm(const char* word, const std::string& folderPath);
+  static DictLocation locateExactInSession(LookupSession& session, const char* word, const DictLookupCallbacks& cbs);
   static DictLocation locateInSession(LookupSession& session, const std::string& word, const DictLookupCallbacks& cbs);
 
   // Read a null-terminated word from an open file into buf (max bufSize-1 chars).

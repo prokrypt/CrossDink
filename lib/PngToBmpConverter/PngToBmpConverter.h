@@ -1,6 +1,7 @@
 #pragma once
 
 #include <HalStorage.h>
+#include <MonoDither.h>
 
 #include <atomic>
 
@@ -8,7 +9,8 @@ class Print;
 
 class PngToBmpConverter {
   static bool pngFileToBmpStreamInternal(FsFile& pngFile, Print& bmpOut, int targetWidth, int targetHeight, bool oneBit,
-                                         bool crop = true, bool adaptiveContain = false, bool imageLevels = false);
+                                         bool crop = true, bool adaptiveContain = false, bool imageLevels = false,
+                                         MonoDither monoDither = MonoDither::Atkinson);
 
  public:
   // Polled once per output row; while the flag is set, a running conversion fails fast.
@@ -17,5 +19,6 @@ class PngToBmpConverter {
   static void setCancelFlag(const std::atomic<bool>* flag);
   static bool pngFileToBmpStream(FsFile& pngFile, Print& bmpOut, bool crop = true, bool imageLevels = false);
   static bool pngFileTo1BitBmpStreamWithSize(FsFile& pngFile, Print& bmpOut, int targetMaxWidth, int targetMaxHeight,
-                                             bool adaptiveContain = false);
+                                             bool adaptiveContain = false,
+                                             MonoDither monoDither = MonoDither::Atkinson);
 };

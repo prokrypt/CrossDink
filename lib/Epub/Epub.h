@@ -1,6 +1,7 @@
 #pragma once
 #include <ContentProtection.h>
 #include <Memory.h>
+#include <MonoDither.h>
 #include <Print.h>
 
 #include <array>
@@ -203,8 +204,8 @@ class Epub {
   // Returns false on missing cache/cover, unsupported image format, or conversion failure.
   bool generateThumbBmp(int width, int height, const GfxRenderer* renderer = nullptr, int readerFontId = 0) const;
   // Generate a Home thumbnail from the EPUB cover without building reader pages or indexes.
-  bool generateThumbBmpFromSource(int height, const GfxRenderer* renderer = nullptr, int readerFontId = 0);
-  bool generateThumbBmpFromSource(int width, int height, const GfxRenderer* renderer = nullptr, int readerFontId = 0);
+  // The cover grid's own thumb (coverGridThumbnailPath). Parses the OPF unless the metadata cache is loaded.
+  bool generateCoverGridThumbnail(int width, int height);
   // Writes a thumbnail that can either crop-to-fill or contain unusual cover
   // ratios, depending on the source image dimensions.
   bool generateAdaptiveThumbBmp(int width, int height, const GfxRenderer* renderer = nullptr,
@@ -284,5 +285,6 @@ class Epub {
   std::string getCachedCoverImagePath(const std::string& coverImageHref) const;
   bool ensureCachedCoverImage(const std::string& coverImageHref, std::string& outPath) const;
   bool generateThumbBmpInternal(int width, int height, bool adaptiveContain, const GfxRenderer* renderer,
-                                int readerFontId, const std::string* coverHrefOverride = nullptr) const;
+                                int readerFontId, const std::string* coverHrefOverride = nullptr,
+                                MonoDither monoDither = MonoDither::Atkinson) const;
 };

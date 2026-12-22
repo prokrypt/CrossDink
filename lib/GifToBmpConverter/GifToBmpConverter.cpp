@@ -250,7 +250,7 @@ void gifBmpDrawCallback(GIFDRAW* pDraw) {
 
 bool GifToBmpConverter::gifFileToBmpStreamInternal(FsFile& gifFile, Print& bmpOut, int targetWidth, int targetHeight,
                                                    bool oneBit, bool crop, bool originalThresholds,
-                                                   bool adaptiveContain) {
+                                                   bool adaptiveContain, const MonoDither monoDither) {
   LOG_DBG("GIF", "Converting GIF to %s BMP (target: %dx%d)", oneBit ? "1-bit" : "2-bit", targetWidth, targetHeight);
 
   GifBasicInfo info;
@@ -337,7 +337,7 @@ bool GifToBmpConverter::gifFileToBmpStreamInternal(FsFile& gifFile, Print& bmpOu
   }
 
   if (oneBit) {
-    ctx.atkinson1BitDitherer = makeUniqueNoThrow<Atkinson1BitDitherer>(ctx.dstWidth);
+    ctx.atkinson1BitDitherer = makeUniqueNoThrow<Atkinson1BitDitherer>(ctx.dstWidth, monoDither);
     if (!ctx.atkinson1BitDitherer || !ctx.atkinson1BitDitherer->isValid()) {
       LOG_ERR("GIF", "OOM: Atkinson1BitDitherer");
       return false;
@@ -390,7 +390,8 @@ bool GifToBmpConverter::gifFileToBmpStream(FsFile& gifFile, Print& bmpOut, bool 
 }
 
 bool GifToBmpConverter::gifFileTo1BitBmpStreamWithSize(FsFile& gifFile, Print& bmpOut, int targetMaxWidth,
-                                                       int targetMaxHeight, bool adaptiveContain) {
+                                                       int targetMaxHeight, bool adaptiveContain,
+                                                       const MonoDither monoDither) {
   return gifFileToBmpStreamInternal(gifFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, false,
-                                    adaptiveContain);
+                                    adaptiveContain, monoDither);
 }

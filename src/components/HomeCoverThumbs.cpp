@@ -2,6 +2,7 @@
 
 #include <Epub.h>
 #include <FsHelpers.h>
+#include <MonoDither.h>
 #include <Xtc.h>
 
 #include "CrossPointSettings.h"
@@ -35,8 +36,7 @@ Specs forActiveTheme(const std::string& bookPath, const int coverHeight) {
   const bool isEpub = FsHelpers::hasEpubExtension(bookPath);
   if (!isEpub && !FsHelpers::hasXtcExtension(bookPath)) return specs;
   if (UITheme::hasCoverGridHome() || ThemePack::homeLayout()) {
-    // Same file as the grid's (or a pack Home's) FromSource thumb, from the loaded metadata.
-    add(specs, Kind::Exact, 0, coverGridThumbHeight);
+    add(specs, Kind::CoverGrid, twoThirdsWidth(static_cast<uint16_t>(coverGridThumbHeight)), coverGridThumbHeight);
     return specs;
   }
   const Kind fitted = isEpub ? Kind::Adaptive : Kind::Exact;
@@ -61,7 +61,7 @@ Specs forActiveTheme(const std::string& bookPath, const int coverHeight) {
 Specs forCoverGrid(const std::string& bookPath, const int thumbWidth, const int thumbHeight) {
   Specs specs;
   if (FsHelpers::hasEpubExtension(bookPath) || FsHelpers::hasXtcExtension(bookPath)) {
-    add(specs, Kind::FromSource, thumbWidth, thumbHeight);
+    add(specs, Kind::CoverGrid, thumbWidth, thumbHeight);
   }
   return specs;
 }
@@ -70,9 +70,12 @@ std::string path(const std::string& bookPath, const std::string& coverBmpPath, c
   if (spec.kind == Kind::Adaptive) {
     return Epub(bookPath, "/.crossdink").getAdaptiveThumbBmpPath(spec.width, spec.height);
   }
+  if (spec.kind == Kind::CoverGrid) {
+    // Exact slot sizes: no fallback to a legacy height-only thumb.
+    return coverGridThumbnailPath(UITheme::getCoverThumbPath(coverBmpPath, spec.width, spec.height, false));
+  }
   if (spec.width == 0) return UITheme::getCoverThumbPath(coverBmpPath, spec.height);
-  // Grid thumbs are exact slot sizes: no fallback to a legacy height-only thumb.
-  return UITheme::getCoverThumbPath(coverBmpPath, spec.width, spec.height, spec.kind != Kind::FromSource);
+  return UITheme::getCoverThumbPath(coverBmpPath, spec.width, spec.height);
 }
 
 bool generate(Epub& epub, const Spec& spec) {
@@ -81,15 +84,15 @@ bool generate(Epub& epub, const Spec& spec) {
       return epub.generateThumbBmp(spec.width, spec.height);
     case Kind::Adaptive:
       return epub.generateAdaptiveThumbBmp(spec.width, spec.height);
-    case Kind::FromSource:
-      return epub.generateThumbBmpFromSource(spec.width, spec.height);
+    case Kind::CoverGrid:
+      return epub.generateCoverGridThumbnail(spec.width, spec.height);
   }
   return false;
 }
 
 bool generate(const Xtc& xtc, const Spec& spec) {
   const uint16_t width = spec.width != 0 ? spec.width : twoThirdsWidth(spec.height);
-  return xtc.generateThumbBmp(width, spec.height);
+  return xtc.generateThumbBmp(width, spec.height, spec.kind == Kind::CoverGrid);
 }
 
 }  // namespace HomeCoverThumbs

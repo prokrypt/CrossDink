@@ -1802,13 +1802,12 @@ bool Epub::generateThumbBmp(int width, int height, const GfxRenderer* renderer, 
   return generateThumbBmpInternal(width, height, false, renderer, readerFontId);
 }
 
-bool Epub::generateThumbBmpFromSource(int height, const GfxRenderer* renderer, const int readerFontId) {
-  return generateThumbBmpFromSource(0, height, renderer, readerFontId);
-}
-
-bool Epub::generateThumbBmpFromSource(int width, int height, const GfxRenderer* renderer, const int readerFontId) {
+bool Epub::generateCoverGridThumbnail(int width, int height) {
+  if (bookMetadataCache && bookMetadataCache->isLoaded()) {
+    return generateThumbBmpInternal(width, height, false, nullptr, 0, nullptr, MonoDither::PreserveTones);
+  }
   normalizeThumbDimensions(width, height);
-  const std::string thumbPath = getThumbBmpPathForDimensions(cachePath, width, height);
+  const std::string thumbPath = coverGridThumbnailPath(getThumbBmpPathForDimensions(cachePath, width, height));
   if (cachedBmpMatchesDimensions(thumbPath, width, height)) return true;
 
   auto metadata = makeUniqueNoThrow<BookMetadataCache::BookMetadata>();
@@ -1820,7 +1819,8 @@ bool Epub::generateThumbBmpFromSource(int width, int height, const GfxRenderer* 
   if (!parseContentOpf(*metadata, /*writeSpineEntries=*/false, /*collectCssFiles=*/false)) {
     return false;
   }
-  return generateThumbBmpInternal(width, height, false, renderer, readerFontId, &metadata->coverItemHref);
+  return generateThumbBmpInternal(width, height, false, nullptr, 0, &metadata->coverItemHref,
+                                  MonoDither::PreserveTones);
 }
 
 bool Epub::generateAdaptiveThumbBmp(int width, int height, const GfxRenderer* renderer, const int readerFontId) const {
@@ -1880,13 +1880,15 @@ bool Epub::ensureCachedCoverImage(const std::string& coverImageHref, std::string
 }
 
 bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveContain, const GfxRenderer* renderer,
-                                    const int readerFontId, const std::string* coverHrefOverride) const {
+                                    const int readerFontId, const std::string* coverHrefOverride,
+                                    const MonoDither monoDither) const {
   if (height <= 0) {
     LOG_DBG("EBP", "Using default thumb BMP height for requested dimensions: %dx%d", width, height);
   }
   normalizeThumbDimensions(width, height);
-  const std::string thumbPath = adaptiveContain ? getAdaptiveThumbBmpPathForDimensions(cachePath, width, height)
-                                                : getThumbBmpPathForDimensions(cachePath, width, height);
+  std::string thumbPath = adaptiveContain ? getAdaptiveThumbBmpPathForDimensions(cachePath, width, height)
+                                          : getThumbBmpPathForDimensions(cachePath, width, height);
+  if (monoDither == MonoDither::PreserveTones) thumbPath = coverGridThumbnailPath(std::move(thumbPath));
 
   // Already generated with matching dimensions, return true
   if (cachedBmpMatchesDimensions(thumbPath, width, height, adaptiveContain)) {
@@ -1923,8 +1925,8 @@ bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveCo
     int THUMB_TARGET_WIDTH = width;
     int THUMB_TARGET_HEIGHT = height;
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "thumbnail JPG decode");
-    const bool success = JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(coverJpg, thumbBmp, THUMB_TARGET_WIDTH,
-                                                                             THUMB_TARGET_HEIGHT, adaptiveContain);
+    const bool success = JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(
+        coverJpg, thumbBmp, THUMB_TARGET_WIDTH, THUMB_TARGET_HEIGHT, adaptiveContain, monoDither);
     // Explicitly close() files before leaving the converter path.
     coverJpg.close();
     thumbBmp.close();
@@ -1954,8 +1956,8 @@ bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveCo
     int THUMB_TARGET_WIDTH = width;
     int THUMB_TARGET_HEIGHT = height;
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "thumbnail PNG decode");
-    const bool success = PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(coverPng, thumbBmp, THUMB_TARGET_WIDTH,
-                                                                           THUMB_TARGET_HEIGHT, adaptiveContain);
+    const bool success = PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(
+        coverPng, thumbBmp, THUMB_TARGET_WIDTH, THUMB_TARGET_HEIGHT, adaptiveContain, monoDither);
     // Explicitly close() files before leaving the converter path.
     coverPng.close();
     thumbBmp.close();
@@ -1983,8 +1985,8 @@ bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveCo
       return false;
     }
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "thumbnail GIF decode");
-    const bool success =
-        GifToBmpConverter::gifFileTo1BitBmpStreamWithSize(coverGif, thumbBmp, width, height, adaptiveContain);
+    const bool success = GifToBmpConverter::gifFileTo1BitBmpStreamWithSize(coverGif, thumbBmp, width, height,
+                                                                           adaptiveContain, monoDither);
     coverGif.close();
     thumbBmp.close();
 

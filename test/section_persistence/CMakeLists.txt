@@ -15,6 +15,7 @@ target_include_directories(SectionPersistenceTest PRIVATE
   ${REPO_ROOT}/lib/Epub/Epub/parsers
   ${REPO_ROOT}/lib/Epub/Epub/css
   ${REPO_ROOT}/lib/EpdFont
+  ${REPO_ROOT}/lib/GfxRenderer
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/MemoryBudget
   ${REPO_ROOT}/lib/Serialization

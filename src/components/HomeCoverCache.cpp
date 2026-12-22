@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <Logging.h>
+#include <MonoDither.h>
 
 #include <algorithm>
 #include <utility>
@@ -105,7 +106,8 @@ void HomeCoverSlots::refreshPath(const size_t index) {
   if (index >= books->size() || index >= paths.size()) return;
   cache.invalidate(index);
   paths[index] = widths[index] > 0 && heights[index] > 0
-                     ? UITheme::getCoverThumbPath((*books)[index].coverBmpPath, widths[index], heights[index], false)
+                     ? coverGridThumbnailPath(UITheme::getCoverThumbPath((*books)[index].coverBmpPath, widths[index],
+                                                                         heights[index], false))
                      : std::string();
 }
 
