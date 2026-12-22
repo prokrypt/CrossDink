@@ -359,6 +359,12 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Reading stats text shrinks or wraps to fit its cell instead of overflowing, with shorter minute labels.
 - Lyra Carousel shows the reading percentage above the menu when there is no room below the progress bar.
 - Firmware updates are safer: a new firmware is read back from flash before it is started, and if it crashes or hangs before its first screen the device returns to the previous one. A crash report that could not be saved is tried again after a restart.
+- **Optimize & Upload** repairs common malformed EPUB markup that stopped a book from indexing.
+- File Transfer falls back to a regular upload when the browser refuses the WebSocket, such as behind an HTTPS proxy.
+- Generated clippings and crash reports stay out of Library, Recents and next-book suggestions; **Browse Files** still shows them. The Library index rebuilds once after the update.
+- An OPDS entry with its own search link opens the entry instead of the search.
+- The font download list uses less memory while it loads.
+- A USB serial screenshot cut short by a stalled computer is rejected instead of saved corrupted.
 
 ### Added
 
