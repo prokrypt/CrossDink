@@ -7426,9 +7426,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       cachedChapterTotalPageCount = 0;
     }
     const bool partialCacheLoaded = loadedSection && section && section->isPartial();
-    resumeUsingMatchingCache = loadedSection && !buildingFootnotePreview && cachedChapterPageNumber >= 0 &&
-                               cachedChapterPageNumber < static_cast<int>(section->pageCount) &&
-                               (partialCacheLoaded || cachedChapterTotalPageCount == static_cast<int>(section->pageCount));
+    resumeUsingMatchingCache =
+        loadedSection && !buildingFootnotePreview && cachedChapterPageNumber >= 0 &&
+        cachedChapterPageNumber < static_cast<int>(section->pageCount) &&
+        (partialCacheLoaded || cachedChapterTotalPageCount == static_cast<int>(section->pageCount));
     // A partial that already holds the reading position is drawn as is; the loop's
     // deferred extension build resumes it after the page is on the panel.
     // Paragraph and page-ratio relayouts are not partial-safe, so only a text offset counts.
