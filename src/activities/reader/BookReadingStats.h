@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 
+#include "BookReadingSpeed.h"
 #include "ReadingStatsUtils.h"
 
 // Per-book reading statistics, persisted to this reader's cachePath/stats_v6_<readerId>.bin
@@ -16,6 +17,7 @@ struct BookReadingStats {
   uint16_t paceFractionMillis = 0;        // Millisecond remainder beyond avgSecondsPerForwardPage (0..999)
   uint16_t paceSampleCount = 0;           // Number of forward-page pace samples included in the average
   uint32_t estimatedTimeLeftSeconds = 0;  // Last live reader book time-left estimate; 0 means unavailable
+  BookReadingSpeed readingSpeed;          // Matched EPUB word and dwell totals, local only (not synced)
   bool startDateManual = false;           // Permanent user override for the reading start date
   bool finishedDateManual = false;        // Permanent user override for the finished date
   ReadingStatsDate startDate;             // First qualifying reading date (or manual override)
@@ -56,6 +58,9 @@ struct BookReadingStats {
   // Formats a duration in seconds into a human-readable string.
   // Output examples: "< 1 min", "45 min", "2h 30 min"
   static void formatDuration(uint32_t seconds, char* buf, size_t len);
+
+  // Writes the estimated WPM, or pages per minute until an EPUB has enough samples. Returns the value's label.
+  const char* formatReadingSpeed(char* buf, size_t len) const;
 
   // Time left from total reading time and progress alone; false below 2 min read or outside 0-100 %.
   bool fallbackTimeLeft(float progressPercent, uint32_t& seconds) const;

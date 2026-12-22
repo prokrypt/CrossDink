@@ -912,6 +912,23 @@ on the card for older firmware. Reset removes all supported versioned snapshots
 and their slot files to avoid restoring old history. This stats-only change
 does not invalidate EPUB layout caches.
 
+### Reading speed totals
+
+This reader's own file (`stats_v6_<reader>.bin`) appends 10 bytes, for an
+85-byte payload and 93-byte slots:
+
+- `[75-78]` words on the counted pages (`uint32_t` LE)
+- `[79-82]` seconds spent on them (`uint32_t` LE)
+- `[83-84]` counted pages (`uint16_t` LE, capped at 3)
+
+They hold every EPUB page read by a manual forward turn since the last reset;
+the estimated WPM shows from three pages and 300 words. They are local: not
+uploaded or synced. The version and file name stay the same because builds that
+predate the totals read the first 75 bytes of a longer record. They cannot order
+two longer slots, so a rollback may come up one save old. 83-byte slots load with no totals and keep their
+sequence and CRC checks until each is replaced. CrossInk keeps the same totals
+in its own `stats_v10` layout, which CrossDink does not read.
+
 ## Reading-stat reader ownership
 
 Reading stats belong to the reader that recorded them, so a copied card or
