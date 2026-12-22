@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 
 namespace {
@@ -436,4 +437,32 @@ TEST(BitmapResample, MonochromeExpansionPreservesPalettePixelsAndPadding) {
       }
     }
   }
+}
+
+TEST(MonoDither, PreserveTonesKeepsHighlightAndShadowDetail) {
+  constexpr int size = 96;
+  for (const int gray : {0, 32, 96, 160, 224, 255}) {
+    Atkinson1BitDitherer oldDither(size);
+    Atkinson1BitDitherer gridDither(size, MonoDither::PreserveTones);
+    ASSERT_TRUE(gridDither.isValid());
+    int oldWhite = 0, gridWhite = 0;
+    for (int y = 0; y < size; ++y) {
+      for (int x = 0; x < size; ++x) {
+        oldWhite += oldDither.processPixel(gray, x);
+        gridWhite += gridDither.processPixel(gray, x);
+      }
+      oldDither.nextRow();
+      gridDither.nextRow();
+    }
+    const int expected = gray * size * size / 255;
+    EXPECT_NEAR(gridWhite, expected, size * size * 0.035) << gray;
+    if (gray == 32 || gray == 224) {
+      EXPECT_LT(std::abs(gridWhite - expected), std::abs(oldWhite - expected)) << gray;
+    }
+  }
+}
+
+TEST(MonoDither, CoverGridThumbHasItsOwnFile) {
+  EXPECT_EQ(coverGridThumbnailPath("/epub/thumb_165x247.bmp"), "/epub/thumb_165x247_grid_v1.bmp");
+  EXPECT_TRUE(coverGridThumbnailPath("").empty());
 }

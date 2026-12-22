@@ -392,7 +392,8 @@ static bool isProgressiveJpeg(FsFile& file) {
 
 // Internal implementation with configurable target size and bit depth
 bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bmpOut, int targetWidth, int targetHeight,
-                                                     bool oneBit, bool crop, bool adaptiveContain, bool imageLevels) {
+                                                     bool oneBit, bool crop, bool adaptiveContain, bool imageLevels,
+                                                     const MonoDither monoDither) {
   if (ESP.getFreeHeap() < MIN_FREE_HEAP) {
     LOG_ERR("JPG", "Not enough heap for JPEG decoder (%" PRIu32 " free, need %u)", ESP.getFreeHeap(), MIN_FREE_HEAP);
     return false;
@@ -444,8 +445,8 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bm
   const int outWidth = geometry.outWidth;
   const int outHeight = geometry.outHeight;
   const bool needsScaling = geometry.needsScaling;
-  const bool smoothUpscale = progressive && needsScaling && geometry.scaleX_fp <= FP_ONE &&
-                             geometry.scaleY_fp <= FP_ONE &&
+  const bool smoothUpscale = (progressive || monoDither == MonoDither::PreserveTones) && needsScaling &&
+                             geometry.scaleX_fp <= FP_ONE && geometry.scaleY_fp <= FP_ONE &&
                              (geometry.scaleX_fp < FP_ONE || geometry.scaleY_fp < FP_ONE);
 
   // Write BMP header with output dimensions
@@ -534,7 +535,7 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bm
   }
 
   if (oneBit) {
-    ctx.atkinson1BitDitherer = makeUniqueNoThrow<Atkinson1BitDitherer>(outWidth);
+    ctx.atkinson1BitDitherer = makeUniqueNoThrow<Atkinson1BitDitherer>(outWidth, monoDither);
     if (!ctx.atkinson1BitDitherer || !ctx.atkinson1BitDitherer->isValid()) {
       LOG_ERR("JPG", "OOM: Atkinson1BitDitherer");
       return false;
@@ -601,6 +602,8 @@ bool JpegToBmpConverter::jpegFileToBmpStream(FsFile& jpegFile, Print& bmpOut, bo
 
 // Convert to 1-bit BMP (black and white only, no grays) for fast home screen rendering
 bool JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(FsFile& jpegFile, Print& bmpOut, int targetMaxWidth,
-                                                         int targetMaxHeight, bool adaptiveContain) {
-  return jpegFileToBmpStreamInternal(jpegFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, adaptiveContain);
+                                                         int targetMaxHeight, bool adaptiveContain,
+                                                         const MonoDither monoDither) {
+  return jpegFileToBmpStreamInternal(jpegFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, adaptiveContain,
+                                     false, monoDither);
 }

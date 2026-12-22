@@ -126,7 +126,8 @@ static void convertScanlineToGray(const PngRowDecoder& png, const uint8_t* src, 
 }
 
 bool PngToBmpConverter::pngFileToBmpStreamInternal(FsFile& pngFile, Print& bmpOut, int targetWidth, int targetHeight,
-                                                   bool oneBit, bool crop, bool adaptiveContain, bool imageLevels) {
+                                                   bool oneBit, bool crop, bool adaptiveContain, bool imageLevels,
+                                                   const MonoDither monoDither) {
   PngRowDecoder png;
   if (!png.openFile(pngFile)) return false;
   const uint32_t width = png.width();
@@ -186,7 +187,7 @@ bool PngToBmpConverter::pngFileToBmpStreamInternal(FsFile& pngFile, Print& bmpOu
   std::unique_ptr<Atkinson1BitDitherer> atkinson1BitDitherer;
 
   if (oneBit) {
-    atkinson1BitDitherer = makeUniqueNoThrow<Atkinson1BitDitherer>(outWidth);
+    atkinson1BitDitherer = makeUniqueNoThrow<Atkinson1BitDitherer>(outWidth, monoDither);
     if (!atkinson1BitDitherer || !atkinson1BitDitherer->isValid()) {
       LOG_ERR("PNG", "OOM: Atkinson1BitDitherer or row buffers");
       return false;
@@ -393,6 +394,8 @@ bool PngToBmpConverter::pngFileToBmpStream(FsFile& pngFile, Print& bmpOut, bool 
 }
 
 bool PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(FsFile& pngFile, Print& bmpOut, int targetMaxWidth,
-                                                       int targetMaxHeight, bool adaptiveContain) {
-  return pngFileToBmpStreamInternal(pngFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, adaptiveContain);
+                                                       int targetMaxHeight, bool adaptiveContain,
+                                                       const MonoDither monoDither) {
+  return pngFileToBmpStreamInternal(pngFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, adaptiveContain,
+                                    false, monoDither);
 }

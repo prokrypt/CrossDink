@@ -14,9 +14,9 @@ namespace HomeCoverThumbs {
 
 struct Spec {
   enum class Kind : uint8_t {
-    Exact,       // cropped to width x height; width 0 means 2:3 of height
-    Adaptive,    // EPUB only: fitted inside width x height
-    FromSource,  // cover grid: parsed from the OPF, no metadata cache load
+    Exact,      // cropped to width x height; width 0 means 2:3 of height
+    Adaptive,   // EPUB only: fitted inside width x height
+    CoverGrid,  // exact, tone-preserving dither, own file; needs no metadata cache load
   };
   Kind kind = Kind::Exact;
   uint16_t width = 0;

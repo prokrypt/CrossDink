@@ -39,6 +39,7 @@
 
 #include "../settings/DictionarySelectActivity.h"
 #include "../settings/KOReaderSettingsActivity.h"
+#include "AutoPageTurnInterval.h"
 #include "BookStatsActivity.h"
 #include "BookStatsTracking.h"
 #include "ClipSelectionActivity.h"
@@ -142,8 +143,8 @@ KNOB_ALIAS(TOUCH_DICTIONARY_LOOKUP_HOLD_MS, dictHoldMs);  // Goodies > Knobs
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
 KNOB_ALIAS(longPressMenuMs, menuHoldMs);  // Goodies > Knobs
 constexpr uint16_t DEFAULT_AUTO_PAGE_TURN_INTERVAL_S = 30;
-constexpr uint16_t MIN_AUTO_PAGE_TURN_INTERVAL_S = 5;
-constexpr uint16_t MAX_AUTO_PAGE_TURN_INTERVAL_S = 120;
+constexpr uint16_t MIN_AUTO_PAGE_TURN_INTERVAL_S = autoPageTurnInterval::MIN_SECONDS;
+constexpr uint16_t MAX_AUTO_PAGE_TURN_INTERVAL_S = autoPageTurnInterval::MAX_SECONDS;
 KNOB_ALIAS(MAX_PAGE_LOAD_RETRIES, pageLoadRetries);  // Goodies > Knobs
 constexpr uint8_t LEGACY_READER_SETTINGS_FILE_VERSION = 1;
 constexpr uint8_t PRE_WORD_SPACING_READER_SETTINGS_FILE_VERSION = 2;
@@ -2776,13 +2777,7 @@ void EpubReaderActivity::finishOpenTail() {
   openTail.pending = false;
   // cppcheck-suppress unreadVariable ; read only by LOG_DBG, compiled out in release
   const uint32_t startMs = millis();
-  const RecentBook::CoverState coverState =
-      epub->hasCoverImage() ? RecentBook::CoverState::Unknown : RecentBook::CoverState::Missing;
-  if (!skipRecentBookUpdateOnEntry) {
-    RECENT_BOOKS.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor(),
-                                 coverState == RecentBook::CoverState::Missing ? "" : epub->getThumbBmpPath(),
-                                 coverState);
-  }
+  if (!skipRecentBookUpdateOnEntry) updateRecentBookEntry();
   kosync_auto::queuePull(epub->getPath(), openTail.spineIndex, openTail.pageNumber, openTail.pageCount,
                          openTail.textOffset);
   LOG_DBG("ERS", "open tail in first loop: %lu ms", static_cast<unsigned long>(millis() - startMs));
@@ -2793,6 +2788,14 @@ bool EpubReaderActivity::removeRecentBookEntry() {
   const bool pending = openTail.pending && !skipRecentBookUpdateOnEntry;
   skipRecentBookUpdateOnEntry = true;
   return RECENT_BOOKS.removeByPath(epub->getPath()) || pending;
+}
+
+void EpubReaderActivity::updateRecentBookEntry() const {
+  const RecentBook::CoverState coverState =
+      epub->hasCoverImage() ? RecentBook::CoverState::Unknown : RecentBook::CoverState::Missing;
+  RECENT_BOOKS.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor(),
+                               coverState == RecentBook::CoverState::Missing ? "" : epub->getThumbBmpPath(),
+                               coverState);
 }
 
 void EpubReaderActivity::onExit() {
@@ -3001,11 +3004,12 @@ void EpubReaderActivity::openReaderMenu() {
        SETTINGS.bottomReaderStatusBar.contains(ReaderStatusBarItem::TimeLeftBook) ||
        SETTINGS.bottomReaderStatusBar.contains(ReaderStatusBarItem::TimeLeftChapter)),
       SETTINGS.shouldTrackReadingStats(), bookStatsEnabled, stableCurrentPage, stablePageCount,
-      getAutoPageTurnIntervalSeconds(), automaticPageTurnActive, saveReaderOptionsForBook, this,
-      saveGlobalSettingsForBookReader, this, beginGlobalSettingsEditForBookReader, this,
-      endGlobalSettingsEditForBookReader, this, bookSettings.dictionarySdFontFamilyName,
-      bookSettings.dictionaryFontPointSize, bookSettings.hasDictionaryFontOverride, saveDictionaryFontForBookReader,
-      this, touchReaderDrawerState, std::move(buttonPreviewModel));
+      bookHasAutoPageTurnInterval || automaticPageTurnActive ? getAutoPageTurnIntervalSeconds() : 0,
+      automaticPageTurnActive, saveReaderOptionsForBook, this, saveGlobalSettingsForBookReader, this,
+      beginGlobalSettingsEditForBookReader, this, endGlobalSettingsEditForBookReader, this,
+      bookSettings.dictionarySdFontFamilyName, bookSettings.dictionaryFontPointSize,
+      bookSettings.hasDictionaryFontOverride, saveDictionaryFontForBookReader, this, touchReaderDrawerState,
+      std::move(buttonPreviewModel));
   if (!menuActivity) {
     LOG_ERR("ERS", "Could not allocate reader drawer");
     resumeReadingPaceTimer("reader_menu_oom");
@@ -4183,7 +4187,7 @@ void EpubReaderActivity::loop() {
     if (atEndOfBook && !recentsEntryRemoved) {
       recentsEntryRemoved = removeRecentBookEntry();
     } else if (!atEndOfBook && recentsEntryRemoved) {
-      RECENT_BOOKS.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), epub->getThumbBmpPath());
+      updateRecentBookEntry();
       recentsEntryRemoved = false;
     }
   }
@@ -5681,15 +5685,23 @@ void EpubReaderActivity::openAutoPageTurnIntervalPicker(const bool ignoreInitial
   startActivityForResult(
       std::make_unique<IntervalSelectionActivity>(
           renderer, mappedInput, "EpubReaderAutoPageTurnInterval", StrId::STR_AUTO_TURN_INTERVAL_SECONDS,
-          getAutoPageTurnIntervalSeconds(), MIN_AUTO_PAGE_TURN_INTERVAL_S, MAX_AUTO_PAGE_TURN_INTERVAL_S, 1, 5,
-          StrId::STR_NONE_OPT, /*readerActivity=*/true,
+          autoPageTurnInterval::slotFor(
+              bookHasAutoPageTurnInterval || automaticPageTurnActive ? getAutoPageTurnIntervalSeconds() : 0),
+          0, autoPageTurnInterval::LAST_SLOT, 1, 5, StrId::STR_NONE_OPT, /*readerActivity=*/true,
           /*allowPowerAsConfirm=*/true, ignoreInitialConfirmRelease,
           /*showPercentValue=*/false, StrId::STR_NONE_OPT,
           /*overrideDisabledReaderTouchscreen=*/true,
-          /*showTouchHeaderBackButton=*/false, /*valueFormatter=*/nullptr, /*tapStep=*/5),
+          /*showTouchHeaderBackButton=*/false,
+          [](const int slot, char* text, const size_t len) {
+            const auto seconds = autoPageTurnInterval::secondsFor(slot);
+            if (seconds == 0)
+              snprintf(text, len, "%s", tr(STR_STATE_OFF));
+            else
+              snprintf(text, len, "%us", seconds);
+          }),
       [this, returnToReaderMenu](const ActivityResult& result) {
         if (!result.isCancelled) {
-          setAutoPageTurnIntervalSeconds(static_cast<uint16_t>(std::get<IntervalResult>(result.data).value));
+          setAutoPageTurnIntervalSeconds(autoPageTurnInterval::secondsFor(std::get<IntervalResult>(result.data).value));
         } else {
           resumeReadingPaceTimer("auto_turn_interval_cancel");
         }
@@ -6789,7 +6801,7 @@ void EpubReaderActivity::setBookCompleted(bool isCompleted) {
     }
   } else {
     if (SETTINGS.removeReadBooksFromRecents) {
-      RECENT_BOOKS.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), epub->getThumbBmpPath());
+      updateRecentBookEntry();
     }
     recentsEntryRemoved = false;
     pendingReadFolderMove = false;
@@ -6949,6 +6961,8 @@ void EpubReaderActivity::setAutoPageTurnIntervalSeconds(uint16_t seconds) {
   clearPendingManualPageTurns(true, "auto-turn");
   if (seconds == 0) {
     automaticPageTurnActive = false;
+    resumeReadingPaceTimer("auto_turn_off");
+    requestUpdate();
     return;
   }
 

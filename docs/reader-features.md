@@ -190,7 +190,8 @@ Auto Page Turn can advance pages on a timer while reading.
 
 CrossDink adds a custom interval picker, so the interval is not limited to the built-in presets. The reader can also remember a different Auto Page Turn interval per book.
 
-Open the reader menu and select **Auto Page Turn** to configure it.
+Open the reader menu and select **Auto Page Turn** to configure it. It starts **OFF**. Select **OFF** to stop
+automatic page turns without losing your last interval.
 
 ## Time Left
 

@@ -239,7 +239,7 @@ lock. While locked, repeat that same shortcut to unlock; all other buttons,
 including **Power + Volume Down** screenshots, and touchscreen input stay
 locked.
 
-Quick Lock still follows the regular **Time to Sleep** setting. If the timeout
+Quick Lock still follows the regular **Time to Auto-Sleep** setting. If the timeout
 expires, the device sleeps and restores the lock when it wakes. Reading timers
 pause while Quick Lock is active.
 

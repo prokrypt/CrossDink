@@ -85,7 +85,7 @@ Set a shortcut to **Look Up Word** in **Settings -> Controls**. Holding that sho
 
 When you select a word, the reader searches for it in this order:
 
-1. **Direct match** - the cleaned word is searched first. If it is absent, Hebrew niqqud and cantillation marks and basic Arabic vowel marks (U+064B–U+0650, U+0652, U+0670) are removed from the query and it is retried. Arabic shaddah, hamza, and maddah remain significant. Exact pointed spellings win when both pointed and unpointed headwords exist. Dictionary indexes and their sort order are unchanged.
+1. **Direct match** - the cleaned word is searched first. If it is absent, Hebrew niqqud and cantillation marks and basic Arabic vowel marks (U+064B–U+0650, U+0652, U+0670) are removed from the query and it is retried. Arabic shaddah, hamza, and maddah remain significant. Exact pointed spellings win when both pointed and unpointed headwords exist. Dictionary indexes and their sort order are unchanged. On a miss, accented Latin, Greek, Cyrillic, and Vietnamese capitals are also retried in lowercase (`Über` → `über`); Greek uppercase sigma becomes regular sigma, not final sigma.
 2. **Stemming** - the reader automatically tries common word forms (plurals, verb conjugations, comparatives). For example, "running" finds "run".
 3. **Alternate forms** - if the dictionary includes a synonym/alternate forms file and no match was found yet, a prompt appears. Press **Confirm** to search alternate forms, or **Back** to skip. Alternate forms also try the supplied spelling before the vowel-stripped fallback.
 4. **Suggestions** - if nothing matched, a list of similar words from the dictionary is shown. Select one to view its definition.

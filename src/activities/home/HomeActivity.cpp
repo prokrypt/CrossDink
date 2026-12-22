@@ -754,7 +754,7 @@ void HomeActivity::queueMissingThumbs(std::vector<CoverJob>& jobs, const size_t 
     const HomeCoverThumbs::Spec& spec = specs.items[i];
     const std::string thumbPath = HomeCoverThumbs::path(book.path, book.coverBmpPath, spec);
     if (!thumbPath.empty() && Storage.exists(thumbPath.c_str())) {
-      if (spec.kind != HomeCoverThumbs::Spec::Kind::FromSource) continue;
+      if (spec.kind != HomeCoverThumbs::Spec::Kind::CoverGrid) continue;
       // Grid thumbs must match the slot exactly; an older thumb under the same
       // name is regenerated.
       FsFile thumbFile;
@@ -845,7 +845,7 @@ void HomeActivity::runCoverJobs() {
       Epub epub(job.path, "/.crossdink");
       bool needsMetadata = false;
       for (uint8_t i = 0; i < job.specs.count; ++i) {
-        needsMetadata |= job.specs.items[i].kind != HomeCoverThumbs::Spec::Kind::FromSource;
+        needsMetadata |= job.specs.items[i].kind != HomeCoverThumbs::Spec::Kind::CoverGrid;
       }
       if (needsMetadata && !epub.load(true, true, Epub::XLocationLoadMode::Skip)) {
         LOG_ERR("HOME", "failed to load EPUB cache for thumb generation: %s", job.path.c_str());
