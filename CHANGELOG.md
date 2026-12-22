@@ -104,6 +104,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - The EPUB reader menu can make a book's own reader settings the defaults for all books, with **Settings > Set as Default Reader Settings**.
 - Debug builds have a Goodies knob, `darkImageGray` (off by default), that shows EPUB pictures in four grays in Dark Mode on X4 Pro units with the UC8179 panel, without a full-screen flash.
 - Hold a book cover on Home to open that book's action menu (touch readers).
+- Text Darkness (Reader settings and per book) makes anti-aliased text darker; dictionaries packed as `.dict.dz` work without unpacking; Long-Press Text chooses between looking the word up, starting a clipping, or asking; a word missing from the current dictionary can be searched in the other installed ones; About shows the FreeInk SDK commit.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
@@ -375,6 +376,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - A USB serial screenshot cut short by a stalled computer is rejected instead of saved corrupted.
 - Books last read in newer CrossPoint firmware resume at their saved position when CrossDink has none of its own.
 - A long value in a list row no longer squeezes its label, and line breaks in text start a new line instead of drawing a missing-character box.
+- Custom sleep BMPs smaller than the screen now scale up to it, and Crop keeps thin details instead of skipping pixels.
 
 ### Added
 
