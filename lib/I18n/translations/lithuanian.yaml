@@ -975,3 +975,8 @@ STR_FOLDER_SYNC_COUNTS: "Sinchronizuota: %u · Praleista: %u · Nesėkmingi band
 STR_SYNC_SERVER_ERROR_SHORT: "Serverio klaida"
 STR_SYNC_INVALID_DATA_SHORT: "Netinkami sinchronizavimo duomenys"
 STR_SYNC_MORE_FAILURES_FORMAT: "Dar %u nesėkmingų bandymų"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Ilgas teksto paspaudimas"
+STR_ASK: "Klausti"
+STR_TEXT_DARKNESS: "Teksto tamsumas"
+STR_DARKER: "Tamsesnis"

@@ -1,6 +1,7 @@
 #include "SleepActivity.h"
 
 #include <BitmapHelpers.h>
+#include <BmpToBmpConverter.h>
 #include <BoardConfig.h>
 #include <Epub.h>
 #ifndef SIMULATOR
@@ -8,6 +9,7 @@
 #endif
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
+#include <GifImageLayout.h>
 #include <HalClock.h>
 #include <HalDisplay.h>
 #include <HalGPIO.h>
@@ -83,10 +85,31 @@ void refreshSleepGrayFrame(const GfxRenderer& renderer) {
 // the file identity and firmware version).
 std::string sleepCachePath(const GfxRenderer& renderer, const std::string& sourcePath, FsFile& file, bool gray) {
   char variant[64];
-  snprintf(variant, sizeof(variant), "sleep|%d|%d|%d|%d|%d|%d", static_cast<int>(SETTINGS.sleepScreenCoverMode),
+  snprintf(variant, sizeof(variant), "sleep2|%d|%d|%d|%d|%d|%d", static_cast<int>(SETTINGS.sleepScreenCoverMode),
            static_cast<int>(SETTINGS.sleepScreenCoverFilter), static_cast<int>(renderer.getOrientation()),
            renderer.getScreenWidth(), renderer.getScreenHeight(), gray ? 1 : 0);
   return frameCachePath(sourcePath, file, variant);
+}
+
+bool sleepBitmapHasGray(const Bitmap& bitmap) {
+  return bitmap.hasGreyscale() &&
+         SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER;
+}
+
+// Images the single decode pass cannot draw well: it leaves small ones small and
+// skips pixels when it crops. It already averages oversized high-color images in the other modes.
+bool sleepBitmapNeedsConversion(const GfxRenderer& renderer, const Bitmap& bitmap) {
+  const int width = bitmap.getWidth();
+  const int height = bitmap.getHeight();
+  const bool crop = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
+  if (!crop && !bitmap.hasNativePalette() &&
+      (width > renderer.getScreenWidth() || height > renderer.getScreenHeight())) {
+    return false;
+  }
+  GifCommon::ImageLayout layout;
+  return GifCommon::calculateLayout(width, height, renderer.getScreenWidth(), renderer.getScreenHeight(), crop,
+                                    layout) &&
+         (layout.width != width || layout.height != height);
 }
 
 bool sleepCoverFilterInvertsGeneratedScreen() {
@@ -720,38 +743,64 @@ bool SleepActivity::rendersBeforeExit(const std::string& currentBookPath, const 
 #endif
 }
 
-void SleepActivity::renderCustomSleepScreen() const {
-  const auto tryRenderSelection = [this](const SleepImageSelection& selection) {
-    FsFile file;
-    if (!Storage.openFileForRead("SLP", selection.path, file)) {
-      LOG_ERR("SLP", "Failed to open custom sleep image: %s", selection.path.c_str());
-      return false;
-    }
+bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
+  FsFile file;
+  if (!Storage.openFileForRead("SLP", path, file)) {
+    LOG_ERR("SLP", "Failed to open custom sleep image: %s", path.c_str());
+    return false;
+  }
 
-    LOG_INF("SLP", "Loading custom sleep image: %s", selection.path.c_str());
-    // Use image-specific gray levels only when the panel accepts complete planes.
-    Bitmap bitmap(file, true,
-                  renderer.supportsAbsoluteGrayscale() &&
-                      SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER);
-    const BmpReaderError parseResult = bitmap.parseHeaders();
-    if (parseResult != BmpReaderError::Ok) {
-      LOG_ERR("SLP", "Failed to parse custom sleep BMP %s: %s", selection.path.c_str(),
-              Bitmap::errorToString(parseResult));
-      file.close();
-      return false;
-    }
-
-    const bool success = renderBitmapSleepScreen(bitmap, file, selection.path);
+  LOG_INF("SLP", "Loading custom sleep image: %s", path.c_str());
+  // Use image-specific gray levels only when the panel accepts complete planes.
+  const bool imageLevels = renderer.supportsAbsoluteGrayscale() &&
+                           SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER;
+  Bitmap bitmap(file, true, imageLevels);
+  const BmpReaderError parseResult = bitmap.parseHeaders();
+  if (parseResult != BmpReaderError::Ok) {
+    LOG_ERR("SLP", "Failed to parse custom sleep BMP %s: %s", path.c_str(), Bitmap::errorToString(parseResult));
     file.close();
-    return success;
-  };
+    return false;
+  }
 
+  const std::string cachePath = sleepCachePath(renderer, path, file, sleepBitmapHasGray(bitmap));
+  if (sleepBitmapNeedsConversion(renderer, bitmap) && !Storage.exists(cachePath.c_str())) {
+    // Runs once per image: the decoded frame is cached after it is shown.
+    constexpr char RESIZED_PATH[] = "/.crossdink/sleep_resized.bmp";
+    FsFile resized;
+    bool ok = Storage.openFileForWrite("SLP", RESIZED_PATH, resized) &&
+              BmpToBmpConverter::bmpFileToBmpStream(
+                  file, resized, renderer.getScreenWidth(), renderer.getScreenHeight(),
+                  SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP, imageLevels);
+    if (resized.isOpen()) ok = resized.close() && ok;
+    if (ok && Storage.openFileForRead("SLP", RESIZED_PATH, resized)) {
+      Bitmap resizedBitmap(resized);
+      ok = resizedBitmap.parseHeaders() == BmpReaderError::Ok &&
+           renderBitmapSleepScreen(resizedBitmap, resized, cachePath);
+      resized.close();
+    } else {
+      ok = false;
+    }
+    Storage.remove(RESIZED_PATH);
+    if (ok) {
+      file.close();
+      return true;
+    }
+    LOG_ERR("SLP", "Failed to resize sleep image, drawing it directly: %s", path.c_str());
+    bitmap.rewindToData();
+  }
+
+  const bool success = renderBitmapSleepScreen(bitmap, file, cachePath);
+  file.close();
+  return success;
+}
+
+void SleepActivity::renderCustomSleepScreen() const {
   SleepImageSelection selection;
-  if (selectPinnedSleepImage(SleepImageMode::Custom, selection) && tryRenderSelection(selection)) {
+  if (selectPinnedSleepImage(SleepImageMode::Custom, selection) && renderCustomSleepBmp(selection.path)) {
     return;
   }
 
-  if (selectRandomSleepImage(SleepImageMode::Custom, selection) && tryRenderSelection(selection)) {
+  if (selectRandomSleepImage(SleepImageMode::Custom, selection) && renderCustomSleepBmp(selection.path)) {
     return;
   }
 
@@ -759,25 +808,14 @@ void SleepActivity::renderCustomSleepScreen() const {
   // to the dark default screen. Re-scan only on this error path and choose
   // from the files whose headers are valid.
   if (!selection.path.empty() && selectRandomSleepImage(SleepImageMode::Custom, selection, true) &&
-      tryRenderSelection(selection)) {
+      renderCustomSleepBmp(selection.path)) {
     return;
   }
 
   // Look for sleep.bmp on the root of the sd card to determine if we should
   // render a custom sleep screen instead of the default.
-  FsFile file;
-  if (Storage.openFileForRead("SLP", "/sleep.bmp", file)) {
-    Bitmap bitmap(file, true,
-                  renderer.supportsAbsoluteGrayscale() &&
-                      SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER);
-    if (bitmap.parseHeaders() == BmpReaderError::Ok) {
-      const bool success = renderBitmapSleepScreen(bitmap, file, "/sleep.bmp");
-      file.close();
-      if (success) return;
-    }
-  }
+  if (renderCustomSleepBmp("/sleep.bmp")) return;
 
-  file.close();
   renderDefaultSleepScreen();
 }
 
@@ -813,7 +851,7 @@ void SleepActivity::renderDefaultSleepScreen() const {
   refreshSleepFrame(renderer);
 }
 
-bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, FsFile& file, const std::string& sourcePath) const {
+bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, FsFile& file, const std::string& cachePath) const {
   int x, y;
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
@@ -863,8 +901,7 @@ bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, FsFile& file, const 
 
   renderer.clearScreen();
 
-  const bool hasGreyscale = bitmap.hasGreyscale() &&
-                            SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER;
+  const bool hasGreyscale = sleepBitmapHasGray(bitmap);
 
   // The margin helpers need the rectangle drawBitmap actually covers. It only
   // matches the bitmap size when setDitheredOutputSize() pre-scaled it; otherwise
@@ -915,7 +952,6 @@ bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, FsFile& file, const 
     WorkerTask panelTask;
     if (!panelTask.start(preparePanel, &prep, 4096, "SleepPanel", /*uiCore=*/true)) preparePanel(&prep);
     uint8_t* const planes[] = {lsb.get(), msb.get()};
-    const std::string cachePath = sleepCachePath(renderer, sourcePath, file, true);
     const bool cacheHit = readFrameCache(cachePath, planes, 2, planeBytes);
     bool decoded = cacheHit;
     if (!cacheHit) {
@@ -965,11 +1001,9 @@ bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, FsFile& file, const 
   const bool drawBwFrame = !hasGreyscale || !direct;
   [[maybe_unused]] const unsigned long decodeStartMs = millis();
 
-  std::string bwCachePath;
   uint8_t* const frame[] = {renderer.getFrameBuffer()};
   if (!hasGreyscale) {
-    bwCachePath = sleepCachePath(renderer, sourcePath, file, false);
-    if (readFrameCache(bwCachePath, frame, 1, renderer.getBufferSize())) {
+    if (readFrameCache(cachePath, frame, 1, renderer.getBufferSize())) {
       LOG_INF("SLP", "Sleep cache hit in %lu ms", millis() - decodeStartMs);
       refreshSleepFrame(renderer);
       return true;
@@ -993,7 +1027,7 @@ bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, FsFile& file, const 
 
   if (!hasGreyscale) {
     refreshSleepFrame(renderer);
-    writeFrameCache(bwCachePath, frame, 1, renderer.getBufferSize());  // under the async refresh
+    writeFrameCache(cachePath, frame, 1, renderer.getBufferSize());  // under the async refresh
     return true;
   }
 
@@ -1064,7 +1098,8 @@ void SleepActivity::renderCoverSleepScreen() const {
     Bitmap bitmap(file, absolute, absolute);
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Rendering sleep cover: %s", coverBmpPath.c_str());
-      const bool success = renderBitmapSleepScreen(bitmap, file, coverBmpPath);
+      const bool success = renderBitmapSleepScreen(
+          bitmap, file, sleepCachePath(renderer, coverBmpPath, file, sleepBitmapHasGray(bitmap)));
       file.close();
       if (success) return;
     }

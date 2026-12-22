@@ -980,3 +980,8 @@ STR_FOLDER_SYNC_COUNTS: "Zsynchronizowano: %u · Pominięto: %u · Nieudane pró
 STR_SYNC_SERVER_ERROR_SHORT: "Błąd serwera"
 STR_SYNC_INVALID_DATA_SHORT: "Nieprawidłowe dane synchronizacji"
 STR_SYNC_MORE_FAILURES_FORMAT: "Jeszcze %u nieudanych prób"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Przytrzymanie tekstu"
+STR_ASK: "Zapytaj"
+STR_TEXT_DARKNESS: "Ciemność tekstu"
+STR_DARKER: "Ciemniejszy"

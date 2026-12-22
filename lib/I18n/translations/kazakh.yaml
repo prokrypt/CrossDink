@@ -975,3 +975,8 @@ STR_FOLDER_SYNC_COUNTS: "Синхрондалды: %u · Өткізілді: %u 
 STR_SYNC_SERVER_ERROR_SHORT: "Сервер қатесі"
 STR_SYNC_INVALID_DATA_SHORT: "Синхрондау деректері жарамсыз"
 STR_SYNC_MORE_FAILURES_FORMAT: "Тағы %u сәтсіз әрекет"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Мәтінді ұзақ басу"
+STR_ASK: "Сұрау"
+STR_TEXT_DARKNESS: "Мәтін қоюлығы"
+STR_DARKER: "Қоюырақ"

@@ -974,3 +974,8 @@ STR_FOLDER_SYNC_COUNTS: "Synkronoitu: %u · Ohitettu: %u · Epäonnistuneet yrit
 STR_SYNC_SERVER_ERROR_SHORT: "Palvelinvirhe"
 STR_SYNC_INVALID_DATA_SHORT: "Virheelliset synkronointitiedot"
 STR_SYNC_MORE_FAILURES_FORMAT: "%u muuta epäonnistunutta yritystä"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Tekstin pitkä painallus"
+STR_ASK: "Kysy"
+STR_TEXT_DARKNESS: "Tekstin tummuus"
+STR_DARKER: "Tummempi"

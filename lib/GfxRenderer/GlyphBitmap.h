@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "TextDarkness.h"
+
 // Glyph rasterizer that resolves orientation, clipping and framebuffer
 // addressing once per glyph instead of once per pixel. It has no dependency
 // on GfxRenderer so it can be unit-tested on the host.
@@ -97,19 +99,26 @@ struct InkPaint {
   bool clearBits;
 };
 
-inline InkPaint inkPaint(bool twoBit, Plane plane, bool state) {
+// darkness: textDarkness level. It only moves which source values each gray
+// plane paints, so darker text costs nothing per pixel.
+inline InkPaint inkPaint(bool twoBit, Plane plane, bool state, uint8_t darkness) {
   if (!twoBit) return {0x02, state};
   if (plane == Plane::BW) return {0x0e, state};
-  return {static_cast<uint8_t>(plane == Plane::GrayMSB ? 0x06 : 0x04), false};
+  uint8_t levels = 0;
+  for (uint8_t ink = 1; ink < 3; ++ink) {
+    const uint8_t coverage = textDarkness::coverage(ink, darkness);
+    if (coverage == 2 || (coverage == 1 && plane == Plane::GrayMSB)) levels |= 1u << ink;
+  }
+  return {levels, false};
 }
 
 // Paired: also paint msb (same layout as target.buffer) at the same bit, so one
 // decode fills both gray planes exactly as an LSB pass plus an MSB pass would.
 template <bool Paired>
 inline void drawImpl(const uint8_t* bitmap, int width, int height, bool twoBit, Plane plane, bool state,
-                     const Target& target, Clip clip, uint8_t* msb) {
-  const auto [levels, clearBits] = inkPaint(twoBit, plane, state);
-  [[maybe_unused]] const InkPaint second = Paired ? inkPaint(twoBit, Plane::GrayMSB, state) : InkPaint{};
+                     const Target& target, Clip clip, uint8_t* msb, uint8_t darkness) {
+  const auto [levels, clearBits] = inkPaint(twoBit, plane, state, darkness);
+  [[maybe_unused]] const InkPaint second = Paired ? inkPaint(twoBit, Plane::GrayMSB, state, darkness) : InkPaint{};
   const auto paintPixel = [&](int destination, uint8_t ink) __attribute__((always_inline)) {
     paint(target.buffer, destination, ink, levels, clearBits);
     if constexpr (Paired) paint(msb, destination, ink, second.levels, second.clearBits);
@@ -167,14 +176,14 @@ inline void drawImpl(const uint8_t* bitmap, int width, int height, bool twoBit, 
 }
 
 inline void draw(const uint8_t* bitmap, int width, int height, bool twoBit, Plane plane, bool state,
-                 const Target& target, Clip clip) {
-  drawImpl<false>(bitmap, width, height, twoBit, plane, state, target, clip, nullptr);
+                 const Target& target, Clip clip, uint8_t darkness = 0) {
+  drawImpl<false>(bitmap, width, height, twoBit, plane, state, target, clip, nullptr, darkness);
 }
 
 // Fill the LSB plane (lsb.buffer) and an MSB plane of the same layout in one pass.
 inline void drawGrayPair(const uint8_t* bitmap, int width, int height, bool twoBit, bool state, const Target& lsb,
-                         uint8_t* msb, Clip clip) {
-  drawImpl<true>(bitmap, width, height, twoBit, Plane::GrayLSB, state, lsb, clip, msb);
+                         uint8_t* msb, Clip clip, uint8_t darkness = 0) {
+  drawImpl<true>(bitmap, width, height, twoBit, Plane::GrayLSB, state, lsb, clip, msb, darkness);
 }
 
 }  // namespace glyphBitmap

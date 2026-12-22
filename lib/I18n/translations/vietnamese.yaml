@@ -979,3 +979,8 @@ STR_FOLDER_SYNC_COUNTS: "Đã đồng bộ: %u · Bỏ qua: %u · Lần thử th
 STR_SYNC_SERVER_ERROR_SHORT: "Lỗi máy chủ"
 STR_SYNC_INVALID_DATA_SHORT: "Dữ liệu đồng bộ không hợp lệ"
 STR_SYNC_MORE_FAILURES_FORMAT: "Thêm %u lần thử thất bại"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Nhấn giữ văn bản"
+STR_ASK: "Hỏi"
+STR_TEXT_DARKNESS: "Độ đậm chữ"
+STR_DARKER: "Đậm hơn"

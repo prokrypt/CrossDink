@@ -978,3 +978,8 @@ STR_FOLDER_SYNC_COUNTS: "Синхронізовано: %u · Пропущено:
 STR_SYNC_SERVER_ERROR_SHORT: "Помилка сервера"
 STR_SYNC_INVALID_DATA_SHORT: "Неправильні дані синхронізації"
 STR_SYNC_MORE_FAILURES_FORMAT: "Ще %u невдалих спроб"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Утримання тексту"
+STR_ASK: "Запитувати"
+STR_TEXT_DARKNESS: "Темність тексту"
+STR_DARKER: "Темніше"

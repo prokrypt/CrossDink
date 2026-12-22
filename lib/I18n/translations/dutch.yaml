@@ -975,3 +975,8 @@ STR_FOLDER_SYNC_COUNTS: "Gesynchroniseerd: %u · Overgeslagen: %u · Mislukte po
 STR_SYNC_SERVER_ERROR_SHORT: "Serverfout"
 STR_SYNC_INVALID_DATA_SHORT: "Ongeldige synchronisatiegegevens"
 STR_SYNC_MORE_FAILURES_FORMAT: "Nog %u mislukte pogingen"
+STR_ABOUT_FREEINK_SDK: "FreeInk SDK"
+STR_WORD_HOLD_ACTION: "Tekst ingedrukt houden"
+STR_ASK: "Vragen"
+STR_TEXT_DARKNESS: "Tekstdonkerte"
+STR_DARKER: "Donkerder"
