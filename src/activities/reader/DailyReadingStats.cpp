@@ -53,6 +53,7 @@ uint32_t hashBytes(uint32_t hash, const uint8_t* bytes, size_t size) {
   for (size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * 16777619u;
   return hash;
 }
+std::string counterIdPath() { return directory + "/counter_id.bin"; }
 void monthPath(char* path, uint32_t first, int slot) {
   ReadingStatsDate date;
   readingStatsDateFromDayIndex(first, date);
@@ -154,9 +155,13 @@ bool loadMonth(uint32_t first, uint8_t count, Month& month) {
   return true;
 }
 bool saveMonth(uint32_t first, uint8_t count, Month& month) {
-  if (!Storage.exists(directory.c_str()) && !Storage.mkdir(directory.c_str())) {
-    LOG_ERR("DailyStats", "Cannot create daily stats directory");
-    return false;
+  if (!Storage.exists(directory.c_str())) {
+    if (!Storage.mkdir(directory.c_str())) {
+      LOG_ERR("DailyStats", "Cannot create daily stats directory");
+      return false;
+    }
+    // A new folder starts a new run of counters; a failed ID write keeps the legacy one.
+    StatsStorage::writeCounterId(counterIdPath(), StatsCounterId::create());
   }
   const int target = month.slot == 0 ? 1 : 0;
   const uint32_t generation = month.generation + 1;
@@ -328,6 +333,11 @@ bool write(uint32_t day, const Counter& counter) {
     if (!saveMonth(first, count, month)) return false;
   }
   return true;
+}
+
+bool counterId(StatsCounterId& id) {
+  // Flushed first: the first flush on a card creates the folder and its ID.
+  return useFolder(true) && flush() && StatsStorage::readCounterId(counterIdPath(), id);
 }
 
 bool uploadPending(bool (*upload)(void*, uint32_t, uint32_t), void* context) {

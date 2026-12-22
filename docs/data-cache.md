@@ -16,6 +16,7 @@ CrossInk's `/.crosspoint` is read in place: a `/.crossdink` file or folder that 
 ```text
 .crossdink/
 ├── global_stats_crossink-<mac>.bin     # This reader's all-time reading stats (two slots, + .bak)
+├── global_counter_id_crossink-<mac>.bin # Names these all-time counters on the sync server (+ .bak)
 ├── global_stats_*.damaged  # Unreadable stats slots, set aside before a backup is loaded
 ├── global_stats_dink.bin   # Older builds' all-time stats, read until the first save
 ├── stats_origin.bin        # Which reader recorded the older stats files
@@ -107,6 +108,13 @@ and close a book once, so CrossDink records which reader the existing stats
 belong to. Stats copied before that have no record; the first updated reader to
 use them claims them. Totals already duplicated on the sync server are not
 corrected.
+
+After a new card or a stats reset, this reader's counters start at zero under a
+new ID and the sync server adds them to the history it already has. That needs a
+server that supports counter IDs; on an older one new reading still stays hidden
+until it passes the old totals. When you put a stats file back by hand, also put back
+`global_counter_id_crossink-<mac>.bin` from the same card, or the server may count
+that reading twice.
 
 For binary file layout details, see [File Formats](./file-formats.md).
 

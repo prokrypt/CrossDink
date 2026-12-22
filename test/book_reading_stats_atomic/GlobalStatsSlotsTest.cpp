@@ -166,3 +166,76 @@ TEST_F(GlobalStatsSlotsTest, SlotsThatReadAgainAreNotOverwritten) {
   stats.save();
   EXPECT_EQ(GlobalReadingStats::load().totalSessions, 9U);
 }
+
+// --- Sync counter ID (StatsCounterId.h) ---
+
+namespace {
+StatsCounterId globalId() {
+  StatsCounterId id;
+  EXPECT_TRUE(GlobalReadingStats::counterId(id));
+  return id;
+}
+
+void saveSessions(const uint32_t sessions) {
+  GlobalReadingStats stats = GlobalReadingStats::load();
+  stats.totalSessions = sessions;
+  stats.save();
+}
+}  // namespace
+
+TEST_F(GlobalStatsSlotsTest, ExistingStatsKeepTheLegacyCounterId) {
+  writeLegacy(7);
+  saveSessions(8);  // moves an older build's file to this reader's slots
+  EXPECT_TRUE(globalId().isLegacy());
+  saveSessions(9);
+  EXPECT_TRUE(globalId().isLegacy());
+  EXPECT_EQ(fileSize(LOCAL), 167U);  // the stats file itself is unchanged for older builds
+}
+
+TEST_F(GlobalStatsSlotsTest, FreshCardAndResetStartANewCounterId) {
+  saveSessions(1);
+  const StatsCounterId first = globalId();
+  EXPECT_FALSE(first.isLegacy());
+  saveSessions(2);
+  saveSessions(3);
+  EXPECT_EQ(globalId().bytes, first.bytes);
+
+  ASSERT_TRUE(GlobalReadingStats::resetLocal());
+  const StatsCounterId second = globalId();
+  EXPECT_FALSE(second.isLegacy());
+  EXPECT_NE(second.bytes, first.bytes);
+}
+
+TEST_F(GlobalStatsSlotsTest, ResetCutShortStillStartsANewCounterId) {
+  saveSessions(5);
+  const StatsCounterId first = globalId();
+  ASSERT_TRUE(Storage.remove(LOCAL));  // power lost before the empty stats were written
+  EXPECT_EQ(globalId().bytes, first.bytes);
+  saveSessions(1);
+  EXPECT_NE(globalId().bytes, first.bytes);
+}
+
+TEST_F(GlobalStatsSlotsTest, StatsRestoredFromABackupKeepTheirCounterId) {
+  saveSessions(5);
+  const StatsCounterId id = globalId();
+  g_statsBackup.assign(GlobalReadingStats::CURRENT_FILE_SIZE, 0);
+  g_statsBackup[0] = GlobalReadingStats::CURRENT_FILE_VERSION;
+  g_statsBackup[1] = 4;
+  HalFile file;
+  ASSERT_TRUE(Storage.openFileForWrite("TEST", LOCAL, file));  // empty: unreadable
+  file.close();
+  saveSessions(6);
+  EXPECT_EQ(GlobalReadingStats::load().totalSessions, 6U);
+  EXPECT_EQ(globalId().bytes, id.bytes);
+}
+
+TEST_F(GlobalStatsSlotsTest, UnreadableCounterIdBlocksUploads) {
+  const std::string path = StatsStorage::localPath("/.crossdink/global_counter_id.bin");
+  HalFile file;
+  ASSERT_TRUE(Storage.openFileForWrite("TEST", path, file));
+  const uint8_t junk[21] = {1, 2, 3};
+  file.write(junk, sizeof(junk));
+  file.close();
+  StatsCounterId id;
+  EXPECT_FALSE(GlobalReadingStats::counterId(id));
+}

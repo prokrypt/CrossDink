@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "ReadingStatsUtils.h"
+#include "StatsCounterId.h"
 
 // Cumulative reading statistics across all books, persisted to this reader's
 // /.crossdink/global_stats_<readerId>.bin (two slots, util/StatsStorage.h); an
@@ -29,6 +30,10 @@ struct GlobalReadingStats {
 
   // Checked local export, never includes nearby-device snapshots.
   static bool loadForUpload(GlobalReadingStats& stats);
+
+  // The ID of this reader's all-time counters (global_counter_id_<readerId>.bin; the stats
+  // file has no room for it that older builds would accept). False: unreadable, do not upload.
+  static bool counterId(StatsCounterId& id);
 
   // Returns true when the optional synced stats directory exists.
   static bool hasSyncedStats();

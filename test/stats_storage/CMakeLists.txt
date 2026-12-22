@@ -4,6 +4,7 @@ add_executable(StatsStorageFolderTest
  ${REPO_ROOT}/src/activities/reader/DailyReadingStats.cpp
  ${REPO_ROOT}/src/activities/reader/ReadingSessionJournal.cpp
  ${REPO_ROOT}/src/activities/reader/ReadingStatsUtils.cpp
+ ${REPO_ROOT}/src/activities/reader/StatsCounterId.cpp
  ${REPO_ROOT}/src/sync/SyncFiles.cpp
  ${REPO_ROOT}/lib/uzlib/src/uzlib_checksums.c
 )

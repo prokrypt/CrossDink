@@ -42,6 +42,7 @@ uint32_t secondsOn(const uint8_t day) {
 // What an older build left: its daily folder, holding `seconds` on October 1.
 void olderBuildDaily(const uint32_t seconds) {
   ASSERT_TRUE(DailyReadingStats::write(october(1), {seconds, 0}));
+  ASSERT_TRUE(Storage.remove((LOCAL_DAILY + "/counter_id.bin").c_str()));  // older builds have none
   ASSERT_TRUE(Storage.rename(LOCAL_DAILY.c_str(), LEGACY_DAILY.c_str()));
   Storage.remove(ROOT_CLAIM);
   DailyReadingStats::resetForTest();
@@ -92,6 +93,30 @@ TEST_F(StatsFolders, OlderBuildsFolderIsReadThenMovedByTheFirstWrite) {
   EXPECT_FALSE(Storage.exists(LEGACY_DAILY.c_str()));
   EXPECT_EQ(secondsOn(1), 60u);
   EXPECT_EQ(secondsOn(2), 30u);
+}
+
+TEST_F(StatsFolders, NewDailyCountersGetAnIdAndMovedOnesKeepTheLegacyOne) {
+  olderBuildDaily(60);
+  ASSERT_TRUE(DailyReadingStats::write(october(2), {30, 0}));
+  StatsCounterId id;
+  ASSERT_TRUE(DailyReadingStats::counterId(id));
+  EXPECT_TRUE(id.isLegacy());  // the server already counted these days under it
+
+  Storage.reset();  // a replaced card
+  DailyReadingStats::resetForTest();
+  StatsStorage::forget();
+  ASSERT_TRUE(DailyReadingStats::write(october(1), {60, 0}));
+  ASSERT_TRUE(DailyReadingStats::counterId(id));
+  EXPECT_FALSE(id.isLegacy());
+  const auto first = id;
+  ASSERT_TRUE(DailyReadingStats::write(october(2), {30, 0}));
+  DailyReadingStats::resetForTest();
+  StatsStorage::forget();
+  ASSERT_TRUE(DailyReadingStats::counterId(id));
+  EXPECT_EQ(id.bytes, first.bytes);
+
+  ASSERT_TRUE(Storage.writeFile((LOCAL_DAILY + "/counter_id.bin").c_str(), std::string(5, '\x01')));
+  EXPECT_FALSE(DailyReadingStats::counterId(id));  // unreadable: hold the upload
 }
 
 TEST_F(StatsFolders, AnotherReadersFolderStaysAndIsNotRead) {

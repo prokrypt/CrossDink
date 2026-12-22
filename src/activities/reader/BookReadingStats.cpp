@@ -58,9 +58,9 @@ namespace {
 //
 // Binary layout v6 (75 bytes): v5 fields plus paceFractionMillis at [73-74].
 // This reader's file appends the EPUB reading speed totals (85 bytes): words [75-78],
-// seconds [79-82], samples [83-84]. Still version 6 under the same name: builds that
-// predate them read the first 75 bytes. They cannot order 93-byte slots, so a rollback
-// may come up one save old, never older.
+// seconds [79-82], samples [83-84]; and the sync counter ID (101 bytes): [85-100].
+// Still version 6 under the same name: builds that predate either read the bytes they
+// know. They cannot order longer slots, so a rollback may come up one save old, never older.
 static constexpr uint8_t STATS_FILE_VERSION = 6;
 static constexpr uint8_t STATS_FILE_VERSION_V5 = 5;
 static constexpr uint8_t STATS_FILE_VERSION_V2 = 2;
@@ -73,7 +73,9 @@ static constexpr int STATS_FILE_SIZE_V3 = 16;
 static constexpr int STATS_FILE_SIZE_V4 = 69;
 static constexpr int STATS_FILE_SIZE_V5 = 73;
 static constexpr int STATS_FILE_SIZE_V6 = 75;
-static constexpr int STATS_FILE_SIZE = 85;
+static constexpr int STATS_FILE_SIZE_SPEED = 85;
+static constexpr int STATS_FILE_SIZE = 101;
+static constexpr two_slot::OlderSizes OLDER_SLOT_SIZES = {STATS_FILE_SIZE_SPEED, STATS_FILE_SIZE_V6};
 static_assert(STATS_FILE_SIZE <= two_slot::MAX_PAYLOAD_BYTES, "stats slot exceeds two_slot buffers");
 static constexpr uint16_t MAX_PACE_SAMPLE_COUNT = 1000;
 static constexpr uint8_t FLAG_START_DATE_MANUAL = 1u << 0;
@@ -98,7 +100,10 @@ bool validPaceFraction(const uint8_t* data) {
 
 // The part of a payload this build reads; bytes appended by a newer build are ignored.
 size_t usedSize(const size_t size) {
-  return size >= STATS_FILE_SIZE ? STATS_FILE_SIZE : std::min(size, static_cast<size_t>(STATS_FILE_SIZE_V6));
+  for (const size_t known : {STATS_FILE_SIZE, STATS_FILE_SIZE_SPEED, STATS_FILE_SIZE_V6}) {
+    if (size >= known) return known;
+  }
+  return size;
 }
 
 // Every layout load() understands; anything else falls through to the other slot.
@@ -196,7 +201,7 @@ ReadingStatsDate readDate(const uint8_t* data, const int offset) {
 
 BookReadingStats BookReadingStats::load(const std::string& cachePath) {
   BookReadingStats stats;
-  loadForUpload(cachePath, stats);
+  if (!loadForUpload(cachePath, stats)) stats.counterId = StatsCounterId::create();
   return stats;
 }
 
@@ -210,7 +215,7 @@ bool BookReadingStats::loadForUpload(const std::string& cachePath, BookReadingSt
   const std::string statsPath = localStatsPath(cachePath);
   if (statsPath.empty()) return false;
   int n = static_cast<int>(usedSize(two_slot::read("STATS", statsPath.c_str(), (statsPath + ".bak").c_str(),
-                                                   STATS_FILE_SIZE, isKnownLayout, data, STATS_FILE_SIZE_V6)));
+                                                   STATS_FILE_SIZE, isKnownLayout, data, OLDER_SLOT_SIZES)));
   if (n == 0) {
     n = static_cast<int>(readMigrationSource(cachePath, data));
     if (n == 0) return false;
@@ -268,10 +273,12 @@ bool BookReadingStats::loadForUpload(const std::string& cachePath, BookReadingSt
     }
     stats.paceFractionMillis = readLe16(data, 73);
   }
-  if (n == STATS_FILE_SIZE) {
+  if (n >= STATS_FILE_SIZE_SPEED) {
     const BookReadingSpeed speed{readLe32(data, 75), readLe32(data, 79), readLe16(data, 83)};
     if (speed.isValid()) stats.readingSpeed = speed;
   }
+  if (n == STATS_FILE_SIZE)
+    memcpy(stats.counterId.bytes.data(), data + STATS_FILE_SIZE_SPEED, stats.counterId.bytes.size());
   return true;
 }
 
@@ -388,9 +395,10 @@ bool BookReadingStats::save(const std::string& cachePath) const {
   writeLe32(data, 75, readingSpeed.words);
   writeLe32(data, 79, readingSpeed.seconds);
   writeLe16(data, 83, readingSpeed.samples);
+  memcpy(data + STATS_FILE_SIZE_SPEED, counterId.bytes.data(), counterId.bytes.size());
 
   // Reader exit saves unconditionally; a quick open-and-close writes nothing.
-  return two_slot::write("STATS", statsPath.c_str(), backupPath.c_str(), data, sizeof(data), STATS_FILE_SIZE_V6);
+  return two_slot::write("STATS", statsPath.c_str(), backupPath.c_str(), data, sizeof(data), OLDER_SLOT_SIZES);
 }
 
 bool BookReadingStats::remove(const std::string& cachePath) {

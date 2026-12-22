@@ -14,6 +14,11 @@ class StatsUploadClient {
   // bookCount: zero for non-book requests; otherwise require acknowledgment of every book.
   Result put(const char* endpoint, const char* payload, unsigned bookCount, bool daily = false,
              const char* sessionId = nullptr);
+  enum class Counters : uint8_t { Global, Books };
+  // put() for counter snapshots, which carry counter IDs (StatsCounterId.h). A server from
+  // before counter IDs gets them through the older API, which ignores the IDs. It keeps
+  // getting them there after an update: its IDs would count that reading a second time.
+  Result putCounters(Counters kind, const char* payload, unsigned bookCount, bool daily = false);
   // Bounded extension download to a temporary SD file, closed before returning.
   // Releases TLS before parsing; the caller owns removal of responsePath.
   Result get(const char* endpoint, const char* responsePath, size_t maxBytes);

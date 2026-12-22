@@ -22,6 +22,8 @@
 int StatsUploadClient::lastHttpCode = 0;
 
 namespace {
+constexpr char COUNTERS_API[] = "/api/v1/stats/counters/";
+
 // Only definitive answers update the persisted capability; transient failures keep it.
 void recordMissingApi(const int status) {
   if (status == 404 || status == 405) KOREADER_STORE.setServerSupport(SyncServerSupport::UNSUPPORTED);
@@ -99,7 +101,8 @@ StatsUploadClient::Result StatsUploadClient::put(const char* endpoint, const cha
   // support for the existing stats endpoints. Keep the outbox for an upgrade.
   // The same holds for the title endpoint.
   const bool documents = strcmp(endpoint, "/api/v1/documents") == 0;
-  if (!sessionId && !documents) recordMissingApi(status);
+  const bool counterIds = strncmp(endpoint, COUNTERS_API, sizeof(COUNTERS_API) - 1) == 0;
+  if (!sessionId && !documents && !counterIds) recordMissingApi(status);
   auto failure = [&](Result result) {
     http.end();
     return result;
@@ -112,6 +115,7 @@ StatsUploadClient::Result StatsUploadClient::put(const char* endpoint, const cha
   impl->response[size] = '\0';
   JsonDocument reply;
   if (deserializeJson(reply, impl->response) || !reply["until"].is<uint64_t>() ||
+      (counterIds && (!reply["counter_ids"].is<unsigned>() || reply["counter_ids"].as<unsigned>() != 1)) ||
       (sessionId && (!reply["accepted_session_ids"].is<JsonArray>() || reply["accepted_session_ids"].size() != 1 ||
                      !reply["accepted_session_ids"][0].is<const char*>() ||
                      strcmp(reply["accepted_session_ids"][0].as<const char*>(), sessionId) != 0)) ||
@@ -122,6 +126,23 @@ StatsUploadClient::Result StatsUploadClient::put(const char* endpoint, const cha
   // Only a valid extension reply proves support; a catch-all 200 page does not.
   if (!documents) KOREADER_STORE.setServerSupport(SyncServerSupport::SUPPORTED);
   return Result::Ok;
+}
+
+StatsUploadClient::Result StatsUploadClient::putCounters(const Counters kind, const char* payload,
+                                                         const unsigned bookCount, const bool daily) {
+  const bool books = kind == Counters::Books;
+  const auto support = KOREADER_STORE.getCounterIdSupport();
+  if (support != SyncServerSupport::UNSUPPORTED) {
+    const Result result =
+        put(books ? "/api/v1/stats/counters/books" : "/api/v1/stats/counters/global", payload, bookCount, daily);
+    if (result == Result::Ok) KOREADER_STORE.setCounterIdSupport(SyncServerSupport::SUPPORTED);
+    if (result != Result::Unsupported) return result;
+    // It took IDs before: the older API would count the same reading a second time.
+    if (support == SyncServerSupport::SUPPORTED) return Result::Server;
+  }
+  const Result result = put(books ? "/api/v1/stats/books" : "/api/v1/stats/global", payload, bookCount, daily);
+  if (result == Result::Ok) KOREADER_STORE.setCounterIdSupport(SyncServerSupport::UNSUPPORTED);
+  return result;
 }
 
 StatsUploadClient::Result StatsUploadClient::get(const char* endpoint, const char* responsePath,

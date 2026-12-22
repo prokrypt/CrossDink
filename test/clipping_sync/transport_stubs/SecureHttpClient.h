@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 inline struct TestHeap {
   unsigned free = 45000, largest = 30000;
   unsigned getFreeHeap() const { return free; }
@@ -13,6 +14,8 @@ inline struct TestHttpReply {
   int status = 200;
   bool complete = true, validUrl = true, connected = false;
   unsigned streamedRequests = 0;
+  std::vector<std::string> urls;
+  std::string missing;  // URLs holding this answer 404
 } testHttp;
 namespace freeink {
 class SecureHttpClient {
@@ -21,7 +24,10 @@ class SecureHttpClient {
   void end() { testHttp.connected = false; }
   void setInsecure() {}
   void setTimeout(unsigned) {}
-  bool begin(const std::string&) { return testHttp.validUrl; }
+  bool begin(const std::string& url) {
+    testHttp.urls.push_back(url);
+    return testHttp.validUrl;
+  }
   template <class Value>
   void addHeader(const char*, const Value&) {}
   int GET(const Callback& callback) {
@@ -35,7 +41,9 @@ class SecureHttpClient {
         break;
       }
     }
-    return testHttp.status;
+    return !testHttp.missing.empty() && testHttp.urls.back().find(testHttp.missing) != std::string::npos
+               ? 404
+               : testHttp.status;
   }
   int sendRequest(const char*, const uint8_t*, size_t, const Callback& callback) { return GET(callback); }
   bool responseComplete() const { return complete; }

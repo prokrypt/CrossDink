@@ -5,6 +5,7 @@
 
 #include "BookReadingSpeed.h"
 #include "ReadingStatsUtils.h"
+#include "StatsCounterId.h"
 
 // Per-book reading statistics, persisted to this reader's cachePath/stats_v6_<readerId>.bin
 // (util/StatsStorage.h).
@@ -24,10 +25,11 @@ struct BookReadingStats {
   ReadingStatsDate finishedDate;          // Manual or auto-finished date on X3
   std::array<uint32_t, READING_TIME_BUCKET_COUNT> timeOfDaySeconds{};
   std::array<uint32_t, READING_DAY_OF_WEEK_COUNT> dayOfWeekSeconds{};
+  StatsCounterId counterId;  // Sent with stats uploads
 
   // Loads stats from the newest valid slot of this reader's file, else from the
   // older builds' files this reader owns (unqualified stats_v6/v5/v4 and stats.bin).
-  // Returns default-constructed stats if no compatible file exists. Never writes.
+  // Without a compatible file, returns empty stats with a new counter ID. Never writes.
   static BookReadingStats load(const std::string& cachePath);
 
   // Checked export: false for missing, malformed, or unsupported snapshots.

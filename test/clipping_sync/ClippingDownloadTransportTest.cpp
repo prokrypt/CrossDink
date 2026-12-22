@@ -1,4 +1,5 @@
 #include <HalStorage.h>
+#include <KOReaderCredentialStore.h>
 #include <SecureHttpClient.h>
 #include <gtest/gtest.h>
 
@@ -12,6 +13,7 @@ class ClippingDownloadTransport : public ::testing::Test {
  protected:
   void SetUp() override {
     testHttp = {};
+    testCredentials = {};
     ESP = {};
     Storage.files.clear();
     failBookmarkWriteOpen = failBookmarkSync = failBookmarkClose = false;
@@ -100,4 +102,40 @@ TEST_F(ClippingDownloadTransport, KeepsHttpCodesForFailureDetails) {
   EXPECT_EQ(StatsUploadClient::lastHttpCode, 0);  // never an earlier request's status
   EXPECT_STREQ(StatsUploadClient::formatResult(detail, sizeof(detail), Result::InvalidResponse, 0),
                "Invalid sync data");
+}
+
+TEST_F(ClippingDownloadTransport, CounterUploadsNeedTheServerToConfirmCounterIds) {
+  using Counters = StatsUploadClient::Counters;
+  StatsUploadClient client;
+  testHttp.body = R"({"until":1,"accepted":2})";
+  EXPECT_EQ(client.putCounters(Counters::Books, "{}", 2), Result::InvalidResponse);
+  EXPECT_EQ(testCredentials.counterIds, SyncServerSupport::UNKNOWN);
+  testHttp.body = R"({"until":1,"accepted":2,"counter_ids":1})";
+  EXPECT_EQ(client.putCounters(Counters::Books, "{}", 2), Result::Ok);
+  EXPECT_EQ(testHttp.urls.back(), "https://sync.test/api/v1/stats/counters/books");
+  EXPECT_EQ(testCredentials.counterIds, SyncServerSupport::SUPPORTED);
+  // Gone for a moment: never the older API, which would count the reading twice.
+  testHttp.missing = "/counters/";
+  EXPECT_EQ(client.putCounters(Counters::Books, "{}", 2), Result::Server);
+  EXPECT_EQ(testHttp.urls.size(), 3U);
+  client.close();
+}
+
+TEST_F(ClippingDownloadTransport, OlderServersKeepGettingCountersThroughTheOlderApi) {
+  using Counters = StatsUploadClient::Counters;
+  StatsUploadClient client;
+  testHttp.missing = "/api/";  // no stats API at all: decides nothing about IDs
+  EXPECT_EQ(client.putCounters(Counters::Global, "{}", 0), Result::Unsupported);
+  EXPECT_EQ(testCredentials.counterIds, SyncServerSupport::UNKNOWN);
+  testHttp.missing = "/counters/";
+  testHttp.body = R"({"until":1})";
+  EXPECT_EQ(client.putCounters(Counters::Global, "{}", 0), Result::Ok);
+  EXPECT_EQ(testHttp.urls.back(), "https://sync.test/api/v1/stats/global");
+  EXPECT_EQ(testCredentials.counterIds, SyncServerSupport::UNSUPPORTED);
+  // Also once the server takes IDs: this reading is already in the older counters.
+  testHttp.missing.clear();
+  testHttp.urls.clear();
+  EXPECT_EQ(client.putCounters(Counters::Global, "{}", 0), Result::Ok);
+  EXPECT_EQ(testHttp.urls, std::vector<std::string>{"https://sync.test/api/v1/stats/global"});
+  client.close();
 }

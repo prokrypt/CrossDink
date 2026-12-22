@@ -821,6 +821,7 @@ void XtcReaderActivity::commitReadingStats() {
 void XtcReaderActivity::resetCurrentBookStatsAfterDelete() {
   readingSessionJournal.flush();
   stats = BookReadingStats{};
+  stats.counterId = StatsCounterId::create();
   sessionReadingSeconds = 0;
   dailyReadingSession.reset();
   readingSessionDates.reset();

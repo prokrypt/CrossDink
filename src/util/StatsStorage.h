@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "activities/reader/StatsCounterId.h"
+
 // Reading stats belong to the reader that recorded them, so a copied card does
 // not upload another reader's history as new reading. Each reader keeps its own
 // "<name>_<readerId>" copy (readerId = KOReaderSyncClient::readerId(), the stats
@@ -40,6 +42,11 @@ std::string folderToRead(const std::string& legacyFolder);
 // reader's copy of a name both hold). Writes: call from save and upload paths.
 // Another reader's folder stays as it is. Empty: do not write.
 std::string adoptFolder(const std::string& legacyFolder);
+
+// Counter ID file (StatsCounterId.h) of counters whose own format has no room for
+// one. A missing file reads as the legacy ID; false: unreadable, do not upload.
+bool readCounterId(const std::string& path, StatsCounterId& id);
+bool writeCounterId(const std::string& path, const StatsCounterId& id);
 
 // Drops the cached root claims (the card's content may have changed).
 void forget();
