@@ -216,8 +216,10 @@ class GfxRenderer {
   // no font cache manager.
   std::unique_ptr<GfxRenderer> makeOffscreen(uint8_t* buffer) const;
   void syncOffscreenFrom(const GfxRenderer& source, uint8_t* buffer);
-  // Registers source's fontId here. False for SD card fonts, which stream
-  // glyphs through the source's caches, and for unknown ids.
+  // Registers source's fontId here with every other size of its family, so
+  // getFontIdForSize() picks the size the page was laid out with. False for SD
+  // card fonts, which stream glyphs through the source's caches, and for
+  // unknown ids.
   bool copyFontFrom(const GfxRenderer& source, int fontId);
 
   static constexpr int VIEWABLE_MARGIN_TOP = ScreenInsets{}.edges[0];

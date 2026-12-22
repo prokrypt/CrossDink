@@ -327,13 +327,27 @@ void GfxRenderer::syncOffscreenFrom(const GfxRenderer& source, uint8_t* buffer) 
   fadingFix = source.fadingFix;
 }
 
+// The same grouping getFontIdForSize() searches.
+static bool sameSizeFamily(const EpdFontFamily& a, const EpdFontFamily& b) {
+#if CROSSDINK_SCALABLE_FONTS
+  const auto* scalable = a.getData();
+  if (scalable && scalable->sizeFamily) {
+    const auto* other = b.getData();
+    return other && other->sizeFamily == scalable->sizeFamily;
+  }
+#endif
+  return a.sizeFamilyId() && a.sizeFamilyId() == b.sizeFamilyId();
+}
+
 bool GfxRenderer::copyFontFrom(const GfxRenderer& source, const int fontId) {
   if (source.isSdCardFont(fontId)) return false;
   const auto it = source.fontMap.find(fontId);
   if (it == source.fontMap.end()) return false;
   ruledFontCached_ = false;
-  fontMap.erase(fontId);
-  fontMap.emplace(fontId, it->second);
+  fontMap.insert_or_assign(fontId, it->second);
+  for (const auto& [id, family] : source.fontMap) {
+    if (sameSizeFamily(it->second, family)) fontMap.insert_or_assign(id, family);
+  }
   return true;
 }
 

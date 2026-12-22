@@ -92,6 +92,37 @@ TEST(EpubTextGrayscaleTest, SdFontUsesNearestResidentSizeForPublisherText) {
   EXPECT_EQ(renderer.getFontIdForSize(14, 12), 12);
 }
 
+TEST(EpubTextGrayscaleTest, OffscreenRendererDrawsEveryPublisherTextSize) {
+  fakeheap::reset(true);
+  RasterFont small(12), body(14), heading(20), other(16);
+  HalDisplay display(800, 480);
+  GfxRenderer renderer(display);
+  renderer.begin();
+  renderer.insertFont(12, EpdFontFamily(&small.font).withSize(14, 12));
+  renderer.insertFont(14, EpdFontFamily(&body.font).withSize(14, 14));
+  renderer.insertFont(20, EpdFontFamily(&heading.font).withSize(14, 20));
+  renderer.insertFont(16, EpdFontFamily(&other.font).withSize(16, 16));
+
+  std::vector<uint8_t> buffer(renderer.getBufferSize());
+  const auto offscreen = renderer.makeOffscreen(buffer.data());
+  ASSERT_TRUE(offscreen);
+  ASSERT_TRUE(offscreen->copyFontFrom(renderer, 14));
+  EXPECT_EQ(offscreen->getFontMap().count(16), 0u);  // another family
+
+  for (const uint8_t points : {0, 12, 20}) {
+    BlockStyle style;
+    style.fontSize = points;
+    const TextBlock line({"chapters", "2"}, {0, 180}, {EpdFontFamily::REGULAR, EpdFontFamily::REGULAR}, {}, {}, {}, {},
+                         {}, style);
+    ASSERT_TRUE(line.valid());
+    renderer.clearScreen();
+    line.render(renderer, 14, 20, 20);
+    offscreen->clearScreen();
+    line.render(*offscreen, 14, 20, 20);
+    EXPECT_EQ(0, memcmp(buffer.data(), renderer.getFrameBuffer(), buffer.size())) << "size " << int(points);
+  }
+}
+
 TEST(EpubTextGrayscaleTest, CharacterSpacingMeasuresAndDrawsTheSameGlyphPositions) {
   for (bool sd : {false, true}) {
     fakeheap::reset(true);
