@@ -1,0 +1,4 @@
+add_executable(PluginDrainBudgetTest PluginDrainBudgetTest.cpp)
+target_include_directories(PluginDrainBudgetTest PRIVATE ${REPO_ROOT}/src/util)
+target_link_libraries(PluginDrainBudgetTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(PluginDrainBudgetTest)

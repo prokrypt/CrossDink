@@ -566,6 +566,32 @@ void BookMetadataCache::createSpineEntry(const std::string& href) {
   spineCount++;
 }
 
+namespace {
+constexpr char TOC_SOFT_HYPHEN[] = "\xC2\xAD";
+
+// Compact in one pass; repeated erase() would shift the rest of the title after each break.
+void stripTocSoftHyphens(std::string& title, const size_t firstBreak) {
+  size_t out = firstBreak;
+  for (size_t in = firstBreak + 2; in < title.size();) {
+    if (title[in] == TOC_SOFT_HYPHEN[0] && in + 1 < title.size() && title[in + 1] == TOC_SOFT_HYPHEN[1]) {
+      in += 2;
+    } else {
+      title[out++] = title[in++];
+    }
+  }
+  title.resize(out);
+}
+
+std::string composeTocTitle(const std::string& title) {
+  const auto firstBreak = title.find(TOC_SOFT_HYPHEN);
+  if (firstBreak == std::string::npos) return utf8ComposeNfc(title);
+  std::string cleanTitle(title);
+  stripTocSoftHyphens(cleanTitle, firstBreak);
+  // Compose after stripping so a discretionary break cannot separate a letter from its mark.
+  return utf8ComposeNfc(cleanTitle);
+}
+}  // namespace
+
 void BookMetadataCache::createTocEntry(const std::string& title, const std::string& href, const std::string& anchor,
                                        const uint8_t level) {
   if (!buildMode || !tocFile || !spineFile) {
@@ -608,7 +634,7 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
 
   // Compose the title to NFC at index time so the cache stores precomposed glyphs;
   // device fonts have no combining-mark positioning, so NFD titles render broken.
-  const TocEntry entry(utf8ComposeNfc(title), href, anchor, level, spineIndex);
+  const TocEntry entry(composeTocTitle(title), href, anchor, level, spineIndex);
   if (passOut) {
     writeTocEntryTo(*passOut, entry);
   } else {
@@ -827,7 +853,15 @@ BookMetadataCache::TocEntry BookMetadataCache::getTocEntry(const int index) {
   uint32_t tocEntryPos;
   serialization::readPod(bookFile, tocEntryPos);
   bookFile.seek(tocEntryPos);
-  return readTocEntry(bookFile);
+  TocEntry entry = readTocEntry(bookFile);
+  // Old caches can still contain discretionary hyphens. Fix them at read time
+  // without rewriting the cache or invalidating the reader's saved layout.
+  const auto firstBreak = entry.title.find(TOC_SOFT_HYPHEN);
+  if (firstBreak != std::string::npos) {
+    stripTocSoftHyphens(entry.title, firstBreak);
+    entry.title = utf8ComposeNfc(entry.title);
+  }
+  return entry;
 }
 
 BookMetadataCache::SpineEntry BookMetadataCache::readSpineEntry(HalFile& file) const {
