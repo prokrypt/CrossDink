@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "RecentBooksStore.h"
+#include "TouchRegistry.h"
 #include "UITheme.h"
 #include "components/NoCoverPlaceholder.h"
 
@@ -134,6 +135,8 @@ void HomeCoverSlots::note(const size_t index, const int slotWidth, const int slo
 }
 
 bool HomeCoverSlots::paintFramed(fui::DrawTarget& target, const fui::Rect rect, const size_t index) {
+  TouchRegistry::getInstance().add(Rect{rect.x, rect.y, rect.width, rect.height}, static_cast<int>(index),
+                                   TouchRegistry::Cover);
   constexpr int16_t SHADOW_OFFSET = 2;
   const auto ink = fui::Paint::solid(fui::Color::Black);
   target.fill(fui::Rect{rect.right(), static_cast<int16_t>(rect.y + SHADOW_OFFSET), SHADOW_OFFSET, rect.height}, ink);

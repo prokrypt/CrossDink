@@ -48,6 +48,10 @@ struct Host {
 // Runs the book actions Library and File browser share. Returns false for any other
 // action, which the host handles itself.
 bool runSharedAction(FileBrowserAction action, const std::string& fullPath, const std::string& title, const Host& host);
+// Asks for a new name and renames the file with its reading state. onRenamed gets the new path.
+void promptRenameFile(const Host& host, const std::string& fullPath, std::function<void(const std::string&)> onRenamed);
+// Deletes a file with its cache, bookmarks and Recents entry.
+bool deleteFile(const std::string& fullPath);
 // Sync Book from a book list (EPUB or XTC): the sync screen to open over the
 // list, or Sync Server settings when no account is set up.
 std::unique_ptr<Activity> createSyncBookActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,

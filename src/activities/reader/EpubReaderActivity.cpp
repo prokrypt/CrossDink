@@ -2864,6 +2864,7 @@ void EpubReaderActivity::onExit() {
   finishOpenTail();  // closed before the first loop()
   renderer.setSmoothGray(false);
   renderer.setInvertedTextGray(false);
+  renderer.setInvertedImageGray(false);
   joinBuildWorker(/*stop=*/true);
   if (exitingForSleep) {
     // A chapter with little HTML left is committed whole, so the wake opens a finished
@@ -8812,11 +8813,16 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
   // A drawn-ahead frame serves at most this render; any other render may
   // change what the next page should look like.
   clearPrerenderedPage();
+  const bool pageHasImages = page->hasImages();
+  // Night Mode pictures in gray (knob, off): their grays fill in over the held page, without a full-screen flash.
+  // shortcut: off by default, those grays are not calibrated and the picture blinks once when the page is left;
+  // default on once tried on a UC8179 panel.
+  const bool grayInNightMode = KNOBS.darkImageGray && renderer.supportsInvertedImageGray();
   // BW images cover this render only; other screens keep the default mapping.
   struct BwImagesScope {
     explicit BwImagesScope(const uint8_t mode) { DirectPixelWriter::bwImages = mode; }
     ~BwImagesScope() { DirectPixelWriter::bwImages = DirectPixelWriter::BW_IMAGES_OFF; }
-  } bwImagesScope([] {
+  } bwImagesScope([grayInNightMode] {
     switch (SETTINGS.imageRendering) {
       case CrossPointSettings::IMAGES_DISPLAY_BW_DARK:
         return DirectPixelWriter::BW_IMAGES_DARK;
@@ -8827,7 +8833,8 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
       default:
         // Night Mode drops gray on image pages, so gray images would show only
         // their B/W pass (every non-white level black): dither them instead.
-        return SETTINGS.screenInverted ? DirectPixelWriter::BW_IMAGES_DITHER : DirectPixelWriter::BW_IMAGES_OFF;
+        return SETTINGS.screenInverted && !grayInNightMode ? DirectPixelWriter::BW_IMAGES_DITHER
+                                                           : DirectPixelWriter::BW_IMAGES_OFF;
     }
   }());
 #if CROSSDINK_APP_CAP_TOUCH
@@ -8846,10 +8853,11 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     }
   }
 #endif
-  const bool pageHasImages = page->hasImages();
   const bool foregroundBlack = ReaderUtils::readerForegroundBlack();
   bool needsImageGrayscale = pageHasImages && !DirectPixelWriter::bwImages;
-  bool needsTextGrayscale = SETTINGS.textAntiAliasing && foregroundBlack && page->hasText() &&
+  // The gray pass reads these pages' masks as picture levels, so their text gets no AA (as with dithered pictures).
+  const bool nightGrayImages = needsImageGrayscale && SETTINGS.screenInverted;
+  bool needsTextGrayscale = SETTINGS.textAntiAliasing && foregroundBlack && page->hasText() && !nightGrayImages &&
                             !sdFontSystem.fontUsesMonochromeRaster(renderer, fontId, SETTINGS.sdFontFamilyName);
 
   // The page this render shows, as a kept drawing names it (0: never kept).
@@ -9142,14 +9150,17 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
   // only text AA is left, and a per-page flash there is what B/W images are picked to avoid.
   // The full swing owed after open/cover is spent only by a page that runs a gray pass. Held pixels
   // never clean themselves, so a due cadence also swings fully (one balanced flash every N pages).
-  const bool grayImages = pageHasImages && !DirectPixelWriter::bwImages;
+  // Night Mode's gray images always hold: a full swing would flash a page that never flashed.
+  const bool grayImages = pageHasImages && !DirectPixelWriter::bwImages && !nightGrayImages;
   if (updatePanel) {
     PerfLog::noteRenderDrawn();  // the refreshes below block inside render(): split render from ink here
-    renderer.setSmoothGray((SETTINGS.textAntiAliasing == CrossPointSettings::TEXT_AA_SMOOTH || pageHasImages) &&
-                           !grayImages && !smoothFullSwingPending && !grayCadenceDue);
-    // Night mode: text AA only. Image pages keep their polarity-preserved B/W
-    // images and no gray, as before (the panel-polarity fold would negate them).
+    renderer.setSmoothGray(nightGrayImages ||
+                           ((SETTINGS.textAntiAliasing == CrossPointSettings::TEXT_AA_SMOOTH || pageHasImages) &&
+                            !grayImages && !smoothFullSwingPending && !grayCadenceDue));
+    // Night mode: text AA or gray images. Image pages with B/W images run no
+    // gray (the panel-polarity fold would negate their masks).
     renderer.setInvertedTextGray(!pageHasImages);
+    renderer.setInvertedImageGray(nightGrayImages);
     if (needsAnyGrayscale) smoothFullSwingPending = false;
   }
   if (grayCadenceDue) {
@@ -9186,7 +9197,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     if (needsImageGrayscale) {
       // UC8179 leaves its direct gray with a balanced DU paint of every pixel,
       // which clears the residue: a forced Half there is only an extra flash.
-      if (!renderer.shouldSkipImageBlanking()) pagesUntilFullRefresh = 1;
+      if (!renderer.shouldSkipImageBlanking() && !nightGrayImages) pagesUntilFullRefresh = 1;
       grayImageOnPanel = {currentSpineIndex, section ? section->currentPage : -1, imgX, imgY, imgW, imgH};
     }
   };
@@ -9197,7 +9208,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     // Keep the legacy blank/base sequence unless the controller can transition
     // directly to the complete image base.
     if (hasImageBox) {
-      const bool directImageBase = renderer.shouldSkipImageBlanking();
+      const bool directImageBase = renderer.shouldSkipImageBlanking() || nightGrayImages;
       // Redrawing the page whose image gray is already on the panel (an overlay
       // closed over it) meets the same residue under the same image: no cleanup.
       const GrayImageOnPanel thisPage{currentSpineIndex, section ? section->currentPage : -1, imgX, imgY, imgW, imgH};
@@ -9241,7 +9252,8 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
       }
       // B/W images leave no gray residue to schedule a cleanup, so the page
       // counts toward the cadence like a text page (and as it does with AA off).
-      if (!grayImages && !cleanBase) pagesUntilFullRefresh--;
+      // So do held Night Mode ones, but not their redraws (below 0 means a manual Refresh).
+      if (!grayImages && !cleanBase && !(nightGrayImages && sameGrayImage)) pagesUntilFullRefresh--;
     } else {
       renderer.displayBuffer(ReaderUtils::cleanupRefreshMode(pagesUntilFullRefresh));
       pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();

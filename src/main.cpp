@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <BitmapHelpers.h>
 #include <BoardConfig.h>
 #include <CrossDinkHalFrontlight.h>
 #include <Epub/blocks/ImageBlock.h>
@@ -2227,6 +2228,7 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, c
   }
   bootPhase("probe");
   display.finishBegin(seamless);
+  display.imageGrayLevels(imageGrayLevels);
   // A Full first paint (the splash): the panel temperature converts while setup()
   // continues, instead of holding BUSY ~106 ms after that refresh.
   if (!seamless) display.startTemperatureRead();
