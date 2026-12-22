@@ -103,6 +103,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - The plugin picker shows each installed plugin's version, and the Plugin Hub recognizes plugins copied to the card by hand.
 - The EPUB reader menu can make a book's own reader settings the defaults for all books, with **Settings > Set as Default Reader Settings**.
 - Debug builds have a Goodies knob, `darkImageGray` (off by default), that shows EPUB pictures in four grays in Dark Mode on X4 Pro units with the UC8179 panel, without a full-screen flash.
+- Hold a book cover on Home to open that book's action menu (touch readers).
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
