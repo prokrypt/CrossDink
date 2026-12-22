@@ -3517,8 +3517,10 @@ static void loopPass() {
     const uint32_t bufferSize = display.getBufferSize();
     logSerial.printf("SCREENSHOT_START:%" PRIu32 "\n", bufferSize);
     uint8_t* buf = display.getFrameBuffer();
-    logSerial.write(buf, bufferSize);
-    logSerial.printf("SCREENSHOT_END\n");
+    // A stalled host can cause a short write. Only mark a complete frame.
+    if (logSerial.write(buf, bufferSize) == bufferSize) {
+      logSerial.printf("SCREENSHOT_END\n");
+    }
   }
 
   // Notify the active activity before global shortcut and gesture routes consume

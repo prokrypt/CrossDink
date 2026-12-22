@@ -21,6 +21,7 @@
 
 #include "BookLoadingFeedback.h"
 #include "BookPageEstimate.h"
+#include "BookReadingSpeed.h"
 #include "BookReadingStats.h"
 #include "BookmarkStore.h"
 #include "DailyReadingStats.h"
@@ -250,6 +251,10 @@ class EpubReaderActivity final : public Activity {
   uint16_t sessionPaceSampleCount = 0;
   BookPageEstimate bookPageEstimate;
   StableReadingPace stableReadingPace;
+  BookReadingSpeed sessionReadingSpeed;  // since this opening of the book; the book's totals are in stats
+  ReadingSpeedPageWords readingSpeedPageWords;
+  bool readingSpeedContinuation = false;
+  bool readingSpeedWarmupPending = true;
   // A display fallback while fresh text pace or chapter density is unavailable.
   mutable uint32_t lastBookTimeLeftSeconds = 0;
   mutable uint32_t lastChapterTimeLeftSeconds = 0;

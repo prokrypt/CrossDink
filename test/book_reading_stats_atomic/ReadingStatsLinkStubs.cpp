@@ -11,6 +11,7 @@ void ReadingStatsDate::clear() {
 }
 
 bool ReadingStatsDateTime::isValid() const { return date.isValid(); }
+float readingPagesPerMinute(uint32_t, uint32_t) { return 0.0f; }
 uint16_t readingSpanDaysElapsed(const ReadingStatsDate&, const ReadingStatsDate&) { return 0; }
 void addSecondsToReadingStatsDateTime(ReadingStatsDateTime&, uint32_t) {}
 
