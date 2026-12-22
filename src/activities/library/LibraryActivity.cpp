@@ -1632,19 +1632,7 @@ void LibraryActivity::render(RenderLock&&) {
 void LibraryActivity::promptDeleteBook(const RecentBook& book) {
   const std::string path = book.path;
   auto handler = [this, path](const ActivityResult& res) {
-    if (res.isCancelled) {
-      return;
-    }
-
-    BookActions::clearFileMetadata(path);
-    if (!Storage.remove(path.c_str())) {
-      LOG_ERR("LIB", "Failed to delete file: %s", path.c_str());
-      return;
-    }
-
-    library::invalidateLibraryIndex();
-    RECENT_BOOKS.removeByPath(path);
-    reloadAfterBookAction();
+    if (!res.isCancelled && BookActions::deleteFile(path)) reloadAfterBookAction();
   };
 
   const std::string heading = tr(STR_DELETE) + std::string("? ");

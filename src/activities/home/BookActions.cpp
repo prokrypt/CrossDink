@@ -7,8 +7,11 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <LibraryBuilder.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <SdCardFontSystem.h>
+#include <Utf8.h>
 #include <Xtc.h>
 #include <ZipFile.h>
 
@@ -21,6 +24,7 @@
 #include "RecentBookProgress.h"
 #include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
+#include "activities/boot_sleep/ImageFolderIndex.h"
 #include "activities/network/StatsUploadActivity.h"
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/BookStatsActivity.h"
@@ -30,6 +34,7 @@
 #include "activities/reader/ReaderExitSave.h"
 #include "activities/settings/KOReaderSettingsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "activities/util/OptionPopupActivity.h"
 #include "components/Toast.h"
 #include "components/UITheme.h"
@@ -403,6 +408,74 @@ bool runSharedAction(const FileBrowserAction action, const std::string& fullPath
     default:
       return false;
   }
+}
+
+void promptRenameFile(const Host& host, const std::string& fullPath,
+                      std::function<void(const std::string&)> onRenamed) {
+  constexpr size_t NAME_BUFFER_SIZE = 500;
+  const std::string entry = fullPath.substr(fullPath.find_last_of('/') + 1);
+  const size_t dot = entry.rfind('.');
+  const std::string extension = dot == std::string::npos ? std::string{} : entry.substr(dot);
+  if (entry.size() <= extension.size() || extension.size() + 1 >= NAME_BUFFER_SIZE) {
+    LOG_ERR("BookActions", "Invalid rename source: %s", entry.c_str());
+    return;
+  }
+
+  const std::string initialStem = utf8ComposeNfc(entry.substr(0, entry.size() - extension.size()));
+  const size_t maxStemLength = NAME_BUFFER_SIZE - extension.size() - 1;
+  host.open(makeUniqueNoThrow<KeyboardEntryActivity>(host.renderer, host.mappedInput, tr(STR_RENAME), initialStem,
+                                                     maxStemLength, InputType::Text, 1),
+            [fullPath, entry, extension, onRenamed = std::move(onRenamed)](const ActivityResult& result) {
+              if (result.isCancelled) return;
+              const auto* keyboardResult = std::get_if<KeyboardResult>(&result.data);
+              if (!keyboardResult) {
+                LOG_ERR("BookActions", "Rename returned an unexpected result");
+                return;
+              }
+              const std::string newEntry = keyboardResult->text + extension;
+              if (newEntry.size() >= NAME_BUFFER_SIZE || !FsHelpers::isSafePathComponent(newEntry)) {
+                LOG_ERR("BookActions", "Invalid rename target: %s", newEntry.c_str());
+                return;
+              }
+              if (newEntry == utf8ComposeNfc(entry)) return;
+
+              const std::string newPath = fullPath.substr(0, fullPath.find_last_of('/') + 1) + newEntry;
+              if (Storage.exists(newPath.c_str())) {
+                LOG_ERR("BookActions", "Rename target already exists: %s", newPath.c_str());
+                return;
+              }
+
+              const auto migration = BookMoveUtils::renameFilePreservingBookState(fullPath, newPath);
+              if (migration != BookMoveUtils::RenameMigrationResult::Success &&
+                  migration != BookMoveUtils::RenameMigrationResult::KeepRenamed) {
+                LOG_ERR("BookActions", "Could not rename file while preserving reader state: %s -> %s",
+                        fullPath.c_str(), newPath.c_str());
+                return;
+              }
+              if (migration == BookMoveUtils::RenameMigrationResult::KeepRenamed) {
+                LOG_ERR("BookActions", "Rename kept new path after incomplete state rollback: %s", newPath.c_str());
+              }
+
+              library::invalidateLibraryIndex();
+              ImageFolderIndex::invalidateForPath(fullPath.c_str());
+              ImageFolderIndex::invalidateForPath(newPath.c_str());
+              sdFontSystem.markRegistryDirtyForPath(fullPath.c_str());
+              sdFontSystem.markRegistryDirtyForPath(newPath.c_str());
+              onRenamed(newPath);
+            });
+}
+
+bool deleteFile(const std::string& fullPath) {
+  library::invalidateLibraryIndex();
+  clearFileMetadata(fullPath);  // before the file goes: the book cache is keyed by its content
+  if (!Storage.remove(fullPath.c_str())) {
+    LOG_ERR("BookActions", "Failed to delete file: %s", fullPath.c_str());
+    return false;
+  }
+  ImageFolderIndex::invalidateForPath(fullPath.c_str());
+  sdFontSystem.markRegistryDirtyForPath(fullPath.c_str());
+  RECENT_BOOKS.removeByPath(fullPath);
+  return true;
 }
 
 }  // namespace BookActions

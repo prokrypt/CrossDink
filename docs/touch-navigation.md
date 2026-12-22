@@ -21,6 +21,7 @@ the indicated direction. The following swipe gestures do not need to start at th
 | Swipe **up**    | **Home menu**    |
 | Swipe **left**  | **Next recent book** |
 | Tap book cover  | Book             |
+| Hold book cover | Book action menu |
 
 On X4 Pro, keep a down-swipe for Settings away from the very top edge. A
 top-edge down-swipe opens the frontlight panel instead, but you can also access settings by tapping the settings icon in that panel.
@@ -44,6 +45,11 @@ outside the panel to close the menu.
 
 When at least two books are in Recent Books, swipe left anywhere on a one-cover
 Lyra, Dashboard, or Minimal Home screen to switch to the other recent book.
+
+### Hold a book cover for its actions
+
+On every Home theme, hold a book cover to open the same action menu as in
+**Browse Files**: rename, delete, reading stats, mark finished, and more.
 
 ## Other touch navigation
 
