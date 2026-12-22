@@ -389,6 +389,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Unreadable reading stats are set aside and the newest backup is loaded instead of starting from zero, and an unreadable saved position is never uploaded to the sync server.
 - Small print, headings and other resized text on a page drawn ahead no longer appear at the body size with missing spaces ("chapters2 through4").
 - Sync Server: after a new SD card or a stats reset, new reading (all-time, per book and daily) adds to the history already on the server instead of staying hidden until it passes the old totals. Needs a server with counter ID support; an older one works as before. All stats and WPM data are kept, also after going back to an older build.
+- Losing power or running out of space during a save no longer loses bookmarks, Wi-Fi networks, OPDS servers, KOReader sign-in, font settings or the last session. A cut-off web or USB upload, WebDAV copy or lookup-history deletion no longer leaves a partial file or drops the old one, and USB Drive stays connected while the computer sleeps as long as the reader is charging.
 
 ### Added
 
