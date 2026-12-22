@@ -28,6 +28,7 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../reader/BookReadingStats.h"
@@ -35,6 +36,7 @@
 #include "../reader/BookStatsTracking.h"
 #include "../reader/DailyReadingStats.h"
 #include "../reader/EpubReaderUtils.h"
+#include "BookActions.h"
 #include "BookmarkStore.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
@@ -51,6 +53,7 @@
 #include "TaskCores.h"
 #include "activities/library/LibraryPrewarm.h"
 #include "activities/reader/KOSyncAuto.h"
+#include "activities/util/ConfirmationActivity.h"
 #include "components/HomeCoverThumbs.h"
 #include "components/KOSyncBadge.h"
 #include "components/ThemePack.h"
@@ -1620,6 +1623,110 @@ void HomeActivity::onUserInput() {
 // does not count. The build task keeps the full CPU clock itself.
 bool HomeActivity::preventAutoSleep() { return LibraryPrewarm::working(); }
 
+#if CROSSDINK_APP_CAP_TOUCH
+bool HomeActivity::handleCoverLongPress() {
+  int x = 0;
+  int y = 0;
+  if (minimalMenuOpen || mappedInput.wasScreenTouchDown(x, y) || !mappedInput.isScreenTouchHeld(x, y)) {
+    heldCoverIndex = -1;
+  }
+  int index = -1;
+  if (!minimalMenuOpen && mappedInput.wasCoverTouchedDown(index)) heldCoverIndex = index;
+  if (heldCoverIndex < 0 || !mappedInput.wasScreenLongPress(x, y)) return false;
+
+  // The book from touch-down: the carousel moves the touched cover before the hold fires.
+  index = std::exchange(heldCoverIndex, -1);
+  mappedInput.suppressCurrentTouchContact();
+  if (coverGridUi) coverGridUi->cancelTouch();
+  if (packHomeUi) packHomeUi->cancelTouch();
+  carouselCoverTouchDownIndex = -1;
+  carouselCoverTouchDownWasSelected = false;
+  showBookActionMenu(static_cast<size_t>(index));
+  return true;
+}
+
+void HomeActivity::openBookDialog(std::unique_ptr<Activity>&& child, ActivityResultHandler handler) {
+  if (!child) {
+    LOG_ERR("HOME", "Cannot allocate book action dialog");
+    return;
+  }
+  LibraryPrewarm::stop(false);  // pushed screens stop Home's loop; don't leave a paused build holding heap
+  startActivityForResult(std::move(child), [this, handler = std::move(handler)](const ActivityResult& result) {
+    RenderLock lock(*this);
+    if (mappedInput.isPressed(MappedInputManager::Button::Confirm)) mappedInput.suppressNextConfirmRelease();
+    if (!result.isCancelled && coverWorker.task) {
+      // Book actions (delete, rename, clear cache) must not race a cover being written. The next Home frame restarts
+      // it.
+      joinCoverWorker(/*cancel=*/true);
+      std::vector<CoverJob>().swap(coverWorker.jobs);
+      recentsLoading = false;
+      recentsLoaded = false;
+    }
+    handler(result);
+    requestUpdate();
+  });
+}
+
+void HomeActivity::reloadAfterBookAction(const std::string& bookPath) {
+  auto home =
+      makeUniqueNoThrow<HomeActivity>(renderer, mappedInput, HomeMenuItem::NONE, HalDisplay::FAST_REFRESH, bookPath);
+  if (!home) {
+    LOG_ERR("HOME", "Cannot reload Home after a book action");
+    return;
+  }
+  activityManager.replaceActivity(std::move(home));
+}
+
+void HomeActivity::showBookActionMenu(const size_t index) {
+  if (index >= recentBooks.size()) return;
+  const std::string path = recentBooks[index].path;
+  const std::string title =
+      recentBooks[index].title.empty() ? path.substr(path.find_last_of('/') + 1) : recentBooks[index].title;
+
+  std::vector<FileBrowserActionActivity::MenuItem> items = BookActions::buildBookActionItems(path, false);
+  items.insert(items.begin(), {FileBrowserAction::Rename, StrId::STR_RENAME});
+  if (BookActions::canSendNearby(path)) {
+    items.push_back({FileBrowserAction::SendNearby, StrId::STR_SEND_NEARBY_BOOK});
+  }
+
+  openBookDialog(makeUniqueNoThrow<FileBrowserActionActivity>(renderer, mappedInput, title, std::move(items)),
+                 [this, path, title](const ActivityResult& result) {
+                   if (result.isCancelled) return;
+                   const auto* choice = std::get_if<FileBrowserActionResult>(&result.data);
+                   if (!choice) {
+                     LOG_ERR("HOME", "Book action result missing");
+                     return;
+                   }
+                   const auto action = static_cast<FileBrowserAction>(choice->action);
+                   // These two screens return without a refresh, and can change what Home shows.
+                   const bool reloadOnClose =
+                       action == FileBrowserAction::ReadingStats || action == FileBrowserAction::SyncProgress;
+                   const BookActions::Host host{
+                       renderer, mappedInput,
+                       [this, path, reloadOnClose](std::unique_ptr<Activity>&& child, ActivityResultHandler handler) {
+                         openBookDialog(std::move(child), [this, path, reloadOnClose, handler = std::move(handler)](
+                                                              const ActivityResult& childResult) {
+                           handler(childResult);
+                           if (reloadOnClose) reloadAfterBookAction(path);
+                         });
+                       },
+                       [this, path] { reloadAfterBookAction(path); }};
+                   if (BookActions::runSharedAction(action, path, title, host)) return;
+                   if (action == FileBrowserAction::Rename) {
+                     BookActions::promptRenameFile(
+                         host, path, [this](const std::string& newPath) { reloadAfterBookAction(newPath); });
+                   } else if (action == FileBrowserAction::Delete) {
+                     openBookDialog(makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput,
+                                                                            tr(STR_DELETE) + std::string("? "), title),
+                                    [this, path](const ActivityResult& confirmation) {
+                                      if (!confirmation.isCancelled && BookActions::deleteFile(path))
+                                        reloadAfterBookAction({});
+                                    });
+                   }
+                 });
+}
+#endif
+
 void HomeActivity::loop() {
   {
     // Home's boot renders read covers, stats and carousel frames from the card;
@@ -1647,6 +1754,10 @@ void HomeActivity::loop() {
   }
 
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
+
+#if CROSSDINK_APP_CAP_TOUCH
+  if (handleCoverLongPress()) return;
+#endif
 
   if (packHomeUi) {
     const int touched = packHomeUi->tappedStop(mappedInput);

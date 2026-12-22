@@ -32,7 +32,6 @@
 #include "activities/reader/EpubReaderActivity.h"
 #include "activities/settings/SettingsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
-#include "activities/util/KeyboardEntryActivity.h"
 #include "activities/util/OptionPopupActivity.h"
 #include "components/CompactHeader.h"
 #include "components/Toast.h"
@@ -43,7 +42,6 @@
 #include "components/icons/listIcons.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "fontIds.h"
-#include "util/BookMoveUtils.h"
 
 namespace fui = freeink::ui;
 
@@ -469,14 +467,7 @@ void FileBrowserActivity::promptDeleteFile(const std::string& fullPath, const st
       return;
     }
 
-    library::invalidateLibraryIndex();
-    BookActions::clearFileMetadata(fullPath);
-    if (!Storage.remove(fullPath.c_str())) {
-      LOG_ERR("FileBrowser", "Failed to delete file: %s", fullPath.c_str());
-      return;
-    }
-    ImageFolderIndex::invalidateForPath(fullPath.c_str());
-    sdFontSystem.markRegistryDirtyForPath(fullPath.c_str());
+    if (!BookActions::deleteFile(fullPath)) return;
 
     if (isPinnedSleepFavorite(fullPath)) {
       unpinSleepFavorite();
@@ -778,7 +769,7 @@ void FileBrowserActivity::showFileActionMenu(const std::string& entry) {
         }
         switch (action) {
           case FileBrowserAction::Rename:
-            startRenameFile(fullPath, entry);
+            BookActions::promptRenameFile(host, fullPath, [this](const std::string& newPath) { onRenamed(newPath); });
             return;
           case FileBrowserAction::Delete:
             promptDeleteFile(fullPath, entry);
@@ -811,69 +802,11 @@ void FileBrowserActivity::showFileActionMenu(const std::string& entry) {
       });
 }
 
-void FileBrowserActivity::startRenameFile(const std::string& fullPath, const std::string& entry) {
-  const std::string extension = getFileExtension(entry);
-  if (entry.size() <= extension.size() || extension.size() + 1 >= NAME_BUFFER_SIZE) {
-    LOG_ERR("FileBrowser", "Invalid rename source: %s", entry.c_str());
-    return;
-  }
-
-  const std::string initialStem = utf8ComposeNfc(entry.substr(0, entry.size() - extension.size()));
-  const size_t maxStemLength = NAME_BUFFER_SIZE - extension.size() - 1;
-  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initialStem,
-                                                           maxStemLength, InputType::Text, 1);
-  if (!keyboard) {
-    LOG_ERR("FileBrowser", "OOM: rename keyboard");
-    return;
-  }
-
-  startActivityForResult(std::move(keyboard), [this, fullPath, entry, extension](const ActivityResult& result) {
-    if (result.isCancelled) return;
-    const auto* keyboardResult = std::get_if<KeyboardResult>(&result.data);
-    if (!keyboardResult) {
-      LOG_ERR("FileBrowser", "Rename returned an unexpected result");
-      return;
-    }
-    renameFile(fullPath, entry, keyboardResult->text, extension);
-  });
-}
-
-void FileBrowserActivity::renameFile(const std::string& oldPath, const std::string& oldEntry,
-                                     const std::string& newStem, const std::string& extension) {
-  const std::string newEntry = newStem + extension;
-  if (newEntry.size() >= NAME_BUFFER_SIZE || !FsHelpers::isSafePathComponent(newEntry)) {
-    LOG_ERR("FileBrowser", "Invalid rename target: %s", newEntry.c_str());
-    return;
-  }
-  if (newEntry == utf8ComposeNfc(oldEntry)) return;
-
-  const std::string parentPath = FsHelpers::extractFolderPath(oldPath);
-  const std::string newPath = (parentPath == "/" ? parentPath : parentPath + "/") + newEntry;
-  if (Storage.exists(newPath.c_str())) {
-    LOG_ERR("FileBrowser", "Rename target already exists: %s", newPath.c_str());
-    return;
-  }
-
-  const auto migration = BookMoveUtils::renameFilePreservingBookState(oldPath, newPath);
-  if (migration != BookMoveUtils::RenameMigrationResult::Success &&
-      migration != BookMoveUtils::RenameMigrationResult::KeepRenamed) {
-    LOG_ERR("FileBrowser", "Could not rename file while preserving reader state: %s -> %s", oldPath.c_str(),
-            newPath.c_str());
-    return;
-  }
-  if (migration == BookMoveUtils::RenameMigrationResult::KeepRenamed) {
-    LOG_ERR("FileBrowser", "Rename kept new path after incomplete state rollback: %s", newPath.c_str());
-  }
-
-  library::invalidateLibraryIndex();
-  ImageFolderIndex::invalidateForPath(oldPath.c_str());
-  ImageFolderIndex::invalidateForPath(newPath.c_str());
-  sdFontSystem.markRegistryDirtyForPath(oldPath.c_str());
-  sdFontSystem.markRegistryDirtyForPath(newPath.c_str());
+void FileBrowserActivity::onRenamed(const std::string& newPath) {
   {
     RenderLock lock(*this);
     loadFilesLocked();
-    selectorIndex = findEntry(newEntry);
+    selectorIndex = findEntry(newPath.substr(newPath.find_last_of('/') + 1));
     if (entryCount() > 0 && selectorIndex >= entryCount()) selectorIndex = entryCount() - 1;
     topIndex = followListSelection(static_cast<int>(selectorIndex), 0, visibleRows, static_cast<int>(entryCount()));
     listNav.reset(static_cast<int>(selectorIndex));
