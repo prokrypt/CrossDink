@@ -101,6 +101,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Estimated reading speed (words per minute) for EPUBs in the book's Reading Stats and on the Dashboard, plus Session WPM and Book WPM items for the reader status bars, on the device and in web settings.
 - **Dark Mode Schedule** (**Settings > Display**) turns Dark Mode on and off at set times. A manual change lasts until the next set time.
 - The plugin picker shows each installed plugin's version, and the Plugin Hub recognizes plugins copied to the card by hand.
+- The EPUB reader menu can make a book's own reader settings the defaults for all books, with **Settings > Set as Default Reader Settings**.
+- Debug builds have a Goodies knob, `darkImageGray` (off by default), that shows EPUB pictures in four grays in Dark Mode on X4 Pro units with the UC8179 panel, without a full-screen flash.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
@@ -248,6 +250,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - About shows storage and memory in decimal units (16 GB, 8.39 MB) and the display controller variant.
 - Sleep settings are named **Time to Auto-Sleep** and **Quick Resume on Auto-Sleep**.
 - reTerminal Sticky reads the SD card at 20 MHz instead of 40 MHz, the speed Seeed's own firmware uses, to keep the card slot cooler on long downloads.
+- Grayscale sleep covers, custom sleep images and the image viewer dither to the gray levels the panel really shows, where they have been measured (X4 Classic, and X4 Pro units with the SSD1677 panel). Pictures keep the shading of the original instead of coming out too dark or too light; other panels look the same as before.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.

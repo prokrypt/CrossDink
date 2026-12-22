@@ -2386,9 +2386,9 @@ void EpubReaderActivity::loadBookReaderSettings() {
   captureReaderSettings(initialBookReaderSettings.readerSettings);
 }
 
-void EpubReaderActivity::saveCurrentBookReaderSettings() {
+bool EpubReaderActivity::saveCurrentBookReaderSettings() {
   if (!epub) {
-    return;
+    return false;
   }
 
   ReaderSettingsSnapshot currentSettings;
@@ -2397,7 +2397,7 @@ void EpubReaderActivity::saveCurrentBookReaderSettings() {
   const bool renderModeEdited =
       currentSettings.epubRenderMode != initialBookReaderSettings.readerSettings.epubRenderMode;
   if (editedMask == 0 && !renderModeEdited) {
-    return;
+    return true;
   }
 
   if (section && section->isBuilding()) {
@@ -2440,7 +2440,7 @@ void EpubReaderActivity::saveCurrentBookReaderSettings() {
   data.autoPageTurnSeconds = lastAutoPageTurnIntervalSeconds;
   data.hasRenderModeOverride = currentSettings.epubRenderMode != static_cast<uint8_t>(EpubRenderMode::CrossDinkDefault);
   data.renderMode = currentSettings.epubRenderMode;
-  if (!saveBookReaderSettingsFile(epub->getCachePath(), data)) return;
+  if (!saveBookReaderSettingsFile(epub->getCachePath(), data)) return false;
 
   bookHasCustomReaderSettings = data.hasCustomReaderSettings;
   bookHasRenderModeOverride = data.hasRenderModeOverride;
@@ -2452,6 +2452,36 @@ void EpubReaderActivity::saveCurrentBookReaderSettings() {
   initialBookReaderSettings.hasRenderModeOverride = data.hasRenderModeOverride;
   initialBookReaderSettings.renderMode = data.renderMode;
   initialBookReaderSettings.readerSettings = currentSettings;
+  return true;
+}
+
+bool EpubReaderActivity::promoteBookReaderSettingsToGlobal() {
+  if (!restoreGlobalReaderSettingsOnExit || bookReaderSettingsSuspendedForGlobalEdit ||
+      !saveCurrentBookReaderSettings()) {
+    return false;
+  }
+
+  if (section && section->isBuilding()) section->releaseBuildFile();
+  // The saved record holds the user's choices even while Safe Mode replaces some of them.
+  BookReaderSettingsData data = loadBookReaderSettingsFile(epub->getCachePath());
+  if (!data.hasCustomReaderSettings) return true;  // the book already follows the defaults
+
+  const ReaderSettingsSnapshot previousGlobals = globalReaderSettingsBeforeBook;
+  applyReaderSettingsOverrides(globalReaderSettingsBeforeBook, data.readerSettings, data.readerSettingsOverrideMask);
+  if (!saveGlobalSettingsPreservingBookOverrides()) {
+    globalReaderSettingsBeforeBook = previousGlobals;
+    return false;
+  }
+
+  // Drop the book's copy only once the defaults are saved; a failure here leaves both, with equal values.
+  data.readerSettingsOverrideMask = 0;
+  data.hasCustomReaderSettings = false;
+  if (!saveBookReaderSettingsFile(epub->getCachePath(), data)) return false;
+
+  bookHasCustomReaderSettings = false;
+  initialBookReaderSettings.hasCustomReaderSettings = false;
+  initialBookReaderSettings.readerSettingsOverrideMask = 0;
+  return true;
 }
 
 void EpubReaderActivity::saveDictionaryFontForBook(const char* familyName, const uint8_t pointSize) {
@@ -2848,6 +2878,7 @@ void EpubReaderActivity::onExit() {
   finishOpenTail();  // closed before the first loop()
   renderer.setSmoothGray(false);
   renderer.setInvertedTextGray(false);
+  renderer.setInvertedImageGray(false);
   joinBuildWorker(/*stop=*/true);
   if (exitingForSleep) {
     // A chapter with little HTML left is committed whole, so the wake opens a finished
@@ -5203,6 +5234,38 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
         }
         resumeReadingPaceTimer("reset_reader_settings_return");
         if (!settingsReset && returnToReaderMenu)
+          openReaderMenu();
+        else
+          requestUpdate();
+      });
+      break;
+    }
+    case EpubReaderMenuAction::SET_BOOK_READER_SETTINGS_AS_DEFAULT: {
+      pauseReadingPaceTimer("default_reader_settings_confirm");
+      auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(
+          renderer, mappedInput, confirmationHeading(StrId::STR_SET_BOOK_READER_SETTINGS_AS_DEFAULT),
+          epub ? epub->getTitle() : std::string{}, true);
+      if (!confirmation) {
+        LOG_ERR("ERS", "Could not allocate default reader settings confirmation");
+        resumeReadingPaceTimer("default_reader_settings_alloc_failed");
+        if (returnToReaderMenu)
+          openReaderMenu();
+        else
+          requestUpdate();
+        break;
+      }
+      startActivityForResult(std::move(confirmation), [this, returnToReaderMenu](const ActivityResult& result) {
+        bool saved = false;
+        if (!result.isCancelled) {
+          RenderLock lock(*this);
+          saved = promoteBookReaderSettingsToGlobal();
+          if (!saved) LOG_ERR("ERS", "Could not save the default reader settings");
+          Toast::show(renderer,
+                      saved ? tr(STR_SAVED_AS_DEFAULT_READER_SETTINGS) : tr(STR_SAVE_DEFAULT_READER_SETTINGS_FAILED),
+                      ReaderUtils::readerForegroundBlack());
+        }
+        resumeReadingPaceTimer("default_reader_settings_return");
+        if (!saved && returnToReaderMenu)
           openReaderMenu();
         else
           requestUpdate();
@@ -8127,12 +8190,9 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
 
     const int renderFontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
-    readingSpeedPageWords =
-        statsTrackingActive && !activeFootnotePreview && readingSpeedHasWordBoundaries(epub->getLanguage())
-            ? countReadingSpeedWords(*p, readingSpeedContinuation)
-            : ReadingSpeedPageWords{};
+    readingSpeedPageWords = {};
     const uint32_t pageStartMs = millis();
-    const bool pageShown = renderContents(std::move(p), renderFontId, layout.marginTop, layout.marginRight,
+    const bool pageShown = renderContents(p.get(), renderFontId, layout.marginTop, layout.marginRight,
                                           layout.marginBottom, layout.marginLeft, /*updatePanel=*/true, prerendered);
     PerfLog::bookOpenStage("page", millis() - pageStartMs);
     PerfLog::bookOpenEnd();
@@ -8168,6 +8228,11 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     if (pageShownAtMs != 0UL) readingSpeedWarmupPending = true;
     pageShownAtMs = activeFootnotePreview ? 0UL : millis();
     startDailyReadingInterval();
+    // Counted once the page is on the panel, so it never delays a turn; a page already being left has no use for it.
+    if (statsTrackingActive && !activeFootnotePreview && !pendingManualPageTurns.hasPending() &&
+        readingSpeedHasWordBoundaries(epub->getLanguage())) {
+      readingSpeedPageWords = countReadingSpeedWords(*p, readingSpeedContinuation);
+    }
   }
   if (!activeFootnotePreview) {
     const int totalPages = section->estimatedTotalPages();
@@ -8211,7 +8276,7 @@ bool EpubReaderActivity::restoreCurrentPageBufferAfterSilentIndex() {
   const ReaderViewportLayout layout = computeReaderViewportLayout(renderer, automaticPageTurnActive);
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
   const int renderFontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
-  return renderContents(std::move(page), renderFontId, layout.marginTop, layout.marginRight, layout.marginBottom,
+  return renderContents(page.get(), renderFontId, layout.marginTop, layout.marginRight, layout.marginBottom,
                         layout.marginLeft, /*updatePanel=*/false);
 }
 
@@ -8755,7 +8820,7 @@ void EpubReaderActivity::prepareCurrentSectionForRelayout() {
   cacheCurrentSectionPosition();
 }
 
-bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fontId, const int orientedMarginTop,
+bool EpubReaderActivity::renderContents(const Page* const page, const int fontId, const int orientedMarginTop,
                                         const int orientedMarginRight, const int orientedMarginBottom,
                                         const int orientedMarginLeft, const bool updatePanel,
                                         const bool usePrerenderedFrame) {
@@ -8763,11 +8828,16 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   // A drawn-ahead frame serves at most this render; any other render may
   // change what the next page should look like.
   clearPrerenderedPage();
+  const bool pageHasImages = page->hasImages();
+  // Night Mode pictures in gray (knob, off): their grays fill in over the held page, without a full-screen flash.
+  // shortcut: off by default, those grays are not calibrated and the picture blinks once when the page is left;
+  // default on once tried on a UC8179 panel.
+  const bool grayInNightMode = KNOBS.darkImageGray && renderer.supportsInvertedImageGray();
   // BW images cover this render only; other screens keep the default mapping.
   struct BwImagesScope {
     explicit BwImagesScope(const uint8_t mode) { DirectPixelWriter::bwImages = mode; }
     ~BwImagesScope() { DirectPixelWriter::bwImages = DirectPixelWriter::BW_IMAGES_OFF; }
-  } bwImagesScope([] {
+  } bwImagesScope([grayInNightMode] {
     switch (SETTINGS.imageRendering) {
       case CrossPointSettings::IMAGES_DISPLAY_BW_DARK:
         return DirectPixelWriter::BW_IMAGES_DARK;
@@ -8778,7 +8848,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
       default:
         // Night Mode drops gray on image pages, so gray images would show only
         // their B/W pass (every non-white level black): dither them instead.
-        return SETTINGS.screenInverted ? DirectPixelWriter::BW_IMAGES_DITHER : DirectPixelWriter::BW_IMAGES_OFF;
+        return SETTINGS.screenInverted && !grayInNightMode ? DirectPixelWriter::BW_IMAGES_DITHER
+                                                           : DirectPixelWriter::BW_IMAGES_OFF;
     }
   }());
 #if CROSSDINK_APP_CAP_TOUCH
@@ -8797,10 +8868,11 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     }
   }
 #endif
-  const bool pageHasImages = page->hasImages();
   const bool foregroundBlack = ReaderUtils::readerForegroundBlack();
   bool needsImageGrayscale = pageHasImages && !DirectPixelWriter::bwImages;
-  bool needsTextGrayscale = SETTINGS.textAntiAliasing && foregroundBlack && page->hasText() &&
+  // The gray pass reads these pages' masks as picture levels, so their text gets no AA (as with dithered pictures).
+  const bool nightGrayImages = needsImageGrayscale && SETTINGS.screenInverted;
+  bool needsTextGrayscale = SETTINGS.textAntiAliasing && foregroundBlack && page->hasText() && !nightGrayImages &&
                             !sdFontSystem.fontUsesMonochromeRaster(renderer, fontId, SETTINGS.sdFontFamilyName);
 
   // The page this render shows, as a kept drawing names it (0: never kept).
@@ -9093,14 +9165,17 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   // only text AA is left, and a per-page flash there is what B/W images are picked to avoid.
   // The full swing owed after open/cover is spent only by a page that runs a gray pass. Held pixels
   // never clean themselves, so a due cadence also swings fully (one balanced flash every N pages).
-  const bool grayImages = pageHasImages && !DirectPixelWriter::bwImages;
+  // Night Mode's gray images always hold: a full swing would flash a page that never flashed.
+  const bool grayImages = pageHasImages && !DirectPixelWriter::bwImages && !nightGrayImages;
   if (updatePanel) {
     PerfLog::noteRenderDrawn();  // the refreshes below block inside render(): split render from ink here
-    renderer.setSmoothGray((SETTINGS.textAntiAliasing == CrossPointSettings::TEXT_AA_SMOOTH || pageHasImages) &&
-                           !grayImages && !smoothFullSwingPending && !grayCadenceDue);
-    // Night mode: text AA only. Image pages keep their polarity-preserved B/W
-    // images and no gray, as before (the panel-polarity fold would negate them).
+    renderer.setSmoothGray(nightGrayImages ||
+                           ((SETTINGS.textAntiAliasing == CrossPointSettings::TEXT_AA_SMOOTH || pageHasImages) &&
+                            !grayImages && !smoothFullSwingPending && !grayCadenceDue));
+    // Night mode: text AA or gray images. Image pages with B/W images run no
+    // gray (the panel-polarity fold would negate their masks).
     renderer.setInvertedTextGray(!pageHasImages);
+    renderer.setInvertedImageGray(nightGrayImages);
     if (needsAnyGrayscale) smoothFullSwingPending = false;
   }
   if (grayCadenceDue) {
@@ -9137,7 +9212,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     if (needsImageGrayscale) {
       // UC8179 leaves its direct gray with a balanced DU paint of every pixel,
       // which clears the residue: a forced Half there is only an extra flash.
-      if (!renderer.shouldSkipImageBlanking()) pagesUntilFullRefresh = 1;
+      if (!renderer.shouldSkipImageBlanking() && !nightGrayImages) pagesUntilFullRefresh = 1;
       grayImageOnPanel = {currentSpineIndex, section ? section->currentPage : -1, imgX, imgY, imgW, imgH};
     }
   };
@@ -9148,7 +9223,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     // Keep the legacy blank/base sequence unless the controller can transition
     // directly to the complete image base.
     if (hasImageBox) {
-      const bool directImageBase = renderer.shouldSkipImageBlanking();
+      const bool directImageBase = renderer.shouldSkipImageBlanking() || nightGrayImages;
       // Redrawing the page whose image gray is already on the panel (an overlay
       // closed over it) meets the same residue under the same image: no cleanup.
       const GrayImageOnPanel thisPage{currentSpineIndex, section ? section->currentPage : -1, imgX, imgY, imgW, imgH};
@@ -9192,7 +9267,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
       }
       // B/W images leave no gray residue to schedule a cleanup, so the page
       // counts toward the cadence like a text page (and as it does with AA off).
-      if (!grayImages && !cleanBase) pagesUntilFullRefresh--;
+      // So do held Night Mode ones, but not their redraws (below 0 means a manual Refresh).
+      if (!grayImages && !cleanBase && !(nightGrayImages && sameGrayImage)) pagesUntilFullRefresh--;
     } else {
       renderer.displayBuffer(ReaderUtils::cleanupRefreshMode(pagesUntilFullRefresh));
       pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();

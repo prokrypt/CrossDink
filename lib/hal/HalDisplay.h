@@ -191,6 +191,11 @@ class HalDisplay {
   void setSmoothGray(bool smooth);
   // Night mode: let text AA run on the inverted panel (UC8179 only; others ignore it).
   void setInvertedTextGray(bool enabled);
+  // Night mode: gray masks are pictures in their own polarity, no text AA (UC8179 only).
+  bool supportsInvertedImageGray() const;
+  void setInvertedImageGray(bool enabled);
+  // How light the panel's four image gray levels look, 0-255 (even unless measured).
+  void imageGrayLevels(uint8_t levels[4]) const;
   // UC8179: Fast diffs against the true on-screen frame (and the driver runs its
   // clean waveform itself when that frame is unknown), so a screen change needs
   // no separate cleanup refresh.

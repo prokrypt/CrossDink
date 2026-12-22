@@ -81,6 +81,33 @@ TEST(AbsoluteGrayscale, ImageQuantizersRetainFourEvenLevels) {
   EXPECT_EQ(overlay.processPixel(85, 0), 2);
 }
 
+TEST(AbsoluteGrayscale, ImageLevelsFollowThePanel) {
+  int value = -1;
+  for (int gray = 0; gray < 256; ++gray) {  // even levels: the fixed thresholds they replaced
+    const int level = quantizeImageLevel(gray, value);
+    EXPECT_EQ(level, gray < 43 ? 0 : gray < 128 ? 1 : gray < 213 ? 2 : 3);
+    EXPECT_EQ(value, level * 85);
+  }
+  EXPECT_EQ(imageLevelsCacheSuffix(), "_absolute");
+
+  // A flat 125 on a panel whose light gray looks like 125: only light pixels.
+  // Even levels would mix in white and come out too light.
+  imageGrayLevels[1] = 43;
+  imageGrayLevels[2] = 125;
+  AtkinsonDitherer atkinson(8, true);
+  FloydSteinbergDitherer floyd(8, true);
+  for (int x = 0; x < 8; ++x) {
+    EXPECT_EQ(atkinson.processPixel(125, x), 2);
+    EXPECT_EQ(floyd.processPixel(125, x), 2);
+  }
+  EXPECT_EQ(quantizeImageLevel(83, value), 1);
+  EXPECT_EQ(value, 43);
+  EXPECT_EQ(quantizeImageLevel(190, value), 3);
+  EXPECT_EQ(imageLevelsCacheSuffix(), "_absolute_43_125");
+  imageGrayLevels[1] = 85;
+  imageGrayLevels[2] = 170;
+}
+
 TEST(AbsoluteGrayscale, NonDitheredPngQuantizationUsesFourEvenLevels) {
   EXPECT_EQ(quantizeGrayTo4Level(0), 0);
   EXPECT_EQ(quantizeGrayTo4Level(63), 0);
