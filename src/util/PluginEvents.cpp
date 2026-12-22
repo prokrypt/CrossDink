@@ -7,6 +7,9 @@
 #include <LibraryFileTypes.h>
 #include <Logging.h>
 #include <Memory.h>
+#if defined(ESP_PLATFORM) && !defined(SIMULATOR)
+#include <esp_attr.h>
+#endif
 #ifndef SIMULATOR
 #include <esp_random.h>
 #else
@@ -59,6 +62,12 @@ struct Subscriber {
   uint8_t connectMask = 0;                                // events whose handler declares "connect": true
 };
 Subscriber subscribers[MAX_EVENT_PLUGINS];
+size_t subscriberCount = 0;
+// Keep the next starting point across deep sleep without writing to the SD card.
+#if defined(ESP_PLATFORM) && !defined(SIMULATOR)
+RTC_DATA_ATTR
+#endif
+uint8_t nextSleepSubscriber = 0;
 std::mutex outboxMutex;
 // Set (under the lock, as a scan starts) once a scan ran with plugins enabled: a
 // query during a boot-tail scan then waits on the lock instead of scanning again.
@@ -142,6 +151,8 @@ void refreshSubscriptions() {
     sub.connectMask = connectMask;
     LOG_DBG("PEVT", "%s subscribes mask=0x%02x", sub.name, sub.mask);
   }
+  subscriberCount = slot;
+  if (nextSleepSubscriber >= subscriberCount) nextSleepSubscriber = 0;
 }
 
 bool anySubscriber(const Event e) {
@@ -445,9 +456,14 @@ static void drainQueued(GfxRenderer* renderer, size_t maxEvents, DrainMode mode,
   std::lock_guard<std::mutex> guard(outboxMutex);
   size_t budget = maxEvents;
   const auto canAttempt = [sleepBudget] { return !sleepBudget || sleepBudget->available(millis()); };
-  for (const auto& sub : subscribers) {
-    if (budget == 0 || !canAttempt()) break;
-    if (sub.name[0] == '\0') continue;
+  const size_t first = mode == DrainMode::Sleep ? nextSleepSubscriber : 0;
+  for (size_t visited = 0; visited < subscriberCount; ++visited) {
+    const size_t index = (first + visited) % subscriberCount;
+    if (budget == 0 || !canAttempt()) {
+      if (mode == DrainMode::Sleep) nextSleepSubscriber = static_cast<uint8_t>(index);
+      break;
+    }
+    const auto& sub = subscribers[index];
     const std::string path = outboxPath(sub);
     if (!DownloadFileSwap::recover(path) || !Storage.exists(path.c_str())) continue;
 
