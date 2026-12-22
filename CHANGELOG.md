@@ -253,6 +253,9 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Sleep settings are named **Time to Auto-Sleep** and **Quick Resume on Auto-Sleep**.
 - reTerminal Sticky reads the SD card at 20 MHz instead of 40 MHz, the speed Seeed's own firmware uses, to keep the card slot cooler on long downloads.
 - Grayscale sleep covers, custom sleep images and the image viewer dither to the gray levels the panel really shows, where they have been measured (X4 Classic, and X4 Pro units with the SSD1677 panel). Pictures keep the shading of the original instead of coming out too dark or too light; other panels look the same as before.
+- Menu text (Inter) and the built-in Lexend Deca and Bitter reader fonts are redrawn with sharper, more even strokes and corrected kerning. Books re-paginate once on their next open. New downloadable font packs get the same rendering; installed packs keep theirs.
+- New installs default to Book's Style paragraph alignment with no extra paragraph spacing. Saved global and per-book choices stay as they are.
+- English labels, headings and short status messages use consistent title case on the device and in the web portal.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
