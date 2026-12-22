@@ -292,7 +292,7 @@ Book Cache** does not reset these choices.
 
 - **Reader Screen Margin**: Controls the screen margins in Reading Mode between 5 and 40 pixels in 5-pixel increments.
 
-- **Reader Paragraph Alignment**: Set the alignment of paragraphs; options are "Justified" (default), "Left", "Center", "Right", or "Book's Style".
+- **Reader Paragraph Alignment**: Set the alignment of paragraphs; options are "Justified", "Left", "Center", "Right", or "Book's Style" (default).
 
 - **Publisher Page Numbers**: Show page numbers supplied by the EPUB when the
   book includes them.
@@ -309,7 +309,7 @@ Book Cache** does not reset these choices.
 
 - **Extra Paragraph Spacing**: Set how to handle paragraph breaks:
   - "ON" - Vertical space will be added between paragraphs in Reading Mode
-  - "OFF" - Paragraphs will not have vertical space added; source-defined first-line indentation is shown when available
+  - "OFF" (default) - Paragraphs will not have vertical space added; source-defined first-line indentation is shown when available
 
 - **Reader Dark Mode**, **Embedded Style**, **Images**, **Focus Reading**, and
   **Guide Dots** are directly available from the Reader settings. See
