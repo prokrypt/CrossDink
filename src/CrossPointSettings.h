@@ -13,6 +13,7 @@
 #include <mutex>
 
 #include "ReaderFontSizeStep.h"
+#include "util/DarkModeSchedule.h"
 #include "util/ReaderStatusBarConfig.h"
 
 class CrossPointSettings : public PersistableStore<CrossPointSettings> {
@@ -484,6 +485,13 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Goodies display tests: the user's screenInverted while a test forces Night
   // Mode in RAM (-1: none). A save meanwhile writes this, not the test's value.
   int8_t screenInvertedHeld = -1;
+  // Dark Mode by the clock, in local minutes since midnight.
+  uint8_t darkModeScheduleEnabled = 0;
+  uint16_t darkModeOnAt = DarkModeSchedule::kDefaultOnAt;
+  uint16_t darkModeOffAt = DarkModeSchedule::kDefaultOffAt;
+  // The last switch applied (DarkModeSchedule::latestSwitch), so a manual
+  // change lasts until the next one. Stored beside screenInverted.
+  uint32_t darkModeLastSwitch = 0;
   // Sleep screen cover mode settings
   uint8_t sleepScreenCoverMode = FIT;
   // Sleep screen cover filter

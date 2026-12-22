@@ -242,8 +242,12 @@ bool isWebSettingAvailable(const SettingInfo& setting) {
     return false;
   }
 
+  // Minutes since midnight: only the device's time picker shows them as a time.
+  if (setting.nameId == StrId::STR_DARK_MODE_ON_AT || setting.nameId == StrId::STR_DARK_MODE_OFF_AT) return false;
+
   if (!halClock.isAvailable()) {
     switch (setting.nameId) {
+      case StrId::STR_DARK_MODE_SCHEDULE:
       case StrId::STR_HIDE_CLOCK:
       case StrId::STR_AUTO_BACKUP_STATS:
       case StrId::STR_CLOCK_UTC_OFFSET:

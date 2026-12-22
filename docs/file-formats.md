@@ -869,6 +869,12 @@ bytes, still finds a position in `progress.bin` (at most one save stale).
 offset), written by older firmware through a temp file and a
 `progress.bin` -> `progress.bin.bak` rotation. Still read; replaced on the next save.
 
+When a book is opened with neither slot present, the reader also looks for a
+legacy record in newer CrossPoint firmware's cache folder,
+`/.crosspoint/epub_<std::hash of the path>_<file size>_<packed FAT modification time>/progress.bin`.
+Only the exact file matches, nothing there is written, and the next save goes
+to the slots above.
+
 ## EPUB `progress_percent.bin`
 
 The book's % for Home and Library, so they draw without opening the book.

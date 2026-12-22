@@ -60,6 +60,12 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
                            {0, CrossPointSettings::GHOST_BUSTERS_MAX, 1}, "ghostBusters", StrId::STR_CAT_DISPLAY));
     add(SettingInfo::Toggle(StrId::STR_NIGHT_MODE, &CrossPointSettings::screenInverted, "screenInverted",
                             StrId::STR_CAT_DISPLAY));
+    add(SettingInfo::Toggle(StrId::STR_DARK_MODE_SCHEDULE, &CrossPointSettings::darkModeScheduleEnabled,
+                            "darkModeScheduleEnabled", StrId::STR_CAT_DISPLAY));
+    add(SettingInfo::Value16(StrId::STR_DARK_MODE_ON_AT, &CrossPointSettings::darkModeOnAt,
+                             {0, FrontlightSchedule::kMinutesPerDay - 1, 1}, "darkModeOnAt", StrId::STR_CAT_DISPLAY));
+    add(SettingInfo::Value16(StrId::STR_DARK_MODE_OFF_AT, &CrossPointSettings::darkModeOffAt,
+                             {0, FrontlightSchedule::kMinutesPerDay - 1, 1}, "darkModeOffAt", StrId::STR_CAT_DISPLAY));
     add(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme,
                           {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_MINIMAL, StrId::STR_THEME_DASHBOARD,
                            StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED, StrId::STR_THEME_LYRA_CAROUSEL,
