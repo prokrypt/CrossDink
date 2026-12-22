@@ -240,6 +240,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Focus Reading bolds about half of each word (one letter for short words, at most nine).
 - Smaller firmware: built-in UI font glyph records are packed and identical font tables and icons are stored once.
 - Smaller firmware: the font engine leaves out unused glyph-name, color, SVG and embedded-bitmap support.
+- In landscape, the frontlight schedule time picker shows its number pad beside the time fields.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
@@ -344,6 +345,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Clippings keep authored spaces (including after line-end hyphens and between tracked style fragments) and authored hyphens; Delete is offered while viewing a clipping (Previous button, or a Delete button on touch); text selection handles are easier to grab and follow the finger while the screen refreshes.
 - Plugins get at most four network requests before sleep, take turns when that budget runs out, and the plugin picker scans the SD card once.
 - Reopening an EPUB returns to the exact saved page when several pages start at the same text position, and chapter titles no longer show soft hyphens.
+- Font and dictionary companion downloads retry a failed or corrupt file up to three times instead of failing the whole install, and an OPDS entry's own search link no longer replaces the catalog search.
 
 ### Added
 
