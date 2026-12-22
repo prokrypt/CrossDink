@@ -124,6 +124,7 @@
 #include "util/ButtonNavigator.h"
 #include "util/ButtonShortcutController.h"
 #include "util/CoreLoadLog.h"
+#include "util/DarkModeSchedule.h"
 #include "util/DeviceIdentity.h"
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
@@ -2302,6 +2303,49 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, c
 
 namespace {
 void installFlashDuckRenderWait();
+
+// Display > Dark Mode Schedule. Main task: before the first render at boot,
+// then from the loop. Changes RAM only: a reboot before the next settings save
+// finds the same switch and lands on the same mode, so it costs no SD write.
+void applyDarkModeSchedule(const bool atBoot) {
+  static unsigned long lastCheckMs = 0;
+  if (!SETTINGS.darkModeScheduleEnabled) {
+    SETTINGS.darkModeLastSwitch = 0;  // turning it on applies the current window at once
+    return;
+  }
+  if (!atBoot) {
+    // A minute late is fine once running; a schedule just turned on shows sooner.
+    if (millis() - lastCheckMs < (SETTINGS.darkModeLastSwitch != 0 ? 60000UL : 2000UL)) return;
+    // A display test owns the polarity, and Quick Lock its screen: apply after.
+    if (SETTINGS.screenInvertedHeld >= 0 || buttonShortcutController.isQuickLocked()) return;
+  }
+
+  uint16_t year = 0;
+  uint8_t month = 0, day = 0, hour = 0, minute = 0;
+  uint32_t latest = 0;
+  if (halClock.getDateTime(year, month, day, hour, minute) && year >= 2025) {
+    latest = DarkModeSchedule::latestSwitch(
+        DarkModeSchedule::localMinute(year, month, day, hour, minute,
+                                      LocalClock::offsetQAtUtc(year, month, day, hour, minute)),
+        SETTINGS.darkModeOnAt, SETTINGS.darkModeOffAt);
+  }
+  if (latest != 0 && latest != SETTINGS.darkModeLastSwitch) {
+    const uint8_t dark = DarkModeSchedule::turnsOn(latest) ? 1 : 0;
+    if (dark != SETTINGS.screenInverted) {
+      if (atBoot) {
+        SETTINGS.screenInverted = dark;
+      } else {
+        RenderLock lock(RenderLock::Mode::Try);
+        if (!lock.ownsLock()) return;  // a frame is being drawn; next pass
+        SETTINGS.screenInverted = dark;
+        activityManager.requestUpdate();
+      }
+      LOG_INF("DARK", "Schedule turned Dark Mode %s", dark ? "on" : "off");
+    }
+    SETTINGS.darkModeLastSwitch = latest;
+  }
+  lastCheckMs = millis();
+}
 }  // namespace
 
 void setup() {
@@ -2693,6 +2737,7 @@ void setup() {
       restoreLightOn = false;
     }
   }
+  applyDarkModeSchedule(/*atBoot=*/true);
   Frontlight.releaseAfterWake();
   Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn);
   BatteryLog::lightChanged();  // onBoot ran before the light was set up
@@ -3607,6 +3652,7 @@ static void loopPass() {
     BatteryLog::lightChanged(true);
   }
   updateFlashDuck();
+  applyDarkModeSchedule(/*atBoot=*/false);
   BatteryLog::poll(millis() - lastActivityTime);
   pollLowBatteryWrites();
 

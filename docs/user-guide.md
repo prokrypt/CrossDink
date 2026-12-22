@@ -217,6 +217,12 @@ device model and build.
 
 - **Refresh Frequency**: Set how often the screen does a full refresh while reading to reduce ghosting; options are every 1, 5, 10, 15, or 30 pages.
 
+- **Dark Mode Schedule** (on devices with a real-time clock): Turn **Dark Mode**
+  on and off at set times. Pick **Turn On At** and **Turn Off At** in local time;
+  the window can cross midnight, and equal times switch nothing. A manual change
+  lasts until the next set time. A change that falls during sleep is applied when
+  the device wakes.
+
 - **UI Theme**: Set which UI theme to use:
   - "Classic" - The original CrossDink theme
   - "Minimal" - A minimal theme with a large book cover
