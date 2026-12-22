@@ -27,6 +27,11 @@ presets already include this range and do not need regeneration for this fix.
 The maintained `build-sd-fonts.py` pipeline adds `builtin`, so its existing packs
 also already request these marks.
 
+New font packs use FreeType auto-hinting when generating the bitmaps. Already
+installed packs keep their original rendering until replaced. The catalog
+builder allows `force_autohint: false` for a family that needs FreeType's default
+hinting instead.
+
 ## Installing Fonts
 
 There are three ways to install fonts:

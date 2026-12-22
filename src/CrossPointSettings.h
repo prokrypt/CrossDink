@@ -547,7 +547,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // time-only syncs do not unlock date display with stale RTC date registers.
   uint8_t clockDateHasBeenSynced = 0;
   // Text rendering settings
-  uint8_t extraParagraphSpacing = 1;
+  uint8_t extraParagraphSpacing = 0;
   uint8_t forceParagraphIndents = 0;
   uint8_t textAntiAliasing = TEXT_AA_OFF;
   // Shade of anti-aliased text edges: 0 normal, 1 dark, 2 darker. No effect with text AA off.
@@ -637,7 +637,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t lineHeightPercent = 100;
   uint8_t wordSpacing = 0;
   uint8_t characterSpacing = 5;  // 0..10 represents -5..+5; each step is half a pixel.
-  uint8_t paragraphAlignment = JUSTIFIED;
+  uint8_t paragraphAlignment = BOOK_STYLE;
   // Auto-sleep timeout: an index into SLEEP_TIMEOUT_STEP_MINUTES, SLEEP_TIMEOUT_NEVER_STEP = Never (default
   // 10 min). Legacy sleepTimeoutMinutes and sleepTimeout enum values are migration-only.
   uint8_t sleepTimeoutStep = 5;
