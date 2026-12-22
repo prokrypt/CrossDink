@@ -22,4 +22,22 @@ constexpr bool shouldInitializeSeamlessly(const Resume resume, const bool isUc82
   return resume != Resume::Splash && !(resume == Resume::SplashlessWake && isUc8279X3 && !hasValidFrame);
 }
 
+// Power while the device works behind the sleep screen: the rule of a deep-sleep
+// wake (any press, or the long hold). The press that put it to sleep, still held
+// when the work starts, does not count.
+class PowerWakeWatch {
+ public:
+  constexpr bool wakes(const bool pressed, const unsigned long heldMs, const bool shortPressWakes,
+                       const unsigned long longPressMs) {
+    if (!pressed) {
+      released = true;
+      return false;
+    }
+    return released && (shortPressWakes || heldMs >= longPressMs);
+  }
+
+ private:
+  bool released = false;
+};
+
 }  // namespace SleepWakePolicy

@@ -39,3 +39,17 @@ TEST(SleepWakePolicy, MissingOrWrongSizedFrameIsInvalid) {
   EXPECT_FALSE(SleepWakePolicy::hasValidSavedFrame(/*exists=*/true, kExpectedFrameBytes - 1, kExpectedFrameBytes));
   EXPECT_FALSE(SleepWakePolicy::hasValidSavedFrame(/*exists=*/true, kExpectedFrameBytes + 1, kExpectedFrameBytes));
 }
+
+TEST(PowerWakeWatch, PressThatPutTheDeviceToSleepDoesNotWake) {
+  SleepWakePolicy::PowerWakeWatch watch;
+  EXPECT_FALSE(watch.wakes(/*pressed=*/true, /*heldMs=*/900, /*shortPressWakes=*/true, /*longPressMs=*/400));
+  EXPECT_FALSE(watch.wakes(false, 0, true, 400));
+  EXPECT_TRUE(watch.wakes(true, 1, true, 400));
+}
+
+TEST(PowerWakeWatch, ShortPressWakesOnlyWhenTheSettingSaysSo) {
+  SleepWakePolicy::PowerWakeWatch watch;
+  EXPECT_FALSE(watch.wakes(false, 0, false, 400));
+  EXPECT_FALSE(watch.wakes(true, 399, false, 400));
+  EXPECT_TRUE(watch.wakes(true, 400, false, 400));
+}

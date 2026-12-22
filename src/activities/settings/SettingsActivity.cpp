@@ -27,6 +27,7 @@
 #include "DeviceCapabilities.h"
 #include "FilenameFontSystem.h"
 #include "FontSelectionActivity.h"
+#include "activities/home/FileBrowserActivity.h"
 #include "util/PluginEvents.h"
 #if CROSSDINK_SCALABLE_FONTS
 #include "TtfRenderOptionsActivity.h"
@@ -1576,6 +1577,34 @@ void SettingsActivity::toggleCurrentSetting() {
       case SettingAction::KOReaderSync:
         startActivityForResult(std::make_unique<KOReaderSettingsActivity>(renderer, mappedInput), resultHandler);
         break;
+      case SettingAction::PrepareBooksCharging: {
+        static constexpr StrId OPTIONS[] = {StrId::STR_SELECT_FOLDER, StrId::STR_STATE_OFF};
+        optionPopup.show(StrId::STR_PREPARE_BOOKS_EXPLANATION, OPTIONS,
+                         APP_STATE.chargePreparationFolder.empty() ? 1 : 2, 0, [this](const int idx) {
+                           if (idx == 1) {
+                             APP_STATE.chargePreparationFolder.clear();
+                             APP_STATE.saveToFile();
+                             requestUpdate();
+                             return;
+                           }
+                           auto picker = makeUniqueNoThrow<FileBrowserActivity>(
+                               renderer, mappedInput, APP_STATE.chargePreparationFolder,
+                               FileBrowserActivity::Mode::PickDirectory, StrId::STR_SELECT_FOLDER);
+                           if (!picker) {
+                             LOG_ERR("SET", "Could not allocate folder picker");
+                             return;
+                           }
+                           startActivityForResult(std::move(picker), [this](const ActivityResult& result) {
+                             const auto* path = std::get_if<FilePathResult>(&result.data);
+                             if (result.isCancelled || !path) return;
+                             APP_STATE.chargePreparationFolder = path->path.empty() ? "/" : path->path;
+                             APP_STATE.saveToFile();
+                             requestUpdate();
+                           });
+                         });
+        requestUpdate();
+        return;
+      }
       case SettingAction::Plugins: {
         static constexpr StrId OPTIONS[] = {StrId::STR_ENABLED, StrId::STR_DISABLED, StrId::STR_CANCEL};
         optionPopup.show(StrId::STR_PLUGINS, OPTIONS, 3, SETTINGS.pluginsEnabled ? 0 : 1, [this](const int idx) {
@@ -1832,6 +1861,13 @@ void SettingsActivity::openIdleTimeThresholdPicker() {
 }
 
 std::string SettingsActivity::settingValueText(const SettingInfo& setting) {
+  if (setting.action == SettingAction::PrepareBooksCharging) {
+    const std::string& folder = APP_STATE.chargePreparationFolder;
+    if (folder.empty()) return tr(STR_STATE_OFF);
+    if (folder == "/") return folder;
+    return renderer.truncatedText(renderer.filenameFontId(uiScaleSpec().bodyFontId),
+                                  folder.c_str() + folder.rfind('/') + 1, renderer.getScreenWidth() / 3);
+  }
   if (setting.action == SettingAction::Plugins) return SETTINGS.pluginsEnabled ? tr(STR_ENABLED) : tr(STR_DISABLED);
   if (isPageGestureSettingDisabled(setting)) return tr(STR_DISABLED);
   if (settingShowsNavigationCaret(setting)) return ">";

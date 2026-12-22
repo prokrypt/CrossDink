@@ -980,3 +980,6 @@ STR_FOLDER_SYNC_COUNTS: "Gesynchroniseerd: %u · Overgeslagen: %u · Mislukte po
 STR_SYNC_SERVER_ERROR_SHORT: "Serverfout"
 STR_SYNC_INVALID_DATA_SHORT: "Ongeldige synchronisatiegegevens"
 STR_SYNC_MORE_FAILURES_FORMAT: "Nog %u mislukte pogingen"
+STR_PREPARE_BOOKS_CHARGING: "Boeken voorbereiden tijdens opladen"
+STR_SELECT_FOLDER: "Map selecteren"
+STR_PREPARE_BOOKS_EXPLANATION: "In de slaapstand indexeert de lezer de EPUB-boeken in deze map en de submappen als hij op stroom is aangesloten. Maak de lezer wakker of koppel hem los om te stoppen. Sommige lezers stoppen zodra de accu vol is."

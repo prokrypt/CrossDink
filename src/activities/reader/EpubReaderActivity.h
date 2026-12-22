@@ -836,6 +836,10 @@ class EpubReaderActivity final : public Activity {
   // Used by SleepActivity to prepare the background for the overlay sleep mode.
   // Returns false if the page cannot be loaded (missing cache / file error).
   static bool drawCurrentPageToBuffer(const std::string& filePath, GfxRenderer& renderer);
+  // Prepare Books While Charging: lays out every chapter this book still lacks, with the
+  // settings the reader would open it with, last-read chapter first. Checks stop between
+  // pages; the pages of an unfinished chapter are kept. Returns the chapters it built.
+  static int prepareChapters(const std::string& filePath, GfxRenderer& renderer, const std::atomic<bool>& stop);
   static BookReaderSettingsData readBookReaderSettings(const Epub& epub);
   // Home's tap on the book whose page the reader kept at its last close: inks that page with
   // a deferred Fast refresh before the book loads, so the waveform overlaps the open. The

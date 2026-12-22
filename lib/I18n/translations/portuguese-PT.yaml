@@ -991,3 +991,6 @@ STR_FOLDER_SYNC_COUNTS: "Sincronizados: %u · Ignorados: %u · Tentativas falhad
 STR_SYNC_SERVER_ERROR_SHORT: "Erro do servidor"
 STR_SYNC_INVALID_DATA_SHORT: "Dados de sincronização inválidos"
 STR_SYNC_MORE_FAILURES_FORMAT: "Mais %u tentativas falhadas"
+STR_PREPARE_BOOKS_CHARGING: "Preparar livros durante o carregamento"
+STR_SELECT_FOLDER: "Selecionar pasta"
+STR_PREPARE_BOOKS_EXPLANATION: "Em suspensão e ligado à corrente, o leitor indexa os EPUB desta pasta e das suas subpastas. Para parar, reative o leitor ou desligue o cabo. Alguns leitores param quando a bateria está cheia."

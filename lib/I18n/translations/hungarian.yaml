@@ -980,3 +980,6 @@ STR_FOLDER_SYNC_COUNTS: "Szinkronizálva: %u · Kihagyva: %u · Sikertelen kís�
 STR_SYNC_SERVER_ERROR_SHORT: "Szerverhiba"
 STR_SYNC_INVALID_DATA_SHORT: "Érvénytelen szinkronizálási adatok"
 STR_SYNC_MORE_FAILURES_FORMAT: "Még %u sikertelen kísérlet"
+STR_PREPARE_BOOKS_CHARGING: "Könyvek előkészítése töltés közben"
+STR_SELECT_FOLDER: "Mappa kiválasztása"
+STR_PREPARE_BOOKS_EXPLANATION: "Az áramforráshoz csatlakoztatott olvasó alvó módban indexeli a mappa és az almappái EPUB-könyveit. A leállításhoz ébreszd fel, vagy húzd ki a kábelt. Egyes olvasók teljes töltöttségnél leállítják az indexelést."

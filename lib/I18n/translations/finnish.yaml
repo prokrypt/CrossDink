@@ -979,3 +979,6 @@ STR_FOLDER_SYNC_COUNTS: "Synkronoitu: %u · Ohitettu: %u · Epäonnistuneet yrit
 STR_SYNC_SERVER_ERROR_SHORT: "Palvelinvirhe"
 STR_SYNC_INVALID_DATA_SHORT: "Virheelliset synkronointitiedot"
 STR_SYNC_MORE_FAILURES_FORMAT: "%u muuta epäonnistunutta yritystä"
+STR_PREPARE_BOOKS_CHARGING: "Valmistele kirjat latauksen aikana"
+STR_SELECT_FOLDER: "Valitse kansio"
+STR_PREPARE_BOOKS_EXPLANATION: "Virtalähteeseen kytketty lukulaite indeksoi lepotilassa tämän kansion ja sen alikansioiden EPUB-kirjat. Herätä laite tai irrota johto, niin indeksointi pysähtyy. Osa lukulaitteista lopettaa, kun akku on täynnä."

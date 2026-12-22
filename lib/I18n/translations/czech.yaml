@@ -991,3 +991,6 @@ STR_FOLDER_SYNC_COUNTS: "Synchronizováno: %u · Přeskočeno: %u · Neúspěšn
 STR_SYNC_SERVER_ERROR_SHORT: "Chyba serveru"
 STR_SYNC_INVALID_DATA_SHORT: "Neplatná data synchronizace"
 STR_SYNC_MORE_FAILURES_FORMAT: "Další neúspěšné pokusy: %u"
+STR_PREPARE_BOOKS_CHARGING: "Příprava knih při nabíjení"
+STR_SELECT_FOLDER: "Vybrat složku"
+STR_PREPARE_BOOKS_EXPLANATION: "Uspaná čtečka připojená k napájení indexuje knihy EPUB v této složce a jejích podsložkách. Probuzením nebo odpojením indexování zastavíte. Některé čtečky při plném nabití přestanou indexovat."

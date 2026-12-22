@@ -987,3 +987,6 @@ STR_FOLDER_SYNC_COUNTS: "Synkroniserade: %u · Överhoppade: %u · Misslyckade f
 STR_SYNC_SERVER_ERROR_SHORT: "Serverfel"
 STR_SYNC_INVALID_DATA_SHORT: "Ogiltiga synkroniseringsdata"
 STR_SYNC_MORE_FAILURES_FORMAT: "%u fler misslyckade försök"
+STR_PREPARE_BOOKS_CHARGING: "Förbered böcker under laddning"
+STR_SELECT_FOLDER: "Välj mapp"
+STR_PREPARE_BOOKS_EXPLANATION: "När läsaren är i viloläge och ansluten till ström indexerar den EPUB-böckerna i den här mappen och dess undermappar. Väck läsaren eller dra ur kabeln för att avbryta. Vissa läsare slutar när batteriet är fulladdat."

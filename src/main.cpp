@@ -77,6 +77,7 @@
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/RenderLock.h"
+#include "activities/boot_sleep/ChargingBookPreparation.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "activities/browser/OpdsPageCache.h"
 #include "activities/home/BookActions.h"
@@ -458,8 +459,12 @@ struct RetainedPanelFrame {
   uint8_t bytes[CAPACITY];
 };
 EXT_RAM_NOINIT_ATTR RetainedPanelFrame retainedPanelFrame;
+// Set once the framebuffer or the driver no longer tells what the glass shows
+// (panel in deep sleep): the restart keeps what was decided before that.
+static bool panelFrameDecided = false;
 
 static void retainPanelFrame() {
+  if (panelFrameDecided) return;
   retainedPanelFrame.magic = 0;
   const uint8_t* frame = display.getFrameBuffer();
   const size_t size = display.getBufferSize();
@@ -511,6 +516,7 @@ static void seedRetainedPanelFrame() {
   LOG_INF("MAIN", "Retained panel frame %s; first paint %s", seeded ? "loaded" : "unused", seeded ? "fast" : "full");
 }
 #else
+static bool panelFrameDecided = false;
 static void retainPanelFrame() {}
 static bool retainedPanelFramePresent() { return false; }
 static constexpr bool retainedPanelFrameSeeded = false;
@@ -1754,11 +1760,14 @@ static void pollLowBatteryWrites() {
 // Sleep entry has no task watchdog: a wait that never returns leaves the device
 // dark and deaf to the power button until a reset (seen once on 1001aa, cause
 // unknown). After 30 s, log the step it stuck in (PSRAM ring survives the
-// reset) and reset. Idempotent; deep sleep or a restart ends it.
+// reset) and reset. Idempotent; deep sleep or a restart ends it, and charging
+// preparation pauses it.
+#ifndef SIMULATOR
+static esp_timer_handle_t sleepGuard = nullptr;
+#endif
 static void armSleepGuard() {
 #ifndef SIMULATOR
-  static esp_timer_handle_t guard = nullptr;
-  if (guard != nullptr) return;
+  if (sleepGuard != nullptr) return;
   const esp_timer_create_args_t args = {
       .callback =
           [](void*) {
@@ -1774,7 +1783,7 @@ static void armSleepGuard() {
       .name = "sleepGuard",
       .skip_unhandled_events = true,
   };
-  if (esp_timer_create(&args, &guard) != ESP_OK || esp_timer_start_once(guard, 30 * 1000 * 1000) != ESP_OK) {
+  if (esp_timer_create(&args, &sleepGuard) != ESP_OK || esp_timer_start_once(sleepGuard, 30 * 1000 * 1000) != ESP_OK) {
     LOG_ERR("SLP", "sleep guard not armed");
   }
 #endif
@@ -2029,6 +2038,72 @@ static void restartInsteadOfSleep(const int lightOn = -1) {
 }
 #endif
 
+// Whether the light comes on with this start: the state it had, or the Restore on
+// Wake and schedule settings after a sleep.
+static bool lightOnAtStart(const bool preserveLight, const bool wasLightOn) {
+  if (FrontlightSchedule::shouldApplyOnWakeSchedule(preserveLight, SETTINGS.frontlightRestoreOnWake != 0, wasLightOn) &&
+      FrontlightSchedule::hasCompleteWindow(SETTINGS.frontlightScheduleEnabled != 0, SETTINGS.frontlightScheduleStart,
+                                            SETTINGS.frontlightScheduleEnd)) {
+    uint8_t utcHour = 0;
+    uint8_t utcMinute = 0;
+    if (!halClock.getTime(utcHour, utcMinute)) return false;
+    const uint16_t localTimeOfDay =
+        FrontlightSchedule::localTimeOfDay(utcHour, utcMinute, LocalClock::currentOffsetQ());
+    return FrontlightSchedule::containsTimeOfDay(SETTINGS.frontlightScheduleStart, SETTINGS.frontlightScheduleEnd,
+                                                 localTimeOfDay);
+  }
+  return FrontlightSchedule::shouldRestoreLightOnStart(preserveLight, SETTINGS.frontlightRestoreOnWake != 0,
+                                                       wasLightOn);
+}
+
+#ifndef SIMULATOR
+// Prepare Books While Charging is on: a charger plugged in during deep sleep
+// starts it. Checked before that wake pays for a card mount.
+static RTC_DATA_ATTR bool chargePreparationArmed = false;
+
+// Prepares books behind the sleep screen, with the panel already asleep. Returns
+// when done or off external power; a Power press restarts into the woken reader.
+static void prepareBooksWhileCharging() {
+  setSleepStep("book preparation");
+  if (sleepGuard != nullptr) {
+    esp_timer_stop(sleepGuard);
+    esp_timer_delete(sleepGuard);
+    sleepGuard = nullptr;
+  }
+  if (ChargingBookPreparation::run(renderer) == ChargingBookPreparation::Result::PowerPressed) {
+    restartInsteadOfSleep(lightOnAtStart(/*preserveLight=*/false, SETTINGS.frontlightOn != 0) ? 1 : 0);
+  }
+  armSleepGuard();
+}
+
+void setupDisplayAndFonts(bool seamless, bool loadReaderResources, bool useReaderRenderStack);
+
+// The charger woke the device: load just what the layout needs and leave the
+// sleep screen on the glass.
+static void prepareBooksOnChargeWake() {
+  if (!chargePreparationArmed || !gpio.isUsbConnected()) return;
+  disarmBootGuard();
+  if (!Storage.begin()) {
+    LOG_ERR("CHG", "Card not mounted; no preparation");
+    return;
+  }
+  HeldWrites::begin();
+  SETTINGS.loadFromFile();
+  Storage.installDateTimeCallback(LocalClock::offsetQAtUtc);
+  APP_STATE.loadFromFile();
+  if (ChargingBookPreparation::enabled()) {
+    UITheme::getInstance().reload();
+    setupDisplayAndFonts(/*seamless=*/true, /*loadReaderResources=*/true, /*useReaderRenderStack=*/true);
+    // The framebuffer is not the sleep screen, so a wake starts with a clean first paint.
+    discardRetainedPanelFrame();
+    panelFrameDecided = true;
+    display.deepSleep();
+    prepareBooksWhileCharging();
+  }
+  Storage.shutdown();
+}
+#endif
+
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout, bool powerOff) {
   // Deep sleep powers PSRAM down and would lose a running macro: any sleep
@@ -2139,18 +2214,30 @@ void enterDeepSleep(bool fromTimeout, bool powerOff) {
 #endif
     // Last chance to sample: startDeepSleep() cuts the SD rail on X3, so nothing
     // can be written again until the next wake.
-    runBootTail(true);
-    confirmNewFirmware(true);
-    BatteryDiagnosticLog::record(BatteryDiagnosticLog::Event::Sleep, BoardConfig::ACTIVE.name);
-    BatteryLog::onSleep(fromTimeout ? "idle-timeout" : (powerOff ? "power-off" : "request"));
+    const auto closeStorage = [&] {
+      runBootTail(true);
+      confirmNewFirmware(true);
+      BatteryDiagnosticLog::record(BatteryDiagnosticLog::Event::Sleep, BoardConfig::ACTIVE.name);
+      BatteryLog::onSleep(fromTimeout ? "idle-timeout" : (powerOff ? "power-off" : "request"));
 #if CROSSDINK_PERF_LOG && !defined(SIMULATOR)
-    HalStorage::logSdSummary("sleep");  // before SleepLog copies the log ring to SD
+      HalStorage::logSdSummary("sleep");  // before SleepLog copies the log ring to SD
 #endif
-    SleepLog::onSleep();
-    // All sleep-time file writes are complete. Stop SDMMC before the power path
-    // cuts peripheral rails and isolates the bus pads; SPI boards are a no-op.
-    setSleepStep("storage shutdown");
-    Storage.shutdown();
+      SleepLog::onSleep();
+      // All sleep-time file writes are complete. Stop SDMMC before the power path
+      // cuts peripheral rails and isolates the bus pads; SPI boards are a no-op.
+      setSleepStep("storage shutdown");
+      Storage.shutdown();
+    };
+#ifdef SIMULATOR
+    closeStorage();
+#else
+    chargePreparationArmed = !powerOff && ChargingBookPreparation::enabled();
+    if (chargePreparationArmed) powerManager.wakeOnChargeChange = true;
+    const bool prepareBooks =
+        chargePreparationArmed && !wallpaperChordWake && !SerialRemote::macroRunning() && gpio.isUsbConnected();
+    // Preparation needs the card; the rest of the sleep entry looks and runs the same.
+    if (!prepareBooks) closeStorage();
+#endif
 
     setSleepStep("tilt sleep");
     putTiltSensorToSleepForDeepSleep();
@@ -2171,8 +2258,23 @@ void enterDeepSleep(bool fromTimeout, bool powerOff) {
       restartInsteadOfSleep(lightWasOn ? 1 : 0);
     }
 #endif
+#ifndef SIMULATOR
+    if (prepareBooks) {
+      // A Power press during the preparation wakes like one in deep sleep: Quick
+      // Resume over its frame, other sleep screens with a clean first paint.
+      discardRetainedPanelFrame();
+      if (isQuickResumeSleep) retainPanelFrame();
+      panelFrameDecided = true;
+    }
+#endif
     setSleepStep("display sleep");
     display.deepSleep();
+#ifndef SIMULATOR
+    if (prepareBooks) {
+      prepareBooksWhileCharging();
+      closeStorage();
+    }
+#endif
     LOG_DBG("MAIN", "Entering deep sleep");
 
   }  // Release powerLock before deep sleep entry
@@ -2543,6 +2645,7 @@ void setup() {
     armSleepGuard();
     if (earlyMounting) storageMountedEarly = earlyMountTask.join() && earlyMounted;
     if (storageMountedEarly) Storage.shutdown();
+    prepareBooksOnChargeWake();
     powerManager.startDeepSleep(gpio);
   }
 #endif
@@ -2676,23 +2779,7 @@ void setup() {
   const bool wasLightOnBeforeSleep =
       FrontlightSchedule::lightStateBeforeStart(hasSilentRebootLight, silentRebootLightOn, SETTINGS.frontlightOn != 0);
   const bool preserveLightAcrossRestart = FrontlightSchedule::shouldPreserveLightAcrossRestart(isSilentReboot);
-  bool restoreLightOn = FrontlightSchedule::shouldRestoreLightOnStart(
-      preserveLightAcrossRestart, SETTINGS.frontlightRestoreOnWake != 0, wasLightOnBeforeSleep);
-  if (FrontlightSchedule::shouldApplyOnWakeSchedule(preserveLightAcrossRestart, SETTINGS.frontlightRestoreOnWake != 0,
-                                                    wasLightOnBeforeSleep) &&
-      FrontlightSchedule::hasCompleteWindow(SETTINGS.frontlightScheduleEnabled != 0, SETTINGS.frontlightScheduleStart,
-                                            SETTINGS.frontlightScheduleEnd)) {
-    uint8_t utcHour = 0;
-    uint8_t utcMinute = 0;
-    if (halClock.getTime(utcHour, utcMinute)) {
-      const uint16_t localTimeOfDay =
-          FrontlightSchedule::localTimeOfDay(utcHour, utcMinute, LocalClock::currentOffsetQ());
-      restoreLightOn = FrontlightSchedule::containsTimeOfDay(SETTINGS.frontlightScheduleStart,
-                                                             SETTINGS.frontlightScheduleEnd, localTimeOfDay);
-    } else {
-      restoreLightOn = false;
-    }
-  }
+  const bool restoreLightOn = lightOnAtStart(preserveLightAcrossRestart, wasLightOnBeforeSleep);
   Frontlight.releaseAfterWake();
   Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn);
   BatteryLog::lightChanged();  // onBoot ran before the light was set up
