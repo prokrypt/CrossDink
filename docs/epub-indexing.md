@@ -25,6 +25,12 @@ show the Indexing popup are built when opened instead). If you
 leave or jump elsewhere first, its pages built so far are kept and resume when
 you get there.
 
+Some books split one chapter over several files. Once the file you are in is
+complete, CrossDink lays out the chapter's other files the same way, one after
+another, so the chapter's page count becomes exact (it loses its `~`) and later
+page turns between its files do not wait. The new count shows from the next page
+turn; files big enough for the Indexing popup are left out here too.
+
 Expect a visible **Indexing** popup if you jump far ahead, follow a link to an
 unbuilt part of the chapter, or turn pages faster than the background work can
 stay ahead. That is normal: CrossDink is building just enough additional pages
