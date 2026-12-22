@@ -6,6 +6,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <esp_ota_ops.h>
 
 #include "MappedInputManager.h"
@@ -77,9 +78,21 @@ void SdFirmwareUpdateActivity::launchPicker() {
   // Reuse the standard file browser, restricted to .bin files only. Start in
   // /firmware (where the upload script puts builds) when it exists.
   const char* startDir = Storage.exists("/firmware") ? "/firmware" : "/";
-  startActivityForResult(
-      std::make_unique<FileBrowserActivity>(renderer, mappedInput, startDir, FileBrowserActivity::Mode::PickFirmware),
-      [this](const ActivityResult& result) { onPickerResult(result); });
+  auto picker =
+      makeUniqueNoThrow<FileBrowserActivity>(renderer, mappedInput, startDir, FileBrowserActivity::Mode::PickFirmware);
+  if (!picker) {
+    failActivityAllocation();
+    return;
+  }
+  startActivityForResult(std::move(picker), [this](const ActivityResult& result) { onPickerResult(result); });
+}
+
+void SdFirmwareUpdateActivity::failActivityAllocation() {
+  LOG_ERR("FW", "OOM opening the next firmware update screen");
+  RenderLock lock(*this);
+  setError(firmware_flash::Result::OOM);
+  state = State::FAILED;
+  requestUpdate();
 }
 
 void SdFirmwareUpdateActivity::onPickerResult(const ActivityResult& result) {
@@ -96,7 +109,11 @@ void SdFirmwareUpdateActivity::onPickerResult(const ActivityResult& result) {
   const auto* path = std::get_if<FilePathResult>(&result.data);
   if (!path) {
     LOG_ERR("FW", "Picker returned no path");
-    finish();
+    if (recoveryMode) {
+      launchPicker();
+    } else {
+      finish();
+    }
     return;
   }
   selectFirmware(path->path);
@@ -180,7 +197,12 @@ void SdFirmwareUpdateActivity::promptConfirmation() {
   const auto pos = body.find_last_of('/');
   if (pos != std::string::npos) body = body.substr(pos + 1);
 
-  startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, heading, body),
+  auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, body);
+  if (!confirmation) {
+    failActivityAllocation();
+    return;
+  }
+  startActivityForResult(std::move(confirmation),
                          [this](const ActivityResult& result) { onConfirmationResult(result); });
 }
 
@@ -273,7 +295,10 @@ void SdFirmwareUpdateActivity::loop() {
         mappedInput.wasPressed(MappedInputManager::Button::Confirm) || mappedInput.wasScreenTapped(x, y)) {
       if (recoveryMode) {
         // Go back to picker so user can try a different .bin
-        state = State::PICKING;
+        {
+          RenderLock lock(*this);
+          state = State::PICKING;
+        }
         launchPicker();
         return;
       }

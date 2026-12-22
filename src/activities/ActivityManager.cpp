@@ -679,6 +679,7 @@ void ActivityManager::renderTaskLoop() {
         ghostBusters = currentActivity->ghostBustersRequested && noInput && !clearedByFull ? SETTINGS.ghostBusters : 0;
         currentActivity->ghostBustersRequested = false;
       }
+      if (currentActivity->isUsableBootScreen()) usableScreenRendered.store(true, std::memory_order_release);
       ListSelection::hidOnScreen = ListSelection::hidThisFrame;
       ListSelection::listOnScreen = ListSelection::listThisFrame;
       PerfLog::noteRenderEnd();

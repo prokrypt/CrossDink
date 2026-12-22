@@ -52,10 +52,19 @@ TEST(OtaStagingGuard, ValidatesBoardTaggedImageBeforeFlashCanStart) {
 
   const std::string validatedFlasher = flasher.substr(flashValidated, pathFlasher - flashValidated);
   const size_t streamVerify = validatedFlasher.find("verifier.finish()");
-  const size_t activate = validatedFlasher.find("ota_boot::switchTo(dest)");
+  const size_t activate = validatedFlasher.find("return activate(dest);");
   ASSERT_NE(streamVerify, std::string::npos);
   ASSERT_NE(activate, std::string::npos);
   EXPECT_LT(streamVerify, activate);
+
+  // Both write paths select the slot only through activate(), after reading it back.
+  const std::string activation = flasher.substr(flasher.find("Result activate("));
+  const size_t readback = activation.find("verifyPartition(dest)");
+  const size_t select = activation.find("ota_boot::switchTo(dest)");
+  ASSERT_NE(readback, std::string::npos);
+  ASSERT_NE(select, std::string::npos);
+  EXPECT_LT(readback, select);
+  EXPECT_EQ(activation.find("ota_boot::switchTo(", select + 1), std::string::npos);
 }
 
 }  // namespace

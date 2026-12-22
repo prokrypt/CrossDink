@@ -61,6 +61,7 @@ class SdFirmwareUpdateActivity : public Activity {
   firmware_flash::Result errorResult = firmware_flash::Result::OK;  // shown as its stable name
 
   void launchPicker();
+  void failActivityAllocation();
   void onPickerResult(const ActivityResult& result);
   void selectFirmware(std::string path);
   bool validateFirmware();

@@ -75,6 +75,10 @@ RTC_NOINIT_ATTR uint32_t panicCoreCaptureCount;
 // RTC_NOINIT is uninitialized on cold boot, so only this exact marker proves a
 // panic diagnostic was captured before the reset.
 RTC_NOINIT_ATTR volatile uint32_t panicCaptureMarker;
+// Set while the crash report is not on the card yet, so the next software
+// restart tries again. Never trusted after any other kind of reset.
+constexpr uint32_t PENDING_PANIC_REPORT_MAGIC = 0x52505450u;
+RTC_NOINIT_ATTR uint32_t pendingPanicReport;
 
 extern "C" {
 
@@ -268,9 +272,12 @@ namespace HalSystem {
 void begin() {
   // On a panic reboot, preserve diagnostics until checkPanic() has tried to write them to the SD card.
   // Ordinary boots clear any stale retained diagnostics.
-  if (!isRebootFromPanic()) {
+  const bool panicReboot = isRebootFromPanic();
+  const bool retryReport = esp_reset_reason() == ESP_RST_SW && pendingPanicReport == PENDING_PANIC_REPORT_MAGIC;
+  if (!panicReboot && !retryReport) {
     clearPanic();
   } else {
+    pendingPanicReport = PENDING_PANIC_REPORT_MAGIC;
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
     // The saved per-core data remains available for the report below. A second
     // panic during this boot must start a fresh capture, even if SD writing fails.
@@ -287,49 +294,58 @@ void begin() {
 }
 
 void checkPanic() {
-  if (isRebootFromPanic()) {
-    auto panicInfo = getPanicInfo(true);
-    // The report now owns the old text; capture logs from this boot again even
-    // if the SD card cannot save the report.
-    clearLastLogs();
-    pauseLogRetention(false);
-    // Under /debug with the other logs; an older /crash_report.txt stays as it was.
-    Storage.ensureDirectoryExists("/debug");
-    auto file = Storage.open("/debug/crash_report.txt", O_WRITE | O_CREAT | O_TRUNC);
-    if (file) {
-      const size_t written = file.write(panicInfo.c_str(), panicInfo.size());
+  if (pendingPanicReport != PENDING_PANIC_REPORT_MAGIC) return;
+  // Under /debug with the other logs; an older /crash_report.txt stays as it was.
+  static constexpr char REPORT[] = "/debug/crash_report.txt";
+  static constexpr char STAGED[] = "/debug/crash_report.tmp";
+  const auto panicInfo = getPanicInfo(true);
+  Storage.ensureDirectoryExists("/debug");
+  auto file = Storage.open(STAGED, O_WRITE | O_CREAT | O_TRUNC);
+  if (!file) {
+    LOG_ERR("SYS", "Failed to open %s for writing; crash data kept", STAGED);
+    return;
+  }
+  const size_t written = file.write(panicInfo.c_str(), panicInfo.size());
 #if CROSSDINK_HAS_PSRAM_LOG_RING
-      // The PSRAM ring survives a panic reset: add its last 16 KB, which holds
-      // far more of the run-up to the crash than the RTC lines above.
-      static constexpr char header[] = "\n\nPSRAM log (last 16 KB):\n";
-      file.write(header, sizeof(header) - 1);
-      const uint32_t end = PsramLog::end();
-      uint32_t cursor = std::max<uint32_t>(PsramLog::oldest(), end > 16384 ? end - 16384 : 0);
-      char chunk[512];  // stack, not heap: runs once in setup() on the loop task
-      size_t n;
-      while (cursor < end && (n = PsramLog::read(cursor, chunk, std::min<size_t>(sizeof(chunk), end - cursor))) > 0) {
-        if (file.write(chunk, n) != n) {
-          LOG_ERR("SYS", "Crash report: PSRAM log write failed");
-          break;
-        }
-      }
-#endif
-      file.close();
-      if (written == panicInfo.size()) {
-        // Keep the crash data for CrashActivity, but mark it consumed so a
-        // later watchdog reset cannot be mistaken for this panic.
-        panicCaptureMarker = 0;
-        LOG_INF("SYS", "Dumped panic info to SD card");  // BugReport.cpp scanRing() matches this text
-      } else {
-        LOG_ERR("SYS", "Failed to write complete crash report (%zu of %zu bytes)", written, panicInfo.size());
-      }
-    } else {
-      LOG_ERR("SYS", "Failed to open crash_report.txt for writing");
+  // The PSRAM ring survives a panic reset: add its last 16 KB, which holds
+  // far more of the run-up to the crash than the RTC lines above.
+  static constexpr char header[] = "\n\nPSRAM log (last 16 KB):\n";
+  file.write(header, sizeof(header) - 1);
+  const uint32_t end = PsramLog::end();
+  uint32_t cursor = std::max<uint32_t>(PsramLog::oldest(), end > 16384 ? end - 16384 : 0);
+  char chunk[512];  // stack, not heap: runs once in setup() on the loop task
+  size_t n;
+  while (cursor < end && (n = PsramLog::read(cursor, chunk, std::min<size_t>(sizeof(chunk), end - cursor))) > 0) {
+    if (file.write(chunk, n) != n) {
+      LOG_ERR("SYS", "Crash report: PSRAM log write failed");
+      break;
     }
   }
+#endif
+  const bool synced = file.sync();
+  file.close();
+  if (written != panicInfo.size() || !synced) {
+    LOG_ERR("SYS", "Failed to write complete crash report (%zu of %zu bytes); crash data kept", written,
+            panicInfo.size());
+    return;
+  }
+  if (Storage.exists(REPORT)) Storage.remove(REPORT);
+  if (!Storage.rename(STAGED, REPORT)) {
+    LOG_ERR("SYS", "Failed to rename the crash report; crash data kept");
+    return;
+  }
+  // Keep the crash data for CrashActivity, but mark it consumed so a later
+  // watchdog reset cannot be mistaken for this panic. The report now owns the
+  // old logs; capture this boot's again.
+  pendingPanicReport = 0;
+  panicCaptureMarker = 0;
+  clearLastLogs();
+  pauseLogRetention(false);
+  LOG_INF("SYS", "Dumped panic info to SD card");  // BugReport.cpp scanRing() matches this text
 }
 
 void clearPanic() {
+  pendingPanicReport = 0;
   panicCaptureMarker = 0;
   panicMessage[0] = '\0';
   for (size_t i = 0; i < MAX_PANIC_STACK_DEPTH; i++) {

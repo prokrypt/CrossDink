@@ -12,4 +12,5 @@ class FullScreenMessageActivity final : public Activity {
   FullScreenMessageActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, StrId title, StrId message)
       : Activity("FullScreenMessage", renderer, mappedInput), title(title), message(message) {}
   void onEnter() override;
+  bool isUsableBootScreen() const override { return false; }
 };

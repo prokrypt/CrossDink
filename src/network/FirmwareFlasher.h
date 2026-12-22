@@ -30,7 +30,7 @@ enum class Result {
   BAD_SEGMENTS,  // segment table malformed or runs past EOF
   BAD_CHECKSUM,  // ESP image XOR checksum mismatch
   BAD_SHA,       // SHA256 trailer mismatch (hash_appended images)
-  BAD_CHIP,      // image chip_id doesn't match the running MCU family
+  BAD_CHIP,      // image chip_id doesn't match this build's MCU family
   WRONG_BOARD,   // image carries a board tag naming a different board
   BAD_SIZE,      // body+pad+sha length doesn't match file size
   NO_PARTITION,
@@ -46,8 +46,8 @@ using ProgressCb = void (*)(size_t written, size_t total, void* ctx);
 
 // Open `sdPath`, check its header, then stream it into the next OTA app
 // partition with interleaved 64 KiB erase + sector writes, verifying the full
-// image (checksum, SHA-256, board tag) on the way. Only a verified image
-// switches otadata via ota_boot::switchTo; on any failure the running slot
+// image (checksum, SHA-256, board tag) on the way, then reading it back from
+// flash. Only a verified image switches otadata via ota_boot::switchTo; on any failure the running slot
 // stays active, though the inactive slot has been overwritten. Caller is
 // responsible for ESP.restart() afterwards.
 Result flashFromSdPath(const char* sdPath, ProgressCb onProgress, void* ctx);
@@ -106,10 +106,5 @@ const esp_partition_t* otherSlot(esp_app_desc_t& desc);
 #endif
 
 const char* resultName(Result r);
-
-// Returns the chip_id at byte 12 of the running app image, or 0xFFFF when it
-// cannot be read. The running image booted successfully, so its ID is the
-// authoritative compatibility value for candidate firmware.
-uint16_t runningPartitionChipId();
 
 }  // namespace firmware_flash
