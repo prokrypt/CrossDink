@@ -98,6 +98,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Reader menus and the frontlight panel show the book or chapter time left after book progress when that estimate is on the status bar; the estimate relearns reading pace after a layout change while keeping the last estimate on screen, and changing the image mode lays the chapter out again.
 - Reading sessions sent to the stats server now include the book position where each session started and ended.
 - Tilt Sensitivity (Low, Normal, High) in Controls for tilt page turns; Normal keeps the current threshold.
+- Estimated reading speed (words per minute) for EPUBs in the book's Reading Stats and on the Dashboard, plus Session WPM and Book WPM items for the reader status bars, on the device and in web settings.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
