@@ -436,6 +436,11 @@ which status-bar items are shown.
   period are not added later. See [Reader Features](./reader-features.md#turn-tracking-on-or-off)
   for per-book controls.
 
+- **Prepare Books While Charging**: Choose a folder, or Off (the default).
+  While the reader is asleep and plugged in, it indexes the book you are
+  reading, your recent books, and the EPUBs in that folder and its subfolders.
+  See [EPUB Indexing](./epub-indexing.md#prepare-books-while-charging).
+
 - **Wi-Fi Networks**: Connect to Wi-Fi networks for file transfers and firmware updates.
 
 - **KOReader Sync**: Options for setting up KOReader for syncing book progress. **Smart sync** is the default for new configurations and auto-resolves simple push/pull decisions. Existing credential files retain **Ask every time** when migrated; you can switch Manual Sync Behavior at any time if you prefer manual confirmation. **Auto Sync** (Disabled / At open / At close / Both) syncs in the background, always as Smart sync: At close pushes your position when the book closes; At open fetches the remote position and asks before jumping to it when it is further on.

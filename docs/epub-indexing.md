@@ -34,6 +34,24 @@ KOReader Sync uses the same content location rather than the other device's
 page number. If a synced location is beyond this device's built pages,
 CrossDink indexes forward until that location is available.
 
+## Prepare Books While Charging
+
+Choose a folder in **Settings > System > Prepare Books While Charging** to have
+whole books indexed ahead of time. It runs only while the reader is asleep and
+plugged in, behind the sleep screen: first the book you are reading, then your
+recent books, then the EPUBs in the folder and its subfolders. Finished books
+are skipped. It starts when the reader goes to sleep plugged in, or when you
+plug it in while it sleeps (on readers that can sense the charger in sleep).
+
+The Power button wakes the reader as usual and stops the indexing; unplugging
+also stops it. Finished chapters and pages are kept, and the next charge goes
+on from there. With a wall charger it also stops when the battery is full. It
+stops when the card has less than 32 MB free.
+
+Books are indexed with your current reader settings (or their own, when a book
+has custom ones). After changing the font, size, or margins, the next charge
+indexes them again.
+
 ## If A Book Is Still Slow Or Cannot Index
 
 Indexing does not simplify the publisher's CSS, images, or tables. If a
