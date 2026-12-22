@@ -39,6 +39,14 @@ struct BookReadingStats {
   // files are treated as success.
   static bool remove(const std::string& cachePath);
 
+  // Changes the completed state. Finishing a book sets the finish date to today,
+  // unless the user edited that date.
+  void setCompleted(bool completed);
+
+  // Fills a completed book's missing finish date from the local clock.
+  // Returns true if the date was assigned. Never overwrites an existing date.
+  bool ensureFinishedDate();
+
   uint32_t averageForwardPageMillis() const;
   void setAverageForwardPageMillis(uint32_t millis);
 

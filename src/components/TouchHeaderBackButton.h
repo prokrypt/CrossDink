@@ -27,6 +27,8 @@ Rect compactHeaderRect(const GfxRenderer& renderer);
 int contentTop(const GfxRenderer& renderer, const MappedInputManager& input, int areaTop = 0);
 bool wasTapped(const MappedInputManager& input, const Rect& header);
 bool wasTapped(const MappedInputManager& input, const GfxRenderer& renderer);
+// Also takes the title beside the arrow: the left half of the header, so no text is measured.
+bool wasTitleTapped(const MappedInputManager& input, const GfxRenderer& renderer);
 // Without touch hardware these draw the plain header (GUI.drawHeader /
 // CompactHeader::drawTitle) instead, so callers need no touch check.
 // showBack=false keeps the title where it would be but hides the back icon,

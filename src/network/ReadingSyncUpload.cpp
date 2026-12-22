@@ -1,5 +1,6 @@
 #include "ReadingSyncUpload.h"
 
+#include <ArduinoJson.h>
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <I18n.h>
@@ -223,25 +224,83 @@ bool ReadingSyncUpload::canSyncClippings() {
          KOREADER_STORE.getSyncClippings();
 }
 
-StatsUploadClient::Result ReadingSyncUpload::stats(const std::string& path, const std::string& document) {
+bool ReadingSyncUpload::canSendFinishedTitles() {
+  return KOREADER_STORE.getSendMetadata() && KOREADER_STORE.supportsRichProgress();
+}
+
+void ReadingSyncUpload::resolveFinishedDate(const std::string& path, BookReadingStats& stats) {
+  if (stats.ensureFinishedDate() && !stats.save(BookSyncFile::cachePathFor(path)))
+    LOG_ERR("ReadingSync", "Could not save the finish date: %s", path.c_str());
+}
+
+StatsUploadClient::Result ReadingSyncUpload::finishedTitle(StatsUploadClient& client, const std::string& path,
+                                                           const std::string& document) {
+  using Result = StatsUploadClient::Result;
+  StatsUploadClient::lastHttpCode = 0;
+  if (!canSendFinishedTitles()) return Result::Skipped;
+  std::string title, author;
+  if (FsHelpers::hasEpubExtension(path)) {
+    auto epub = makeUniqueNoThrow<Epub>(path, "/.crossdink");
+    if (!epub) {
+      LOG_ERR("ReadingSync", "Cannot allocate EPUB for its title");
+      return Result::LowMemory;
+    }
+    epub->loadMetadata(title, author);
+  } else if (FsHelpers::hasXtcExtension(path)) {
+    Xtc book(path, "/.crossdink");
+    if (book.load()) {
+      title = book.getTitle();
+      author = book.getAuthor();
+    }
+  } else {
+    return Result::Skipped;
+  }
+  auto payload = makeUniqueNoThrow<char[]>(StatsUploadPayload::CAPACITY);
+  if (!payload) {
+    LOG_ERR("ReadingSync", "Cannot allocate title upload");
+    return Result::LowMemory;
+  }
+  JsonDocument message;
+  auto item = message["items"].to<JsonArray>().add<JsonObject>();
+  item["document"] = document;
+  item["filename"] = path.substr(path.find_last_of('/') + 1);
+  // Without a title the server shows the file name; an empty one could overwrite a known title.
+  if (!title.empty()) item["title"] = title;
+  if (!author.empty()) item["authors"] = author;
+  const size_t size = measureJson(message);
+  if (message.overflowed() || size >= StatsUploadPayload::CAPACITY ||
+      serializeJson(message, payload.get(), StatsUploadPayload::CAPACITY) != size) {
+    LOG_ERR("ReadingSync", "Title upload does not fit: %s", path.c_str());
+    return Result::InvalidResponse;
+  }
+  return client.put("/api/v1/documents", payload.get(), 1);
+}
+
+StatsUploadClient::Result ReadingSyncUpload::stats(const std::string& path, const std::string& document,
+                                                   const bool finishedDetails) {
   StatsUploadClient::lastHttpCode = 0;
   using Result = StatsUploadClient::Result;
   BookReadingStats book;
   if (!loadBookStats(path, book)) return Result::Skipped;
+  if (finishedDetails) resolveFinishedDate(path, book);
   auto payload = makeUniqueNoThrow<char[]>(StatsUploadPayload::CAPACITY);
   char deviceId[32];
   if (!payload || !StatsUploadClient::deviceId(deviceId, sizeof(deviceId))) return Result::LowMemory;
   if (!StatsUploadPayload::book(payload.get(), StatsUploadPayload::CAPACITY, deviceId, document.c_str(), book))
     return Result::InvalidResponse;
   StatsUploadClient client;
-  return client.put("/api/v1/stats/books", payload.get(), 1);
+  const auto result = client.put("/api/v1/stats/books", payload.get(), 1);
+  if (result != Result::Ok || !finishedDetails || !book.isCompleted) return result;
+  const auto titled = finishedTitle(client, path, document);
+  return StatsUploadClient::failed(titled) ? titled : result;
 }
 
 ReadingSyncUpload::ExtrasResult ReadingSyncUpload::extras(const std::string& path, const std::string& document,
-                                                          bool (*cancel)(void*), void* context) {
+                                                          bool (*cancel)(void*), void* context,
+                                                          const bool finishedDetails) {
   ExtrasResult result;
   if (KOREADER_STORE.getSyncStats()) {
-    result.stats = stats(path, document);
+    result.stats = stats(path, document, finishedDetails);
     result.statsHttpCode = StatsUploadClient::lastHttpCode;
   }
   // These independent snapshots must still be attempted after a stats failure.

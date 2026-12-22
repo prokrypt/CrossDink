@@ -331,8 +331,6 @@ void KOReaderSyncActivity::drawExtrasResults(const Rect textArea, int y, const b
     drawRow(tr(STR_STATS_PROGRESS_LBL), progressSucceeded ? tr(STR_DONE)
                                         : progressFailed  ? tr(STR_SYNC_FAILED_MSG)
                                                           : tr(STR_NONE_OPT));
-    // A failure before stats and clippings were tried has no results for them.
-    if (!extrasAttempted) return;
   }
   // Folder runs report overall stats once in their own summary, not per book.
   if (includeGlobalStats) {
@@ -620,7 +618,8 @@ void KOReaderSyncActivity::finishSync() {
       RenderLock lock(*this);
       state = SYNC_FAILED;
       progressFailed = true;
-      statusMessage = localProgress.needsReoptimization ? tr(STR_SYNC_REOPTIMIZE_REQUIRED) : tr(STR_SYNC_FAILED_MSG);
+      statusMessage = localProgress.needsReoptimization ? tr(STR_SYNC_REOPTIMIZE_REQUIRED)
+                                                        : tr(STR_SYNC_LOCAL_POSITION_UNAVAILABLE);
     }
     requestUpdate(true);
     return;
@@ -956,7 +955,8 @@ void KOReaderSyncActivity::onEnter() {
             localProgress.needsReoptimization);
     state = SYNC_FAILED;
     progressFailed = true;
-    statusMessage = localProgress.needsReoptimization ? tr(STR_SYNC_REOPTIMIZE_REQUIRED) : tr(STR_SYNC_FAILED_MSG);
+    statusMessage =
+        localProgress.needsReoptimization ? tr(STR_SYNC_REOPTIMIZE_REQUIRED) : tr(STR_SYNC_LOCAL_POSITION_UNAVAILABLE);
     requestUpdate();
     return;
   }
@@ -1152,13 +1152,15 @@ void KOReaderSyncActivity::render(RenderLock&&) {
                                             EpdFontFamily::REGULAR, 4) +
            16;
     // The reason, e.g. "Sync server returned HTTP 500"; the rows below carry extras failures.
-    if (!statusMessage.empty() && !extrasAttempted) {
+    // A progress failure keeps its reason when stats and clippings were synced after it.
+    const bool showReason = !statusMessage.empty() && (progressFailed || !extrasAttempted);
+    if (showReason) {
       top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, statusMessage.c_str(), 3, true,
                                               EpdFontFamily::REGULAR, 4) +
              16;
     }
     top += 8;
-    drawExtrasResults(textArea, top, !progressSucceeded);
+    if (extrasAttempted) drawExtrasResults(textArea, top, !progressSucceeded && !showReason);
     if (folderSync && mappedInput.hasTouchHardware()) {
       const auto actions = bottomActionLayout(screen, metrics, 1);
       const char* actionLabels[] = {tr(STR_SKIP_BOOK)};

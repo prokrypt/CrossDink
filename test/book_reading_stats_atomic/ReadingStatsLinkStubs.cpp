@@ -18,6 +18,13 @@ void recordReadingSpanIntoBuckets(std::array<uint32_t, READING_TIME_BUCKET_COUNT
                                   std::array<uint32_t, READING_DAY_OF_WEEK_COUNT>&, const ReadingStatsDateTime&,
                                   uint32_t) {}
 
+ReadingStatsDateTime testLocalDateTime;
+
+bool getCurrentLocalDailyReadingDateTime(ReadingStatsDateTime& out) {
+  out = testLocalDateTime;
+  return out.isValid();
+}
+
 namespace ReaderExitSave {
 const BookReadingStats* book(const std::string&) { return nullptr; }
 }  // namespace ReaderExitSave

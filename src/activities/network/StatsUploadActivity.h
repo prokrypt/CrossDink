@@ -121,6 +121,7 @@ class StatsUploadActivity final : public Activity {
   std::unique_ptr<char[]> batchBuffer;
   StatsUploadPayload::BookBatch batch{nullptr, 0};
   std::vector<std::string> batchPaths;  // books in the queued request, cleared/stamped on success
+  bool batchFinished[StatsUploadPayload::BookBatch::MAX_ITEMS]{};  // which of them are finished (title sent too)
   Phase phase = Phase::Done;
   uint32_t catchupStamp = 0;  // this catch-up's id while phase is CatchUp
   SyncPending::Cursor pending;

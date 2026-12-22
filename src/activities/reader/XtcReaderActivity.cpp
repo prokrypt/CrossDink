@@ -831,13 +831,7 @@ void XtcReaderActivity::setBookCompleted(const bool isCompleted) {
     return;
   }
 
-  stats.isCompleted = isCompleted;
-  if (isCompleted && statsTrackingActive && !stats.finishedDateManual) {
-    ReadingStatsDateTime now;
-    if (getCurrentLocalReadingStatsDateTime(now)) {
-      stats.finishedDate = now.date;
-    }
-  }
+  stats.setCompleted(isCompleted);
 
   const bool saved = stats.save(xtc->getCachePath());
   if (saved) {

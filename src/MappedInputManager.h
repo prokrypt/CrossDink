@@ -280,6 +280,11 @@ class MappedInputManager {
   Button menuButton(Button direction) const;
   // Upper increases on vertical layouts; right increases on horizontal layouts.
   Button sliderIncreaseButton() const;
+  // The upper of the two front adjustment keys in landscape; left/right as usual in portrait.
+  Button frontSliderIncreaseButton() const;
+  Button frontSliderDecreaseButton() const {
+    return frontSliderIncreaseButton() == Button::Left ? Button::Right : Button::Left;
+  }
   Button sliderDecreaseButton() const { return sliderIncreaseButton() == Button::Up ? Button::Down : Button::Up; }
   bool wasAnyPressed() const;
   bool wasAnyReleased() const;

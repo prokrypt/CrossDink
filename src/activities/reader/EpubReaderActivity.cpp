@@ -2788,6 +2788,13 @@ void EpubReaderActivity::finishOpenTail() {
   LOG_DBG("ERS", "open tail in first loop: %lu ms", static_cast<unsigned long>(millis() - startMs));
 }
 
+bool EpubReaderActivity::removeRecentBookEntry() {
+  // An entry finishOpenTail() has yet to add also counts, to restore if the reader pages back.
+  const bool pending = openTail.pending && !skipRecentBookUpdateOnEntry;
+  skipRecentBookUpdateOnEntry = true;
+  return RECENT_BOOKS.removeByPath(epub->getPath()) || pending;
+}
+
 void EpubReaderActivity::onExit() {
   finishOpenTail();  // closed before the first loop()
   renderer.setSmoothGray(false);
@@ -3869,6 +3876,15 @@ void EpubReaderActivity::loop() {
 
   const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput,
                                                       epub && ReaderUtils::isRtlBookLanguage(epub->getLanguage()));
+#if CROSSDINK_APP_CAP_TOUCH
+  // Before the status-bar tap, whose area the footnote header can overlap.
+  if (touch.tapped && activeFootnotePreview && TouchHeaderBackButton::wasTitleTapped(mappedInput, renderer)) {
+    // The header can be visible while its refresh still holds the lock.
+    const int depth = footnoteDepth.load(std::memory_order_relaxed);
+    if (depth > 0 && !restoreSavedPosition(depth)) deferredFootnoteBackDepth = depth;
+    return;
+  }
+#endif
   const int bottomTapHeight =
       SETTINGS.readerStatusBar(ReaderStatusBarPosition::Bottom).hidden ? 0
       : automaticPageTurnActive
@@ -3932,14 +3948,6 @@ void EpubReaderActivity::loop() {
     LOG_DBG("ERS", "Back requested while EPUB indexing is busy; cancelling build");
     return;
   }
-
-#if CROSSDINK_APP_CAP_TOUCH
-  if (activeFootnotePreview && touch.tapped && !RenderLock::peek() &&
-      TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    restoreSavedPosition();
-    return;
-  }
-#endif
 
   // A reopened partial resumes its extension build immediately.
   {
@@ -4173,7 +4181,7 @@ void EpubReaderActivity::loop() {
   // screen. Acts only on the transition (guarded by recentsEntryRemoved), no per-frame writes.
   if (SETTINGS.removeReadBooksFromRecents) {
     if (atEndOfBook && !recentsEntryRemoved) {
-      recentsEntryRemoved = RECENT_BOOKS.removeByPath(epub->getPath());
+      recentsEntryRemoved = removeRecentBookEntry();
     } else if (!atEndOfBook && recentsEntryRemoved) {
       RECENT_BOOKS.addOrUpdateBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), epub->getThumbBmpPath());
       recentsEntryRemoved = false;
@@ -6770,17 +6778,11 @@ void EpubReaderActivity::setBookCompleted(bool isCompleted) {
     return;
   }
 
-  stats.isCompleted = isCompleted;
-  if (isCompleted && statsTrackingActive && !stats.finishedDateManual) {
-    ReadingStatsDateTime now;
-    if (getCurrentLocalReadingStatsDateTime(now)) {
-      stats.finishedDate = now.date;
-    }
-  }
+  stats.setCompleted(isCompleted);
   if (isCompleted) {
     completionPromptShown = true;
     if (SETTINGS.removeReadBooksFromRecents) {
-      RECENT_BOOKS.removeByPath(epub->getPath());
+      removeRecentBookEntry();
     }
     if (SETTINGS.moveFinishedToReadFolder && !isInReadFolder(epub->getPath())) {
       pendingReadFolderMove = true;

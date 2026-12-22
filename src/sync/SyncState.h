@@ -36,6 +36,8 @@ struct SyncState {
   // least once with that data's What to Sync toggle on.
   bool statsCaughtUp = false;
   bool clippingsCaughtUp = false;
+  // Stats uploads also send the titles of finished books (setFinishedTitles).
+  bool finishedTitles = false;
   // Non-zero while a catch-up is under way; books it finished carry this id in
   // their cache sync file, so an interrupted run resumes by skipping them.
   uint32_t statsCatchupId = 0;
@@ -60,6 +62,9 @@ struct SyncState {
   // A change of that type could not be queued (toggle off, signed out, server
   // not accepting it): the catch-up must run again. Writes only if needed.
   static void invalidateCatchup(bool stats);
+  // Records whether stats uploads name finished books. Turning it on re-runs the
+  // stats catch-up once: books sent before went without their titles.
+  static bool setFinishedTitles(bool enabled);
   // Document Matching changed: every book has a new id, so cursors, prepared
   // scopes and catch-ups start over.
   static void resetForNewDocumentIds();

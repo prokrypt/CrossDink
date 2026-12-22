@@ -9,6 +9,8 @@
 #include "sync/SyncFiles.h"
 #include "util/StatsStorage.h"
 
+extern ReadingStatsDateTime testLocalDateTime;
+
 namespace {
 constexpr char CACHE_PATH[] = "/cache/book";
 constexpr char ME[] = "crossink-000000000000";  // the esp_mac stub's all-zero MAC
@@ -421,4 +423,45 @@ TEST_F(BookReadingStatsAtomicTest, UnclaimedTwinFilesCountAsThisReaders) {
   writeV5("/.crossdink/xtc_1/stats_v5.bin", 22);
   Storage.markTwinOnly("/.crossdink/xtc_1/stats_v5.bin");
   EXPECT_EQ(BookReadingStats::load("/.crossdink/xtc_1").totalReadingSeconds, 22U);
+}
+
+TEST_F(BookReadingStatsAtomicTest, FinishingAgainRefreshesOnlyAutomaticDates) {
+  BookReadingStats stats;
+  testLocalDateTime.date = {2026, 11, 30};
+  stats.setCompleted(true);
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+  stats = BookReadingStats::load(CACHE_PATH);
+  EXPECT_EQ(stats.finishedDate.day, 30);
+  stats.setCompleted(false);
+  testLocalDateTime.date = {2026, 12, 1};
+  stats.setCompleted(true);
+  EXPECT_EQ(stats.finishedDate.month, 12);
+  EXPECT_EQ(stats.finishedDate.day, 1);
+
+  testLocalDateTime.date = {2026, 12, 2};
+  stats.setCompleted(true);  // already finished
+  EXPECT_EQ(stats.finishedDate.day, 1);
+  stats.finishedDateManual = true;
+  stats.setCompleted(false);
+  stats.setCompleted(true);
+  EXPECT_TRUE(stats.finishedDateManual);
+  EXPECT_EQ(stats.finishedDate.day, 1);
+}
+
+TEST_F(BookReadingStatsAtomicTest, FillsAMissingFinishDateOnceTheClockIsSet) {
+  BookReadingStats stats;
+  testLocalDateTime = {};
+  stats.finishedDate = {2026, 11, 30};
+  stats.setCompleted(true);
+  EXPECT_FALSE(stats.finishedDate.isValid());
+
+  testLocalDateTime.date = {2026, 12, 1};
+  EXPECT_TRUE(stats.ensureFinishedDate());
+  EXPECT_FALSE(stats.finishedDateManual);
+  testLocalDateTime.date = {2026, 12, 2};
+  EXPECT_FALSE(stats.ensureFinishedDate());
+  EXPECT_EQ(stats.finishedDate.day, 1);
+
+  BookReadingStats unfinished;
+  EXPECT_FALSE(unfinished.ensureFinishedDate());
 }

@@ -223,62 +223,42 @@ bool RecentBooksStore::loadFromBinaryFile() {
     return false;
   }
 
-  uint8_t version;
-  serialization::readPod(inputFile, version);
-  if (version == 1 || version == 2) {
-    // Old version, just read paths
-    uint8_t count;
-    serialization::readPod(inputFile, count);
-    recentBooks.clear();
-    recentBooks.reserve(count);
-    for (uint8_t i = 0; i < count; i++) {
-      std::string path;
-      serialization::readString(inputFile, path);
-
-      // load book to get missing data
-      RecentBook book = getDataFromBook(path);
-      if (book.title.empty() && book.author.empty() && version == 2) {
-        // Fall back to loading what we can from the store
-        std::string title, author;
-        serialization::readString(inputFile, title);
-        serialization::readString(inputFile, author);
-        recentBooks.push_back({path, title, author, ""});
-      } else {
-        recentBooks.push_back(book);
-      }
-    }
-  } else if (version == RECENT_BOOKS_FILE_VERSION) {
-    uint8_t count;
-    serialization::readPod(inputFile, count);
-
-    recentBooks.clear();
-    recentBooks.reserve(count);
-    uint8_t omitted = 0;
-
-    for (uint8_t i = 0; i < count; i++) {
-      std::string path, title, author, coverBmpPath;
-      serialization::readString(inputFile, path);
-      serialization::readString(inputFile, title);
-      serialization::readString(inputFile, author);
-      serialization::readString(inputFile, coverBmpPath);
-
-      // Omit books with missing title (e.g. saved before metadata was available)
-      if (title.empty()) {
-        omitted++;
-        continue;
-      }
-
-      recentBooks.push_back({path, title, author, coverBmpPath});
-    }
-
-    if (omitted > 0) {
-      LOG_DBG("RBS", "Omitted %u recent book(s) with missing title", omitted);
-      return true;
-    }
-  } else {
+  uint8_t version = 0, count = 0;
+  if (!serialization::tryReadPod(inputFile, version) || !serialization::tryReadPod(inputFile, count)) {
+    LOG_ERR("RBS", "Deserialization failed: truncated header");
+    return false;
+  }
+  if (version != 1 && version != 2 && version != RECENT_BOOKS_FILE_VERSION) {
     LOG_ERR("RBS", "Deserialization failed: Unknown version %u", version);
     return false;
   }
 
+  recentBooks.clear();
+  recentBooks.reserve(std::min<int>(count, MAX_RECENT_BOOKS));
+  uint8_t omitted = 0;
+  for (uint8_t i = 0; i < count && recentBooks.size() < MAX_RECENT_BOOKS; i++) {
+    // Version 1 stored only the path, version 2 added title and author, version 3 the cover.
+    std::string path, title, author, coverBmpPath;
+    if (!serialization::tryReadString(inputFile, path) ||
+        (version >= 2 &&
+         (!serialization::tryReadString(inputFile, title) || !serialization::tryReadString(inputFile, author))) ||
+        (version >= 3 && !serialization::tryReadString(inputFile, coverBmpPath))) {
+      LOG_ERR("RBS", "Deserialization failed: truncated at book %u", i);
+      return false;
+    }
+
+    if (version < 3) {
+      // load book to get missing data, or fall back to what the store has
+      RecentBook book = getDataFromBook(path);
+      if (version == 2 && book.title.empty() && book.author.empty()) book = {path, title, author, ""};
+      recentBooks.push_back(std::move(book));
+    } else if (title.empty()) {
+      omitted++;  // e.g. saved before metadata was available
+    } else {
+      recentBooks.push_back({path, title, author, coverBmpPath});
+    }
+  }
+
+  if (omitted > 0) LOG_DBG("RBS", "Omitted %u recent book(s) with missing title", omitted);
   return true;
 }
