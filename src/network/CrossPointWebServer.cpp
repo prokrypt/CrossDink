@@ -3255,6 +3255,13 @@ void CrossPointWebServer::handleGetStatusBars() const {
   addOption(ReaderStatusBarItem::ChapterProgressPercentage, tr(STR_CHAPTER_PROGRESS_PERCENTAGE));
   addOption(ReaderStatusBarItem::TitleBook, combined(tr(STR_TITLE), tr(STR_BOOK)).c_str());
   addOption(ReaderStatusBarItem::TitleChapter, combined(tr(STR_TITLE), tr(STR_CHAPTER)).c_str());
+  addOption(ReaderStatusBarItem::SessionWpm, tr(STR_STATUS_BAR_SESSION_WPM));
+  addOption(ReaderStatusBarItem::BookWpm, tr(STR_STATUS_BAR_BOOK_WPM));
+  char wpmPreview[48];
+  snprintf(wpmPreview, sizeof(wpmPreview), tr(STR_STATUS_BAR_WPM_FORMAT), 245UL);
+  doc["wpmPreview"] = wpmPreview;
+  snprintf(wpmPreview, sizeof(wpmPreview), tr(STR_STATUS_BAR_WPM_FORMAT), 220UL);
+  doc["bookWpmPreview"] = wpmPreview;
   addOption(ReaderStatusBarItem::Empty, tr(STR_STATUS_BAR_EMPTY));
 
   const auto addLabels = [&doc](const char* name, std::initializer_list<StrId> ids) {

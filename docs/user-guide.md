@@ -330,6 +330,7 @@ Book Cache** does not reset these choices.
   - Progress Bar Thickness - Set the thickness of the progress bar
   - Title - Display the chapter or book title
   - Time Left - Display the estimated reading time left for the book or chapter
+  - Session WPM / Book WPM - Display your words per minute since you opened the book, or over all your reading of it (EPUB only)
   - Battery - Show/Hide the battery indicator
   - XTC Status Bar - Show/Hide a status bar for XTC files
   - Center Status Bar - Under **Options**, draw the bar's items as one centered
