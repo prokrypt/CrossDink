@@ -178,6 +178,11 @@ bash ./generate-ui-symbols.sh
 
 UI_FONT_SIZES=(10 12)
 UI_FONT_STYLES=("Regular" "Bold")
+# Azerbaijani schwa, outside the default Latin ranges.
+AZERBAIJANI_INTERVALS=(
+  --additional-intervals 0x018F,0x018F
+  --additional-intervals 0x0259,0x0259
+)
 
 # Arabic glyphs for UI text (menus, file browser titles). The built-in fonts
 # must cover the *output* of MiniBidi's do_shape() — contextual presentation
@@ -185,15 +190,19 @@ UI_FONT_STYLES=("Regular" "Bold")
 # Curated for firmware-size budget: core Arabic (Presentation Forms-B,
 # incl. the Lam-Alef ligature forms) plus the Farsi/Urdu extra letters'
 # Presentation Forms-A blocks, the few characters shaping leaves at their
-# base codepoint, Arabic punctuation, and both digit sets. No harakat and
-# no Sindhi/Pashto/Kurdish forms — book text gets those from SD-card fonts.
+# base codepoint, Arabic punctuation, both digit sets, and the marks the Persian
+# UI uses. No other harakat and no Sindhi/Pashto/Kurdish forms — book text gets those from SD-card fonts.
 ARABIC_INTERVALS=(
   --additional-intervals 0x060C,0x060C  # Arabic comma
   --additional-intervals 0x061B,0x061B  # Arabic semicolon
   --additional-intervals 0x061F,0x061F  # Arabic question mark
   --additional-intervals 0x0621,0x0621  # hamza (non-joining, never shaped)
   --additional-intervals 0x0640,0x0640  # tatweel
+  --additional-intervals 0x064B,0x064B  # fathatan
+  --additional-intervals 0x0650,0x0650  # kasra
+  --additional-intervals 0x0654,0x0654  # combining hamza above (Persian)
   --additional-intervals 0x0660,0x0669  # Arabic-Indic digits
+  --additional-intervals 0x066A,0x066A  # Arabic percent sign
   --additional-intervals 0x06BA,0x06BA  # noon ghunna base (initial/medial keep base cp)
   --additional-intervals 0x06D4,0x06D4  # Urdu full stop
   --additional-intervals 0x06F0,0x06F9  # extended Arabic-Indic digits (Farsi/Urdu)
@@ -227,7 +236,7 @@ generate_inter_ui() {
     "../builtinFonts/source/Inter/Inter-UI-${weight}.ttf" \
     "../builtinFonts/source/IBMPlexSansHebrew/IBMPlexSansHebrew-${style}.ttf" \
     "../builtinFonts/source/NotoSansArabic/NotoSansArabic-${style}.ttf" \
-    --additional-intervals 0x05D0,0x05EA "${ARABIC_INTERVALS[@]}" \
+    --additional-intervals 0x05D0,0x05EA "${AZERBAIJANI_INTERVALS[@]}" "${ARABIC_INTERVALS[@]}" \
     "${rendering[@]}" --pack-bitmaps --zopfli > "../builtinFonts/${font_name}.h"
   echo "Generated ../builtinFonts/${font_name}.h"
 }

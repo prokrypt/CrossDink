@@ -9,9 +9,9 @@
 #define BITTER_12_FONT_ID (-1130704053)
 #define BITTER_14_FONT_ID (-1269158916)
 #define BITTER_16_FONT_ID (-1805345165)
-#define UI_10_FONT_ID (1277843405)
-#define UI_12_FONT_ID (1831638667)
-#define SMALL_FONT_ID (-1917996598)
+#define UI_10_FONT_ID (1839631619)
+#define UI_12_FONT_ID (1375281901)
+#define SMALL_FONT_ID (-1795922316)
 
 // Font ID 0 is reserved as the "not found" sentinel.
 // Guard against any hash accidentally producing 0.

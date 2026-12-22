@@ -961,7 +961,8 @@ reader keeps its own files, named with the stats upload identity
 (`KOReaderSyncClient::readerId()`: `crossink-` and the twelve lowercase hex MAC
 digits, so a CrossInk build on the same reader shares them):
 
-- `/.crossdink/global_stats_<reader>.bin` and `.bak` (two slots).
+- `/.crossdink/global_stats_<reader>.bin` and `.bak` (two slots). When neither
+  reads, both move to `<slot>.damaged` and the newest stats backup is loaded.
 - Per-book `stats_v6_<reader>.bin` and `.bak` in the book cache folder.
 - `/.crossdink/daily_reading_<reader>/` (daily counters) and
   `/.crossdink/reading_sessions_<reader>/` (session outbox).

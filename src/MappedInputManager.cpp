@@ -1226,7 +1226,7 @@ namespace {
 
 bool isRightToLeftUiLanguage() {
   const auto language = I18N.getLanguage();
-  return language == Language::AR || language == Language::HE;
+  return language == Language::AR || language == Language::HE || language == Language::FA;
 }
 
 }  // namespace

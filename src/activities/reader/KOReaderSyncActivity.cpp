@@ -186,6 +186,10 @@ bool KOReaderSyncActivity::ensureLocalProgressLoaded() {
     currentSpineIndex = progress.spineIndex;
     currentPage = progress.pageNumber;
     if (progress.hasPageCount) totalPagesInSpine = std::max(1, progress.pageCount);
+  } else {
+    // Page 1 below only gives the server's position something to compare with.
+    LOG_ERR("KOSync", "No readable saved position; this sync can only download");
+    savedPositionMissing = true;
   }
 
   if (currentSpineIndex < 0 || currentSpineIndex >= epub->getSpineItemsCount()) currentSpineIndex = 0;
@@ -670,12 +674,11 @@ void KOReaderSyncActivity::finishSync() {
   }
 
   if (smartSyncEnabled()) {
-    static constexpr float SAME_PROGRESS_EPSILON = 0.001f;  // 0.1 percentage points
     const float delta = localProgress.percentage - remoteProgress.percentage;
     LOG_DBG("KOSync", "Smart decision: doc=%s local=%.6f remote=%.6f delta=%.6f remoteXpath=%s mapped=%d/%d",
             documentHash.c_str(), localProgress.percentage, remoteProgress.percentage, delta,
             remoteProgress.progress.c_str(), remotePosition.spineIndex, remotePosition.pageNumber);
-    if (std::fabs(delta) <= SAME_PROGRESS_EPSILON) {
+    if (sameReadingProgress(localProgress.percentage, remoteProgress.percentage)) {
       completeAlreadySynced();
       return;
     }
@@ -693,8 +696,7 @@ void KOReaderSyncActivity::finishSync() {
   }
   if (folderSync) {
     // Matching positions are not a conflict in a bulk sync either.
-    static constexpr float SAME_PROGRESS_EPSILON = 0.001f;
-    if (std::fabs(localProgress.percentage - remoteProgress.percentage) <= SAME_PROGRESS_EPSILON) {
+    if (sameReadingProgress(localProgress.percentage, remoteProgress.percentage)) {
       completeAlreadySynced();
       return;
     }
@@ -721,10 +723,14 @@ void KOReaderSyncActivity::finishSync() {
   requestUpdate(true);
 }
 
+bool KOReaderSyncActivity::sameReadingProgress(const float reader, const float server) {
+  return std::fabs(reader - server) <= 0.001f;  // 0.1 percentage points
+}
+
 bool KOReaderSyncActivity::mapRemoteProgress(const std::shared_ptr<Epub>& epub, GfxRenderer& renderer,
                                              const KOReaderProgress& remote, const DocumentMatchMethod method,
                                              const int currentSpine, const int totalPages,
-                                             CrossPointPosition& remotePosition) {
+                                             CrossPointPosition& remotePosition, const bool requireSavedCoordinate) {
   const PositionCoordinateSpace remoteCoordinateSpace = method == DocumentMatchMethod::FILENAME
                                                             ? PositionCoordinateSpace::SourceDocument
                                                             : PositionCoordinateSpace::CurrentDocument;
@@ -749,6 +755,10 @@ bool KOReaderSyncActivity::mapRemoteProgress(const std::shared_ptr<Epub>& epub, 
     remotePosition = ProgressMapper::toCrossPoint(epub, koPos, currentSpine, totalPages, remoteCoordinateSpace);
   }
   if (!remotePosition.valid) return false;
+  if (requireSavedCoordinate && !usedRichPosition && !remotePosition.hasVisibleTextOffset) {
+    LOG_ERR("KOSync", "Remote position has no usable recovery coordinate");
+    return false;
+  }
 
   // Refine page using the content-offset LUT first, then structural anchors.
   // A partial cache deliberately returns no page for an offset outside its
@@ -823,6 +833,16 @@ bool KOReaderSyncActivity::mapRemoteProgress(const std::shared_ptr<Epub>& epub, 
 void KOReaderSyncActivity::performUpload() {
   if (batchExitRequested()) {
     exitBatch();
+    return;
+  }
+  if (savedPositionMissing) {
+    {
+      RenderLock lock(*this);
+      state = SYNC_FAILED;
+      progressFailed = true;
+      statusMessage = tr(STR_SYNC_LOCAL_POSITION_UNAVAILABLE);
+    }
+    requestUpdate(true);
     return;
   }
   // A user-chosen upload starts a new timed run; smart sync continues its own.

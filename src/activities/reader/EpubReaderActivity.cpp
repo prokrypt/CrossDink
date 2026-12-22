@@ -8752,7 +8752,7 @@ void EpubReaderActivity::checkpointReadingStatsBeforeRestart() {
   }
 }
 
-void EpubReaderActivity::saveProgressBeforeRestart() {
+bool EpubReaderActivity::saveProgressBeforeRestart() {
   // Runs on the input loop; the render task may be building or swapping `section`,
   // which saveProgress() reads and whose build file it may release.
   RenderLock lock(*this);
@@ -8761,12 +8761,14 @@ void EpubReaderActivity::saveProgressBeforeRestart() {
   if (section) section->releaseBuildFile();
   if (nextSection) nextSection->releaseBuildFile();
   checkpointReadingStatsBeforeRestart();
-  if (!saveReadingProgress()) {
+  const bool saved = saveReadingProgress();
+  if (!saved) {
     LOG_ERR("ERS", "Failed to save progress before restart");
   }
   if (epub && !saveLinkStack()) {
     LOG_ERR("ERS", "Failed to save link return stack before restart");
   }
+  return saved;
 }
 
 bool EpubReaderActivity::flushProgressForSync() {

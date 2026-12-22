@@ -619,7 +619,7 @@ class EpubReaderActivity final : public Activity {
   // Saves the position now, the way onExit() does (the link origin while in a
   // footnote preview). Used before handing off to anything that can silently
   // restart the device, which reboots without running onExit().
-  void saveProgressBeforeRestart();
+  bool saveProgressBeforeRestart();
   // Writes this session's reading time to SD and starts a new session, so a
   // silent restart (which skips onExit()) does not lose it. Only on restart paths.
   void checkpointReadingStatsBeforeRestart();
@@ -798,6 +798,7 @@ class EpubReaderActivity final : public Activity {
   bool isBookReaderActivity() const override { return true; }
   bool usesMenuButtonOrientation() const override;
   bool isEpubReaderActivity() const override { return true; }
+  bool checkpointForUsbSync() { return saveProgressBeforeRestart(); }
   void onInputLockChanged(bool locked) override;
   void cancelOptionalRenderWork(const char* reason) override {
     // goToSleep() and the sleep-time sync push call this right before onExit().

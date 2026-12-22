@@ -53,3 +53,10 @@ TEST(StatsBackupNames, ClockslessNumberedSortNumericallyAndNewestSurvives) {
   EXPECT_FALSE(has(kept, "stats_backup_999.bin"));
   EXPECT_TRUE(has(kept, "stats_2026-10-03.bin"));
 }
+
+TEST(StatsBackupNames, RestorePrefersTheNewestDatedBackup) {
+  EXPECT_TRUE(statsBackupNewerForRestore("stats_2026-10-04.bin", "stats_2026-10-03_1200.bin"));
+  EXPECT_TRUE(statsBackupNewerForRestore("stats_2026-10-03_1200.bin", "stats_2026-10-03.bin"));
+  EXPECT_TRUE(statsBackupNewerForRestore("stats_2026-10-03.bin", "stats_backup_999.bin"));
+  EXPECT_TRUE(statsBackupNewerForRestore("stats_backup_1000.bin", "stats_backup_999.bin"));
+}

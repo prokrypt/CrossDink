@@ -16,6 +16,7 @@ CrossInk's `/.crosspoint` is read in place: a `/.crossdink` file or folder that 
 ```text
 .crossdink/
 ├── global_stats_crossink-<mac>.bin     # This reader's all-time reading stats (two slots, + .bak)
+├── global_stats_*.damaged  # Unreadable stats slots, set aside before a backup is loaded
 ├── global_stats_dink.bin   # Older builds' all-time stats, read until the first save
 ├── stats_origin.bin        # Which reader recorded the older stats files
 ├── synced_stats/           # Stats snapshots received from other readers

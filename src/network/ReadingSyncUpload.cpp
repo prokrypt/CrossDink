@@ -24,7 +24,8 @@
 #include "activities/reader/StatsUploadPayload.h"
 #include "sync/BookSyncFile.h"
 
-bool ReadingSyncUpload::prepareProgress(const std::string& path, KOReaderProgress& progress) {
+bool ReadingSyncUpload::prepareProgress(const std::string& path, KOReaderProgress& progress, bool* localUnavailable) {
+  if (localUnavailable) *localUnavailable = false;
   if (!FsHelpers::hasEpubExtension(path)) return false;
   // ProgressMapper requires shared ownership. Release the whole EPUB before TLS.
   std::shared_ptr<Epub> epub = makeUniqueNoThrow<Epub>(path, "/.crossdink");
@@ -33,10 +34,11 @@ bool ReadingSyncUpload::prepareProgress(const std::string& path, KOReaderProgres
     return false;
   }
   EpubReaderUtils::Progress saved;
-  if (!EpubReaderUtils::loadProgress(*epub, saved) ||
-      !epub->load(false, true, Epub::XLocationLoadMode::Immediate, true) || saved.spineIndex < 0 ||
-      saved.spineIndex >= epub->getSpineItemsCount() || !saved.hasPageCount || saved.pageCount < 1 ||
-      saved.pageNumber >= saved.pageCount) {
+  const bool loaded = EpubReaderUtils::loadProgress(*epub, saved);
+  if (loaded && !epub->load(false, true, Epub::XLocationLoadMode::Immediate, true)) return false;
+  if (!loaded || saved.spineIndex < 0 || saved.spineIndex >= epub->getSpineItemsCount() || !saved.hasPageCount ||
+      saved.pageCount < 1 || saved.pageNumber >= saved.pageCount) {
+    if (localUnavailable) *localUnavailable = true;
     LOG_DBG("ReadingSync", "Skipping book without usable saved progress: %s", path.c_str());
     return false;
   }
