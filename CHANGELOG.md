@@ -241,6 +241,9 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Smaller firmware: built-in UI font glyph records are packed and identical font tables and icons are stored once.
 - Smaller firmware: the font engine leaves out unused glyph-name, color, SVG and embedded-bitmap support.
 - In landscape, the frontlight schedule time picker shows its number pad beside the time fields.
+- Cover Grid thumbnails keep more shadow and highlight detail; they are made again once.
+- About shows storage and memory in decimal units (16 GB, 8.39 MB) and the display controller variant.
+- Sleep settings are named **Time to Auto-Sleep** and **Quick Resume on Auto-Sleep**.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
@@ -348,6 +351,13 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Font and dictionary companion downloads retry a failed or corrupt file up to three times instead of failing the whole install, and an OPDS entry's own search link no longer replaces the catalog search.
 - EPUB layout catches up with upstream CrossInk: covers and chapter art sized with `vh`/`vw`/`auto` keep their proportions, the reader's alignment no longer overrides headings, figures and captions, line breaks no longer add paragraph spacing, `text-transform` and Greek final sigma are honored, closing punctuation stays with its dash, justified spaces before quotes stretch, chapter ornaments and drop caps fit their containers, SD-font words no longer swallow the following space, publisher text uses the nearest SD font size, missing publisher glyphs fall back to the reader font, and the chapter layout is kept after a dictionary lookup. Books rebuild their page cache once on open.
 - Sync and stats fixes from upstream: positions from newer KOReader versions open at the right place; books marked finished without being read sync with a finish date and, with Send Document Metadata on, their title; finishing a book again updates its finish date; sync errors say when the saved position could not be read. Finished books no longer return to Recent Books, bookmarks at the very end of a chapter show on its last page, Wi-Fi scans that fail to start are retried and the first automatic connection gets the full time, plugins published for CrossPoint install in CrossDink's plugin folder, the footnote header returns to the book when its title is tapped, and Character Spacing buttons follow the screen in landscape.
+- **Auto Page Turn** shows **OFF** until you pick an interval, and **OFF** stops automatic page turns without losing the last interval.
+- On touch readers, a button Confirm in the Go to % keypad submits the typed number instead of entering another digit.
+- Dictionary lookups retry accented Latin, Greek, Cyrillic and Vietnamese capitals in lowercase ("Über" finds "über").
+- The dictionary highlight covers the word only, not the space around it.
+- Cover Grid no longer tries to load a cover for coverless EPUBs that return to Recents.
+- Reading stats text shrinks or wraps to fit its cell instead of overflowing, with shorter minute labels.
+- Lyra Carousel shows the reading percentage above the menu when there is no room below the progress bar.
 
 ### Added
 
