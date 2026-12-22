@@ -358,6 +358,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Cover Grid no longer tries to load a cover for coverless EPUBs that return to Recents.
 - Reading stats text shrinks or wraps to fit its cell instead of overflowing, with shorter minute labels.
 - Lyra Carousel shows the reading percentage above the menu when there is no room below the progress bar.
+- Firmware updates are safer: a new firmware is read back from flash before it is started, and if it crashes or hangs before its first screen the device returns to the previous one. A crash report that could not be saved is tried again after a restart.
 
 ### Added
 
