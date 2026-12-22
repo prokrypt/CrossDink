@@ -1,6 +1,7 @@
 #include "Epub.h"
 
 #include <ArduinoJson.h>
+#include <BitmapHelpers.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <GifToBmpConverter.h>
@@ -1662,7 +1663,8 @@ bool Epub::hasCoverImage() const {
 }
 
 std::string Epub::getCoverBmpPath(bool cropped, bool imageLevels) const {
-  const auto coverFileName = std::string("cover") + (cropped ? "_crop" : "") + (imageLevels ? "_absolute" : "");
+  const auto coverFileName =
+      std::string("cover") + (cropped ? "_crop" : "") + (imageLevels ? imageLevelsCacheSuffix() : "");
   return cachePath + "/" + coverFileName + ".bmp";
 }
 
