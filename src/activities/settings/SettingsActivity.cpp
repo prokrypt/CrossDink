@@ -24,6 +24,7 @@
 #include "ClockOffsetActivity.h"
 #include "ClockSyncActivity.h"
 #include "CrossPointSettings.h"
+#include "CrossPointState.h"
 #include "DeviceCapabilities.h"
 #include "FilenameFontSystem.h"
 #include "FontSelectionActivity.h"
@@ -1872,9 +1873,7 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) {
   if (setting.action == SettingAction::PrepareBooksCharging) {
     const std::string& folder = APP_STATE.chargePreparationFolder;
     if (folder.empty()) return tr(STR_STATE_OFF);
-    if (folder == "/") return folder;
-    return renderer.truncatedText(renderer.filenameFontId(uiScaleSpec().bodyFontId),
-                                  folder.c_str() + folder.rfind('/') + 1, renderer.getScreenWidth() / 3);
+    return folder == "/" ? folder : folder.substr(folder.rfind('/') + 1);
   }
   if (setting.action == SettingAction::Plugins) return SETTINGS.pluginsEnabled ? tr(STR_ENABLED) : tr(STR_DISABLED);
   if (isPageGestureSettingDisabled(setting)) return tr(STR_DISABLED);
