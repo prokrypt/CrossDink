@@ -811,6 +811,14 @@ class EpubReaderActivity final : public Activity {
   bool nextSectionWantsTick() const;
   bool backgroundSectionBuildHasHeap();
   void idlePrewarmNextPage();
+  bool locateOldClippings();
+  struct ClippingLookup {
+    const Section* section = nullptr;  // the page being searched
+    int spine = -1;
+    int page = -1;
+    size_t next = 0;     // clipping to try next
+    bool found = false;  // a redraw is due once all were tried
+  } clippingLookup;
   void prerenderNextPage();
   void clearPrerenderedPage();
   std::unique_ptr<Page> takePrerenderedPage(uint32_t layoutKey);

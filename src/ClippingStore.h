@@ -181,8 +181,6 @@ class ClippingStore {
   bool cacheSourceRange(size_t index, uint32_t start, uint32_t end);
   bool readClippingText(size_t index, std::string& out) const;
   bool readClippingPreview(size_t index, std::string& out) const;
-  bool clippingTextMatchesEdges(const Clipping& clipping, std::string_view prefix, std::string_view suffix,
-                                bool& matches) const;
   bool readClippingText(const Clipping& clipping, std::string& out) const;
 
   // Read a single saved record for upload without loading the book's full index.
@@ -263,6 +261,17 @@ inline bool clippingStoredRangeMatchesLayout(const Clipping& clipping, const uin
   // text available without painting a marker at a guessed position.
   return clipping.layoutSignature != 0 && currentLayoutSignature != 0 &&
          clipping.layoutSignature == currentLayoutSignature;
+}
+
+// No usable position, but its text can still be found on the page. A selection
+// that cut into a word (blocked source range) matches no whole words; it only has
+// its page and word numbers. A blocked record without a signature was given up on
+// by an earlier version, so it is looked for again.
+inline bool clippingNeedsTextLookup(const Clipping& clipping, const uint16_t currentPageCount,
+                                    const uint32_t currentLayoutSignature) {
+  return clipping.textLength > 0 && !clippingHasSourceRange(clipping) &&
+         !(clippingSourceRangeBlocked(clipping) && clipping.layoutSignature != 0) &&
+         !clippingStoredRangeMatchesLayout(clipping, currentPageCount, currentLayoutSignature);
 }
 
 inline bool clippingUsesLegacyWordLayout(const Clipping& clipping, const uint16_t currentPageCount,

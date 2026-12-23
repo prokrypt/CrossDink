@@ -117,7 +117,8 @@ int main() {
   fake::add(path(), fixture(6));
   assert(load());
   assert(!store.cacheSourceRange(0, 20, UINT32_MAX));
-  assert(store.cacheSourceRange(0, UINT32_MAX, 40));
+  assert(!store.cacheSourceRange(0, 40, 20));
+  assert(store.cacheSourceRange(0, 20, 40));
   store.unload();
   assert(load());
   assert(store.clippingAt(0)->sourceStart == 20 && store.clippingAt(0)->sourceEnd == 40);
@@ -134,15 +135,21 @@ int main() {
   assert(load());
   assert(clippingSourceRangeBlocked(*store.clippingAt(0)));
   assert(!store.cacheSourceRange(0, 0, 20));
-  bool edgeMatch = false;
-  assert(store.clippingTextMatchesEdges(*store.clippingAt(0), "frag", "ment", edgeMatch) && edgeMatch);
-  assert(store.clippingTextMatchesEdges(*store.clippingAt(0), "other", "ment", edgeMatch) && !edgeMatch);
+  assert(!clippingNeedsTextLookup(*store.clippingAt(0), 1, 456));
+  // Given up on by an earlier version: found again by its text.
   reset();
-  fake::add(path(), fixture(6));
   assert(load());
-  assert(store.cacheSourceRange(0, UINT32_MAX, 0));
+  assert(store.addClipping(0, 0, 0, 1, 0, 0, 1, "", 0, "passage", UINT16_MAX, 0, UINT32_MAX, 0) ==
+         ClippingStore::AddResult::Added);
+  store.unload();
+  assert(load());
   assert(clippingSourceRangeBlocked(*store.clippingAt(0)));
-  assert(store.clippingAt(0)->layoutSignature == 0);
+  assert(clippingNeedsTextLookup(*store.clippingAt(0), 1, 456));
+  assert(store.cacheSourceRange(0, 20, 40));
+  store.unload();
+  assert(load());
+  assert(store.clippingAt(0)->sourceStart == 20 && store.clippingAt(0)->sourceEnd == 40);
+  assert(!clippingNeedsTextLookup(*store.clippingAt(0), 1, 456));
   // Every truncation boundary, including a complete first record and partial second.
   for (uint8_t version = 1; version <= 7; ++version) {
     const std::string good = fixture(version);

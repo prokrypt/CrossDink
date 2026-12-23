@@ -29,7 +29,7 @@ add_executable(EpubTextGrayscaleTest EpubTextGrayscaleTest.cpp
   ${REPO_ROOT}/lib/MiniBidi/minibidi.c
   ${REPO_ROOT}/lib/uzlib/src/tinflate.c
   ${REPO_ROOT}/lib/uzlib/src/uzlib_checksums.c)
-target_include_directories(EpubTextGrayscaleTest PRIVATE raster_stubs
+target_include_directories(EpubTextGrayscaleTest PRIVATE raster_stubs ${REPO_ROOT}/src/clippings
   ${REPO_ROOT}/include ${REPO_ROOT}/src/activities/reader
   ${REPO_ROOT}/freeink-sdk/libs/display/FreeInkDisplay/include
   ${REPO_ROOT}/lib/GfxRenderer ../memory_policy/stubs

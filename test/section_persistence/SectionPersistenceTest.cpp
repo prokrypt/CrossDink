@@ -425,6 +425,29 @@ TEST_F(SectionPersistenceTest, PublisherFaceStateSurvivesCompleteAndPartialCommi
 
 }  // namespace
 
+TEST_F(SectionPersistenceTest, FailedBuildKeepsItsFinishedPages) {
+  SectionHarness harness;
+  harness.begin();
+  harness.appendPages(2);
+  EXPECT_FALSE(harness.section.buildSomeMore(1));  // the parser was never started, so its first step fails
+  EXPECT_FALSE(harness.section.isBuilding());
+  EXPECT_TRUE(harness.section.isPartial());
+  EXPECT_EQ(harness.section.pageCount, 2);
+
+  Section reopened(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(reopened.loadSectionFile(harness.spec));
+  EXPECT_TRUE(reopened.isPartial());
+  EXPECT_EQ(reopened.pageCount, 2);
+}
+
+TEST_F(SectionPersistenceTest, LayoutSignatureChangesWithTheSectionFormat) {
+  SectionHarness harness;
+  EXPECT_EQ(harness.section.layoutSignature(), 0U);
+  harness.begin();
+  // Clippings store it with page and word numbers, which a new format can move.
+  EXPECT_EQ(harness.section.layoutSignature(), (readerRenderSpecSignature(harness.spec) ^ kFullVersion) * 16777619U);
+}
+
 TEST_F(SectionPersistenceTest, CharacterSpacingInvalidatesCompleteAndPartialSections) {
   for (const auto version : {kFullVersion, kPartialVersion}) {
     Storage.reset();

@@ -1,3 +1,4 @@
+#include <ClippingPageMatcher.h>
 #include <Epub/blocks/TextBlock.h>
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
@@ -848,4 +849,88 @@ TEST(EpubTextGrayscaleTest, ColdSdSamplePreviewMatchesFullyLoadedFont) {
       }
     }
   }
+}
+
+namespace {
+struct ClippingLine {
+  std::vector<std::string> words;
+  uint32_t sourceStart;
+  uint8_t flags = 0;  // of the last word
+};
+
+// Pages as the clipping search sees them: lines of words with chapter positions.
+struct ClippingLines {
+  std::vector<std::unique_ptr<TextBlock>> blocks;
+
+  explicit ClippingLines(const std::vector<ClippingLine>& lines) {
+    for (const auto& line : lines) {
+      const size_t count = line.words.size();
+      std::vector<int16_t> x(count, 0);
+      std::vector<TextBlock::SourceRange> sources;
+      uint32_t at = line.sourceStart;
+      for (const auto& word : line.words) {
+        const auto length = static_cast<uint32_t>(word.size());
+        sources.push_back({at, at + length});
+        at += length + 1;
+      }
+      std::vector<uint8_t> flags;
+      if (line.flags) flags.assign(count, 0), flags.back() = line.flags;
+      blocks.push_back(std::make_unique<TextBlock>(
+          line.words, x, std::vector<EpdFontFamily::Style>(count, EpdFontFamily::REGULAR), std::vector<uint8_t>{},
+          std::vector<uint16_t>{}, std::vector<uint16_t>{}, flags, std::vector<bool>{}, BlockStyle(),
+          std::vector<std::string>{}, 0, std::vector<uint8_t>{}, "", std::vector<uint32_t>{}, sources));
+      EXPECT_TRUE(blocks.back()->valid());
+    }
+  }
+
+  bool forEachTextLine(bool (*callback)(const PageTextLine&, void*), void* context) const {
+    for (const auto& block : blocks) {
+      if (!callback({block.get()}, context)) return false;
+    }
+    return true;
+  }
+};
+}  // namespace
+
+TEST(ClippingPageMatcher, FindsAWholeClippingAndItsSourceRange) {
+  const ClippingLines page({{{"One", "morning", "the", "cor-"}, 100, TextBlock::WORD_FLAG_INSERTED_HYPHEN},
+                            {{"rect", "word", "stood", "there."}, 119}});
+  ClippingPageMatch match;
+  bool runsOffEnd = false;
+  uint32_t start = 0, end = 0;
+  ASSERT_TRUE(findWholeClippingInPages(page, "morning the correct word", UINT8_MAX, match, runsOffEnd));
+  EXPECT_FALSE(runsOffEnd);
+  EXPECT_EQ(match.startWord, 1);
+  EXPECT_EQ(match.endWord, 5);
+  ASSERT_TRUE(clippingMatchSourceRange(page, match, start, end));
+  EXPECT_EQ(start, 104U);
+  EXPECT_EQ(end, 128U);
+}
+
+TEST(ClippingPageMatcher, RejectsPartsOfAClippingAndRepeatedText) {
+  const ClippingLines page({{{"the", "red", "door", "and", "the", "red", "door", "again"}, 0}});
+  ClippingPageMatch match;
+  bool runsOffEnd = false;
+  EXPECT_FALSE(findWholeClippingInPages(page, "the red door", UINT8_MAX, match, runsOffEnd));
+  EXPECT_FALSE(runsOffEnd);
+  EXPECT_FALSE(findWholeClippingInPages(page, "past the red door and the", UINT8_MAX, match, runsOffEnd));
+  EXPECT_FALSE(findWholeClippingInPages(page, "", UINT8_MAX, match, runsOffEnd));
+  EXPECT_TRUE(findWholeClippingInPages(page, "door again", UINT8_MAX, match, runsOffEnd));
+}
+
+TEST(ClippingPageMatcher, ReportsAClippingThatGoesOnAfterThePage) {
+  const std::vector<ClippingLine> first = {{{"he", "opened", "the"}, 10}};
+  const ClippingLines page(first);
+  ClippingPageMatch match;
+  bool runsOffEnd = false;
+  EXPECT_FALSE(findWholeClippingInPages(page, "opened the door", UINT8_MAX, match, runsOffEnd));
+  EXPECT_TRUE(runsOffEnd);
+
+  const ClippingLines both({first[0], {{"door", "slowly"}, 24}});
+  uint32_t start = 0, end = 0;
+  ASSERT_TRUE(findWholeClippingInPages(both, "opened the door", UINT8_MAX, match, runsOffEnd));
+  EXPECT_FALSE(runsOffEnd);
+  ASSERT_TRUE(clippingMatchSourceRange(both, match, start, end));
+  EXPECT_EQ(start, 13U);
+  EXPECT_EQ(end, 28U);
 }

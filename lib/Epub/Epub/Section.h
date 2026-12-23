@@ -106,6 +106,8 @@ class Section {
   uint32_t onPageComplete(std::unique_ptr<Page> page);
   bool ensureBuildFileOpen();
   bool finalizeBuild();
+  // Ends a failed build: its finished pages, or the older partial, stay readable.
+  void keepFinishedPages();
   // Write the LUTs/anchor map (and, for a partial, the watermark trailer), patch the
   // header, stamp the version byte, and swap the tmp .bin over filePath.
   bool commitBuildFile(uint8_t version, uint32_t bytesConsumed, uint32_t totalBytes);
@@ -120,9 +122,9 @@ class Section {
 
  public:
   bool usesPublisherFonts() const { return publisherFontFaces_ != 0; }
-  uint32_t layoutSignature() const {
-    return publisherFontFaces_ ? (baseLayoutSignature_ ^ publisherFaceSignature_) * 16777619U : baseLayoutSignature_;
-  }
+  // Identifies the page and word positions of this layout, 0 when nothing is loaded.
+  // Changes with the section format, which can lay out the same settings differently.
+  uint32_t layoutSignature() const;
   uint16_t pageCount = 0;
   int currentPage = 0;
 
