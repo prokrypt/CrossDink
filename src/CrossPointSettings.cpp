@@ -1398,6 +1398,7 @@ void CrossPointSettings::setReaderStatusBar(const ReaderStatusBarPosition positi
         topReaderStatusBar.progressBar != config.progressBar ||
         topReaderStatusBar.progressBarThickness != config.progressBarThickness ||
         topReaderStatusBar.centered != config.centered || topReaderStatusBar.separator != config.separator ||
+        topReaderStatusBar.alignedSeparator != config.alignedSeparator ||
         topReaderStatusBar.batteryStyle != config.batteryStyle) {
       // Hiding the top bar keeps a legacy XTC top strip that mirrors the bottom bar.
       legacyXtcTopUsesBottom = 0;

@@ -51,6 +51,7 @@
 #include "fontIds.h"
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
+#include "util/EpubDisplayProgress.h"
 #include "util/FontFamilyLabel.h"
 #include "util/ReaderBookProgress.h"
 
@@ -459,7 +460,7 @@ EpubReaderDrawerActivity::EpubReaderDrawerActivity(
       // Round to the nearest whole percent, not the nearest centipercent, so the pane
       // opens on a clean number (e.g. "43.00%") rather than the book's exact fractional
       // position; the keypad is how the user reaches a decimal destination.
-      percent(static_cast<int>(std::lround(std::clamp(bookProgressPercent, 0.0f, 100.0f))) * 100),
+      percent(EpubDisplayProgress::wholePercent(bookProgressPercent) * 100),
       stablePage(clampStablePage(stableCurrentPage, stablePageCount)),
       stablePageCount(stablePageCount),
       percentSeed(percent),

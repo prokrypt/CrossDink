@@ -20,6 +20,7 @@
 #include "components/icons/listIcons.h"
 #include "components/icons/syncMenuIcons.h"
 #include "fontIds.h"
+#include "util/EpubDisplayProgress.h"
 
 namespace {
 constexpr int kStatsButtonHintTopGap = 10;
@@ -314,7 +315,7 @@ void drawPerBookStatsCard(const GfxRenderer& renderer, const int x, const int y,
   drawStatCell(renderer, x + thirdW, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_TIME_LBL));
 
   if (progressPercent >= 0.0f) {
-    snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(progressPercent + 0.5f));
+    snprintf(buf, sizeof(buf), "%d%%", EpubDisplayProgress::wholePercent(progressPercent));
   } else {
     snprintf(buf, sizeof(buf), "-");
   }

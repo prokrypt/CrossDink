@@ -3284,7 +3284,7 @@ void CrossPointWebServer::handleGetStatusBars() const {
   addLabels("xtcModes", {StrId::STR_HIDE, StrId::STR_BOTTOM, StrId::STR_TOP, StrId::STR_STATUS_BAR_BOTH});
   addLabels("centerOptions", {StrId::STR_DISABLED, StrId::STR_ENABLED});
   JsonArray separators = doc["separators"].to<JsonArray>();
-  for (uint8_t i = 0; i < static_cast<uint8_t>(ReaderStatusBarSeparator::Count); ++i) {
+  for (uint8_t i = 0; i < static_cast<uint8_t>(ReaderStatusBarSeparator::None); ++i) {
     separators.add(readerStatusBarSeparatorGlyph(static_cast<ReaderStatusBarSeparator>(i)));
   }
 
@@ -3328,6 +3328,7 @@ void CrossPointWebServer::handlePostStatusBars() {
         previousTop.progressBarThickness != bars.top.progressBarThickness ||
         (!doc["top"]["centered"].isUnbound() && previousTop.centered != bars.top.centered) ||
         (!doc["top"]["separator"].isUnbound() && previousTop.separator != bars.top.separator) ||
+        (!doc["top"]["alignedSeparator"].isUnbound() && previousTop.alignedSeparator != bars.top.alignedSeparator) ||
         (!doc["top"]["battery"].isUnbound() && previousTop.batteryStyle != bars.top.batteryStyle) ||
         SETTINGS.xtcStatusBarMode != bars.xtcMode) {
       SETTINGS.legacyXtcTopUsesBottom = 0;
@@ -3337,6 +3338,10 @@ void CrossPointWebServer::handlePostStatusBars() {
     if (doc["bottom"]["centered"].isUnbound()) bars.bottom.centered = SETTINGS.bottomReaderStatusBar.centered;
     if (doc["top"]["separator"].isUnbound()) bars.top.separator = previousTop.separator;
     if (doc["bottom"]["separator"].isUnbound()) bars.bottom.separator = SETTINGS.bottomReaderStatusBar.separator;
+    if (doc["top"]["alignedSeparator"].isUnbound()) bars.top.alignedSeparator = previousTop.alignedSeparator;
+    if (doc["bottom"]["alignedSeparator"].isUnbound()) {
+      bars.bottom.alignedSeparator = SETTINGS.bottomReaderStatusBar.alignedSeparator;
+    }
     // Older clients have no Hide field; editing slots must retain visibility.
     if (doc["top"]["hidden"].isUnbound()) bars.top.hidden = previousTop.hidden;
     if (doc["bottom"]["hidden"].isUnbound()) bars.bottom.hidden = SETTINGS.bottomReaderStatusBar.hidden;

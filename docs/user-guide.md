@@ -352,6 +352,9 @@ saved choices.
     row joined by the chosen **Separator** (bullet, dash, pipe, or middle dot);
     when the row does not fit, the widest items are trimmed first. Set per bar
     on the device and in web settings.
+  - Separator - A bar that is not centered can draw the same glyphs between
+    neighboring left items and neighboring right items, or none (**Off**, the
+    default). Centered and aligned bars remember their own choice.
 
 On touchscreen readers, when **Tap to Hide Status Bar** is enabled (the default
 in **Settings > Controls > Taps & Gestures**), tap the status-bar area while

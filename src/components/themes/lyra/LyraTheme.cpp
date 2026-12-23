@@ -24,6 +24,7 @@
 #include "components/UiAppHelpers.h"
 #include "components/icons/readingStatsIcons.h"
 #include "fontIds.h"
+#include "util/EpubDisplayProgress.h"
 
 // Internal constants
 namespace {
@@ -621,7 +622,7 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
       const int filledWidth =
           std::clamp(static_cast<int>((progressPercent / 100.0f) * progressBarWidth), 0, progressBarWidth);
       char progressLabel[16];
-      snprintf(progressLabel, sizeof(progressLabel), "%.0f%%", progressPercent);
+      snprintf(progressLabel, sizeof(progressLabel), "%d%%", EpubDisplayProgress::wholePercent(progressPercent));
       renderer.drawText(UI_10_FONT_ID, textX, titleY, progressLabel, true, EpdFontFamily::BOLD);
       KOSyncBadge::drawAt(
           renderer, textX + renderer.getTextWidth(UI_10_FONT_ID, progressLabel, EpdFontFamily::BOLD) + KOSyncBadge::GAP,

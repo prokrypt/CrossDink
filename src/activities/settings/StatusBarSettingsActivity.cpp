@@ -126,6 +126,10 @@ const char* thicknessLabel(const uint8_t thickness) {
   }
 }
 
+const char* separatorLabel(const ReaderStatusBarSeparator separator) {
+  return separator == ReaderStatusBarSeparator::None ? tr(STR_STATE_OFF) : readerStatusBarSeparatorGlyph(separator);
+}
+
 constexpr StrId textSizeNames[] = {StrId::STR_SMALL, StrId::STR_MEDIUM, StrId::STR_LARGE};
 
 const char* textSizeLabel(const uint8_t size) { return I18N.get(textSizeNames[std::min<uint8_t>(size, 2)]); }
@@ -186,10 +190,9 @@ ReaderStatusBarPosition StatusBarSettingsActivity::selectedPosition() const {
 }
 
 void StatusBarSettingsActivity::refreshItemCount() {
-  visibleItemCount = displayContext ? DISPLAY_TEXT_SIZE_ROW + 1
-                     : view == View::Root
-                         ? ROOT_TEXT_SIZE_ROW + 1
-                         : (SETTINGS.readerStatusBar(selectedPosition()).centered ? SEPARATOR : CENTER_ITEMS) + 1;
+  visibleItemCount = displayContext       ? DISPLAY_TEXT_SIZE_ROW + 1
+                     : view == View::Root ? ROOT_TEXT_SIZE_ROW + 1
+                                          : SEPARATOR + 1;
   selectedIndex = std::clamp(selectedIndex, 0, visibleItemCount - 1);
 }
 
@@ -340,7 +343,6 @@ void StatusBarSettingsActivity::openOptionPicker() {
       updated.centered = !updated.centered;
     SETTINGS.setReaderStatusBar(position, updated);
     SETTINGS.saveToFile();
-    refreshItemCount();  // The Separator row only exists while centered.
     requestUpdate();
     return;
   }
@@ -378,11 +380,13 @@ void StatusBarSettingsActivity::openOptionPicker() {
     }
   } else if (item == SEPARATOR) {
     titleId = StrId::STR_SEPARATOR;
-    for (uint8_t i = 0; i < static_cast<uint8_t>(ReaderStatusBarSeparator::Count); ++i) {
-      options.emplace_back(readerStatusBarSeparatorGlyph(static_cast<ReaderStatusBarSeparator>(i)));
+    // Only aligned bars can go without a separator.
+    const auto limit = config.centered ? ReaderStatusBarSeparator::None : ReaderStatusBarSeparator::Count;
+    for (uint8_t i = 0; i < static_cast<uint8_t>(limit); ++i) {
+      options.emplace_back(separatorLabel(static_cast<ReaderStatusBarSeparator>(i)));
       rawValues.push_back(i);
     }
-    currentIndex = static_cast<int>(config.separator);
+    currentIndex = static_cast<int>(config.centered ? config.separator : config.alignedSeparator);
   } else {
     titleId = StrId::STR_PROGRESS_BAR_THICKNESS;
     options = {tr(STR_PROGRESS_BAR_THIN), tr(STR_PROGRESS_BAR_MEDIUM), tr(STR_PROGRESS_BAR_THICK)};
@@ -406,13 +410,12 @@ void StatusBarSettingsActivity::openOptionPicker() {
     } else if (item == PROGRESS_BAR) {
       updated.progressBar = value;
     } else if (item == SEPARATOR) {
-      updated.separator = static_cast<ReaderStatusBarSeparator>(value);
+      (updated.centered ? updated.separator : updated.alignedSeparator) = static_cast<ReaderStatusBarSeparator>(value);
     } else {
       updated.progressBarThickness = value;
     }
     SETTINGS.setReaderStatusBar(position, updated);
     SETTINGS.saveToFile();
-    refreshItemCount();
     requestUpdate();
   });
   requestUpdate();
@@ -506,7 +509,7 @@ void StatusBarSettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
         row.toggleChecked = config.centered;
       } else if (item == SEPARATOR) {
         row.label = tr(STR_SEPARATOR);
-        row.value = readerStatusBarSeparatorGlyph(config.separator);
+        row.value = separatorLabel(config.centered ? config.separator : config.alignedSeparator);
       } else if (item == HIDE_BAR) {
         row.label = tr(STR_HIDE);
         row.toggle = true;

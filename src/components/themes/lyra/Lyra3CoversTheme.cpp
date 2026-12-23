@@ -16,6 +16,7 @@
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "util/EpubDisplayProgress.h"
 
 // Internal constants
 namespace {
@@ -112,7 +113,9 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
       // Add a little padding below the text inside the selection box just like the top padding (5 + hPaddingSelection)
       // The book's % and then its KOSync badge sit on one row below the title, inside the selection box.
       char progressLabel[8] = "";
-      if (tileProgress[i] >= 0.0f) snprintf(progressLabel, sizeof(progressLabel), "%.0f%%", tileProgress[i]);
+      if (tileProgress[i] >= 0.0f) {
+        snprintf(progressLabel, sizeof(progressLabel), "%d%%", EpubDisplayProgress::wholePercent(tileProgress[i]));
+      }
       tileProgress[i] = -1.0f;
       const int statusRowHeight = std::max(titleLineHeight, static_cast<int>(KOSyncBadge::SIZE));
       const bool hasStatusRow = progressLabel[0] || KOSyncBadge::hasHomeState(i);

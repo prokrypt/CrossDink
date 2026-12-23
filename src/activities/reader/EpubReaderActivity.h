@@ -758,8 +758,22 @@ class EpubReaderActivity final : public Activity {
   bool isAtBookStart() const;
   void pageTurn(bool isForwardTurn, const char* source = "unknown");
   float getCurrentBookProgressPercent(float unavailable = 0.0f) const;
+  // For screens: counts the shown page as read, like Home; 100 only on the last page of the book.
+  float getDisplayBookProgressPercent() const;
   // Caller holds RenderLock. Matches the status bar's chapter-group title.
   std::string currentChapterTitle() const;
+  int currentChapterTocIndex() const;  // -1: none
+#if CROSSDINK_APP_CAP_TOUCH
+  // The part a nested chapter belongs to, for the frontlight drawer; filled while a page is idle.
+  struct ChapterParent {
+    int spine = -1;
+    int next = -1;  // contents entry to look at next; -1 when done
+    uint8_t level = 0;
+    std::string title;
+  };
+  ChapterParent chapterParent;
+  void findChapterParent();
+#endif
   void updateRecentBookEntry() const;
   void initializeCompletionPromptTrigger();
   bool isAtOrPastCompletionTrigger() const;

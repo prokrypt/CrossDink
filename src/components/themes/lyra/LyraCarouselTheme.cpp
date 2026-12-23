@@ -23,6 +23,7 @@
 #include "components/UiAppHelpers.h"
 #include "components/icons/readingStatsIcons.h"
 #include "fontIds.h"
+#include "util/EpubDisplayProgress.h"
 
 namespace {
 // Cover layout — keep Lyra Carousel's general geometry, but render the books
@@ -513,7 +514,7 @@ void LyraCarouselTheme::drawReadingProgress(GfxRenderer& renderer, Rect rect,
   int progressLabelY = progressBarY + kFooterProgressBarHeight + kFooterPercentTopGap;
   const float clampedProgress = std::clamp(progressPercent, 0.0f, 100.0f);
   if (hasProgress) {
-    snprintf(progressLabel, sizeof(progressLabel), "%.0f%%", clampedProgress);
+    snprintf(progressLabel, sizeof(progressLabel), "%d%%", EpubDisplayProgress::wholePercent(progressPercent));
     progressLabelW = renderer.getTextWidth(footerLabelFontId, progressLabel, EpdFontFamily::REGULAR);
   }
 

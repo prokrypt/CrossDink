@@ -29,6 +29,7 @@
 #include "components/UIThemeTokens.h"
 #include "fontIds.h"
 #include "network/WifiUtils.h"
+#include "util/EpubDisplayProgress.h"
 #include "util/LocalClock.h"
 
 // Internal constants
@@ -976,7 +977,9 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
         return scratch;
       case ReaderStatusBarItem::BookProgressPercentage:
         if (!content.showProgress) return nullptr;
-        snprintf(scratch, len, "%.*f%%", static_cast<int>(config.percentageFormat), content.bookProgress);
+        snprintf(scratch, len, "%.*f%%", static_cast<int>(config.percentageFormat),
+                 EpubDisplayProgress::percent(content.bookProgress, content.bookProgress >= 100.0f,
+                                              config.percentageFormat));
         return scratch;
       case ReaderStatusBarItem::ChapterProgressPercentage:
         if (!content.showProgress || (content.chapterProgress < 0 && content.chapterPageCount <= 0)) return nullptr;
@@ -1009,7 +1012,7 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
     return value && value[0] ? std::min(maxWidth, renderer.getTextWidth(fontId, value)) : 0;
   };
   const auto drawItem = [&](const ReaderStatusBarItem item, const int x, const int allowedWidth,
-                            const bool alignRight) {
+                            const bool alignRight) -> int {
     if (item == ReaderStatusBarItem::Battery) {
       // The Wi-Fi glyph stays beside the battery in every style, including % Only.
       char percent[8];
@@ -1017,7 +1020,7 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
       const int iconWidth = batteryIcon ? metrics.batteryWidth : 0;
       const int percentWidth = (batteryIcon ? batteryPercentSpacing : 0) + renderer.getTextWidth(fontId, percent);
       const bool showPercent = batteryPercent && allowedWidth >= iconWidth + percentWidth;
-      if (batteryIcon ? allowedWidth < iconWidth : !showPercent) return;
+      if (batteryIcon ? allowedWidth < iconWidth : !showPercent) return 0;
       const int shownWidth = iconWidth + (showPercent ? percentWidth : 0);
       const bool showWifi = wifiReserve > 0 && allowedWidth >= shownWidth + wifiReserve;
       const bool right = top && alignRight;
@@ -1035,11 +1038,11 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
         drawWifiStatus(renderer, right ? blockX - wifiReserve : blockX + shownWidth + batteryPercentSpacing,
                        textY + iconLift, foregroundBlack);
       }
-      return;
+      return shownWidth + (showWifi ? wifiReserve : 0);
     }
     char scratch[48];
     const char* value = itemText(item, scratch, sizeof(scratch));
-    if (!value || !value[0] || allowedWidth <= 0) return;
+    if (!value || !value[0] || allowedWidth <= 0) return 0;
     std::string clipped;
     int width = renderer.getTextWidth(fontId, value);
     if (width > allowedWidth) {
@@ -1048,6 +1051,7 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
       width = renderer.getTextWidth(fontId, value);
     }
     renderer.drawText(fontId, x + (alignRight ? allowedWidth - width : 0), textY, value, foregroundBlack);
+    return width;
   };
 
   constexpr int itemGap = 8;
@@ -1113,14 +1117,29 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
   for (unsigned i = ReaderStatusBarConfig::RIGHT_FIRST; i <= ReaderStatusBarConfig::RIGHT_THIRD; ++i) {
     widths[i] = measureItem(config.slots[i], available);
   }
-  fitReaderStatusBarSideWidths(widths, available, bookmarkReserve, itemGap);
-  const auto placement = layoutReaderStatusBarItems(leftEdge, rightEdge, widths, bookmarkReserve, itemGap);
-  for (unsigned i = ReaderStatusBarConfig::LEFT_FIRST; i <= ReaderStatusBarConfig::LEFT_THIRD; ++i) {
-    if (widths[i] > 0) drawItem(config.slots[i], placement.x[i], widths[i], false);
-  }
-  for (unsigned i = ReaderStatusBarConfig::RIGHT_FIRST; i <= ReaderStatusBarConfig::RIGHT_THIRD; ++i) {
-    if (widths[i] > 0) drawItem(config.slots[i], placement.x[i], widths[i], true);
-  }
+  const char* alignedGlyph = readerStatusBarSeparatorGlyph(config.alignedSeparator);
+  const int alignedGlyphWidth = alignedGlyph[0] ? renderer.getTextWidth(fontId, alignedGlyph) : 0;
+  fitReaderStatusBarSideWidths(widths, available, bookmarkReserve, itemGap, alignedGlyphWidth);
+  const auto placement =
+      layoutReaderStatusBarItems(leftEdge, rightEdge, widths, bookmarkReserve, itemGap, alignedGlyphWidth);
+  const auto drawSide = [&](const unsigned first, const unsigned last, const bool right) {
+    int previousEnd = -1;
+    for (unsigned i = first; i <= last; ++i) {
+      if (widths[i] <= 0) continue;
+      const int drawnWidth = drawItem(config.slots[i], placement.x[i], widths[i], right);
+      if (drawnWidth <= 0) continue;
+      // A battery on the bottom bar draws from the left of its slot.
+      const bool anchoredRight = right && (top || config.slots[i] != ReaderStatusBarItem::Battery);
+      const int x = placement.x[i] + (anchoredRight ? widths[i] - drawnWidth : 0);
+      if (alignedGlyphWidth > 0 && previousEnd >= 0 && x - previousEnd >= alignedGlyphWidth) {
+        renderer.drawText(fontId, previousEnd + (x - previousEnd - alignedGlyphWidth) / 2, textY, alignedGlyph,
+                          foregroundBlack);
+      }
+      previousEnd = x + drawnWidth;
+    }
+  };
+  drawSide(ReaderStatusBarConfig::LEFT_FIRST, ReaderStatusBarConfig::LEFT_THIRD, false);
+  drawSide(ReaderStatusBarConfig::RIGHT_FIRST, ReaderStatusBarConfig::RIGHT_THIRD, true);
 
   const int centerWidth = placement.centerRight - placement.centerLeft;
   const auto centerItem =

@@ -35,6 +35,7 @@
 #include "components/icons/night.h"
 #include "components/icons/streak.h"
 #include "fontIds.h"
+#include "util/EpubDisplayProgress.h"
 
 namespace {
 constexpr int kContentInsetX4 = 20;
@@ -210,7 +211,7 @@ void drawDashboardStats(const GfxRenderer& renderer, const Rect& coverRect, cons
                    black);
     }
     if (progressPercent >= 0.0f) {
-      snprintf(value, sizeof(value), "%d%%", static_cast<int>(progressPercent + 0.5f));
+      snprintf(value, sizeof(value), "%d%%", EpubDisplayProgress::wholePercent(progressPercent));
       const int progressY = hasEstimate ? coverRect.y + coverRect.height / 2 + blockH : coverRect.y;
       drawProgressRow(renderer, rightX, progressY, value, black);
     }
@@ -239,7 +240,7 @@ void drawDashboardStats(const GfxRenderer& renderer, const Rect& coverRect, cons
 
   rowY = statsBlockTop(coverRect, ++rowIndex, blockH, rowCount);
   if (progressPercent >= 0.0f) {
-    snprintf(value, sizeof(value), "%d%%", static_cast<int>(progressPercent + 0.5f));
+    snprintf(value, sizeof(value), "%d%%", EpubDisplayProgress::wholePercent(progressPercent));
   } else {
     snprintf(value, sizeof(value), "-");
   }

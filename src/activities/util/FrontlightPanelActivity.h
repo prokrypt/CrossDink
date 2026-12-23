@@ -86,6 +86,7 @@ class FrontlightPanelActivity final : public Activity {
   void drawHeader();
   bool showsBookProgress() const;
   const char* bookSummaryChapter() const;
+  std::string formatChapterLabel(int font, int width) const;
   int bookSummaryHeight() const;
   void drawBookProgress();
 

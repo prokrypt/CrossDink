@@ -199,6 +199,7 @@ add_test(NAME SharedBuiltinFontTables
 add_test(NAME CjkEnclosedPreset
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_cjk_enclosed_preset.py)
 add_subdirectory(clipping_sync)
+add_subdirectory(epub_display_progress)
 add_subdirectory(xtc_parser)
 add_subdirectory(book_metadata_build)
 add_subdirectory(txt_page_index)
