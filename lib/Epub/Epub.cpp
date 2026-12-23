@@ -686,6 +686,25 @@ bool Epub::hasCache(const std::string& filepath, const std::string& cacheDir) {
   return BookMetadataCache::exists(cachePathForFilePath(filepath, cacheDir));
 }
 
+namespace {
+// The book's path-keyed /.crosspoint cache (FNV, or the older std::hash name); "" when there is none.
+std::string legacyCachePath(const std::string& filepath) {
+  const std::string legacyDir = std::string(kLegacyCacheDir) + "/epub_";
+  for (std::string path : {legacyDir + std::to_string(ZipFile::fnvHash64(filepath.c_str(), filepath.size())),
+                           legacyDir + std::to_string(std::hash<std::string>{}(filepath))}) {
+    if (Storage.exists(path.c_str())) return path;
+  }
+  return {};
+}
+}  // namespace
+
+std::string Epub::existingCachePathForFilePath(const std::string& filepath, const std::string& cacheDir) {
+  std::string cachePath = cachePathForFilePath(filepath, cacheDir);
+  if (Storage.exists(cachePath.c_str())) return cachePath;
+  std::string legacyPath = legacyCachePath(filepath);
+  return legacyPath.empty() ? cachePath : legacyPath;
+}
+
 std::string Epub::resolveCachePathForFilePath(const std::string& filepath, const std::string& cacheDir) {
   const uint32_t keyStartMs = millis();
   const std::string cachePath = cachePathForFilePath(filepath, cacheDir);
@@ -694,38 +713,33 @@ std::string Epub::resolveCachePathForFilePath(const std::string& filepath, const
     return cachePath;
   }
 
-  // First open since /.crossdink: copy the path-keyed cache (FNV, or the older
-  // std::hash name) and leave it in place, so older firmware keeps its progress.
-  const std::string legacyDir = std::string(kLegacyCacheDir) + "/epub_";
-  for (const std::string& legacyPath :
-       {legacyDir + std::to_string(ZipFile::fnvHash64(filepath.c_str(), filepath.size())),
-        legacyDir + std::to_string(std::hash<std::string>{}(filepath))}) {
-    if (!Storage.exists(legacyPath.c_str())) continue;
-    const uint32_t startMs = millis();
-    uint32_t files = 0;
-    uint32_t bytes = 0;
-    bool stats = false;
-    bool copied = copyTopLevelFiles(legacyPath, cachePath, files, bytes, stats);
-    // Stats under older names count for the owner /.crosspoint records. As
-    // /.crossdink files they would fall under this card's /.crossdink record
-    // instead, so a book without its own record takes the /.crosspoint one
-    // (src/util/StatsStorage.cpp).
-    const std::string claim = cachePath + "/stats_origin.bin";
-    const std::string legacyClaim = std::string(kLegacyCacheDir) + "/stats_origin.bin";
-    if (stats && !Storage.exists(claim.c_str()) && Storage.exists(legacyClaim.c_str())) {
-      copied = copyFile(legacyClaim, claim, bytes) && copied;
-    }
-    const uint32_t copyMs = millis() - startMs;
-    PerfLog::bookOpenStage("legacy", copyMs);
-    if (copied) {
-      LOG_INF("EBP", "Copied legacy EPUB cache: %s -> %s (%lu files, %lu B, %lu ms)", legacyPath.c_str(),
-              cachePath.c_str(), static_cast<unsigned long>(files), static_cast<unsigned long>(bytes),
-              static_cast<unsigned long>(copyMs));
-    } else {
-      LOG_ERR("EBP", "Failed to copy legacy EPUB cache: %s -> %s (%lu files, %lu B copied)", legacyPath.c_str(),
-              cachePath.c_str(), static_cast<unsigned long>(files), static_cast<unsigned long>(bytes));
-    }
-    break;
+  // First open since /.crossdink: copy the path-keyed cache and leave it in
+  // place, so older firmware keeps its progress.
+  const std::string legacyPath = legacyCachePath(filepath);
+  if (legacyPath.empty()) return cachePath;
+  const uint32_t startMs = millis();
+  uint32_t files = 0;
+  uint32_t bytes = 0;
+  bool stats = false;
+  bool copied = copyTopLevelFiles(legacyPath, cachePath, files, bytes, stats);
+  // Stats under older names count for the owner /.crosspoint records. As
+  // /.crossdink files they would fall under this card's /.crossdink record
+  // instead, so a book without its own record takes the /.crosspoint one
+  // (src/util/StatsStorage.cpp).
+  const std::string claim = cachePath + "/stats_origin.bin";
+  const std::string legacyClaim = std::string(kLegacyCacheDir) + "/stats_origin.bin";
+  if (stats && !Storage.exists(claim.c_str()) && Storage.exists(legacyClaim.c_str())) {
+    copied = copyFile(legacyClaim, claim, bytes) && copied;
+  }
+  const uint32_t copyMs = millis() - startMs;
+  PerfLog::bookOpenStage("legacy", copyMs);
+  if (copied) {
+    LOG_INF("EBP", "Copied legacy EPUB cache: %s -> %s (%lu files, %lu B, %lu ms)", legacyPath.c_str(),
+            cachePath.c_str(), static_cast<unsigned long>(files), static_cast<unsigned long>(bytes),
+            static_cast<unsigned long>(copyMs));
+  } else {
+    LOG_ERR("EBP", "Failed to copy legacy EPUB cache: %s -> %s (%lu files, %lu B copied)", legacyPath.c_str(),
+            cachePath.c_str(), static_cast<unsigned long>(files), static_cast<unsigned long>(bytes));
   }
   return cachePath;
 }

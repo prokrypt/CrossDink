@@ -204,6 +204,14 @@ TEST_F(DictZipTest, RejectsOrdinaryGzipMalformedTablesAndOutOfBoundsRanges) {
   files["/test.dict.dz"].back() = 1;
   EXPECT_FALSE(extract(0, 3));
 }
+TEST_F(DictZipTest, RefusesEntriesNoDictionaryHas) {
+  files["/test.dict.dz"] = dictzip(std::string(1024 * 1024 + 1, 'x'));
+  EXPECT_TRUE(extract(0, 1024 * 1024));
+  DictZip::ExtractError error;
+  EXPECT_FALSE(extract(0, 1024 * 1024 + 1, &error));
+  EXPECT_EQ(error, DictZip::ExtractError::ReadError);
+  EXPECT_TRUE(files["/output"].empty());
+}
 TEST_F(DictZipTest, FailedReadWriteSyncAndLowMemoryLeaveNoScratchOrHandles) {
   const auto location = install("definition");
   for (int mode = 0; mode < 11; ++mode) {

@@ -95,9 +95,14 @@ bool readFrameCache(const std::string& path, uint8_t* const* buffers, int count,
   return ok;
 }
 
-void writeFrameCache(const std::string& path, const uint8_t* const* buffers, int count, size_t bytes) {
-  if (!Storage.ensureDirectoryExists(FRAME_CACHE_DIR)) return;
+bool makeRoomInFrameCache() {
+  if (!Storage.ensureDirectoryExists(FRAME_CACHE_DIR)) return false;
   trimFrameCache();
+  return true;
+}
+
+void writeFrameCache(const std::string& path, const uint8_t* const* buffers, int count, size_t bytes) {
+  if (!makeRoomInFrameCache()) return;
   FsFile file;
   if (!Storage.openFileForWrite("CACHE", path, file)) return;
   bool ok = true;

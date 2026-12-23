@@ -46,6 +46,22 @@ TEST(DarkModeSchedule, DaylightSavingShiftIsNotANewSwitch) {
             latestSwitch(localMinute(2026, 11, 1, 9, 0, kUtc - 32), kOn, kOff));
 }
 
+TEST(DarkModeSchedule, RepeatedHourKeepsTheSwitchInIt) {
+  using DarkModeSchedule::inRepeatedHour;
+  constexpr uint16_t onAt = 90;  // 1:30, twice on 1 November 2026 in New York
+  const auto newYork = [](const uint8_t utcHour, const uint8_t minute, const int offsetHours) {
+    return localMinute(2026, 11, 1, utcHour, minute, static_cast<uint8_t>(kUtc + offsetHours * 4));
+  };
+  const uint32_t on = latestSwitch(newYork(5, 30, -4), onAt, kOff);
+  ASSERT_TRUE(turnsOn(on));
+  EXPECT_FALSE(inRepeatedHour(newYork(5, 59, -4), on));
+  EXPECT_NE(latestSwitch(newYork(6, 0, -5), onAt, kOff), on);  // 1:00 again
+  EXPECT_TRUE(inRepeatedHour(newYork(6, 0, -5), on));
+  EXPECT_EQ(latestSwitch(newYork(6, 30, -5), onAt, kOff), on);
+  // A clock that was hours ahead and got corrected follows the schedule.
+  EXPECT_FALSE(inRepeatedHour(at(1, 12), latestSwitch(at(1, 22), kOn, kOff)));
+}
+
 TEST(DarkModeSchedule, NoWindowMeansNoSwitch) {
   EXPECT_EQ(latestSwitch(at(1, 12), kOn, kOn), 0u);
   EXPECT_EQ(latestSwitch(at(1, 12), FrontlightSchedule::kUnsetTimeOfDay, kOff), 0u);

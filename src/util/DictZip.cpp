@@ -15,6 +15,10 @@ namespace {
 // chunk length that still allows ~460MB of uncompressed dictionary data.
 constexpr uint16_t MAX_CHUNK_COUNT = 8192;
 
+// A definition is a few KB. A damaged index can name gigabytes, which would
+// inflate onto the card until the lookup is given up.
+constexpr uint32_t MAX_ENTRY_BYTES = 1024 * 1024;
+
 bool readLe16(HalFile& file, uint16_t* out) {
   uint8_t raw[2];
   if (file.read(raw, 2) != 2) return false;
@@ -229,6 +233,7 @@ bool extractEntry(const char* path, uint32_t offset, uint32_t size, HalFile& out
   };
   if (outError) *outError = ExtractError::None;
   if (size == 0) return true;
+  if (size > MAX_ENTRY_BYTES) return fail(ExtractError::ReadError);
 
   HalFile file;
   if (!Storage.openFileForRead("DICTZIP", path, file)) return fail(ExtractError::ReadError);

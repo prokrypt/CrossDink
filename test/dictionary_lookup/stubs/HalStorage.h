@@ -61,6 +61,7 @@ class HalFile {
 };
 struct TestStorage {
   bool ensureDirectoryExists(const char*) { return true; }
+  bool removeDir(const char*) { return true; }
   bool exists(const char* path) { return dictionary_test::files.count(path); }
   bool openFileForRead(const char*, const char* path, HalFile& file) {
     file.close();

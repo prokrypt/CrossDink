@@ -793,7 +793,8 @@ void dispatchProgressSync(JsonVariantConst request, JsonDocument& response) {
     }
     usbResumeBook = std::move(path);
     usbSessionAtHome = false;
-    response["session"] = ++usbBookSession;
+    // Not a count from 1: a session from before a restart must not match.
+    response["session"] = usbBookSession += millis() + 1;
     return;
   }
   if (gettingPath || resuming) {

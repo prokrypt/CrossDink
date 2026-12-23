@@ -165,7 +165,10 @@ constexpr uint8_t PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION = 14;
 // CrossInk's version with its two-tone text AA byte; CrossDink never wrote it.
 constexpr uint8_t PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION = 15;
 constexpr uint8_t PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION = 16;
-constexpr uint8_t READER_SETTINGS_FILE_VERSION = 17;
+constexpr uint8_t NEWEST_READER_SETTINGS_FILE_VERSION = 17;
+// Saves use version 13 and put newer fields behind it (docs/file-formats.md): older
+// builds stop reading there and reject later versions, which would lose the book's settings.
+constexpr uint8_t WRITTEN_READER_SETTINGS_FILE_VERSION = PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION;
 // Value of the reserved former indexing method byte, kept so older firmware reads it as IncreMENTAL.
 constexpr uint8_t INDEXING_METHOD_INCREMENTAL_MENTAL = 2;
 constexpr uint8_t READER_SETTINGS_FLAG_CUSTOM = 1 << 0;
@@ -174,7 +177,7 @@ constexpr uint8_t READER_SETTINGS_FLAG_RENDER_MODE = 1 << 2;
 constexpr uint8_t READER_SETTINGS_FLAG_DICTIONARY_FONT = 1 << 3;
 constexpr uint8_t READER_SETTINGS_FLAG_SAFE_MODE = 1 << 4;
 constexpr char READER_SETTINGS_FILE_NAME[] = "/reader_settings.bin";
-// The current record is at most 163 B; older versions are shorter.
+// The current record is 167 B; other versions are shorter.
 constexpr size_t READER_SETTINGS_MAX_BYTES = 192;
 KNOB_ALIAS(MIN_MANUAL_PAGE_TURN_GAP_MS, pageTurnGapMs);         // Goodies > Knobs
 KNOB_ALIAS(IDLE_SD_FONT_PREWARM_DELAY_MS, fontPrewarmDelayMs);  // Goodies > Knobs, as the two below
@@ -1516,6 +1519,8 @@ constexpr uint32_t CROSSINK_TWO_TONE_TEXT_AA_OVERRIDE = 1U << 23;
 constexpr uint32_t RULED_LINES_OVERRIDE = 1U << 24;
 constexpr uint32_t ALL_READER_SETTING_OVERRIDES =
     ((RULED_LINES_OVERRIDE << 1) - 1) & ~(CROSSINK_IMAGE_GRAYSCALE_OVERRIDE | CROSSINK_TWO_TONE_TEXT_AA_OVERRIDE);
+// Older builds reject a version 13 mask with bits above these.
+constexpr uint32_t WRITTEN_VERSION_OVERRIDES = (PUBLISHER_FONTS_OVERRIDE << 1) - 1;
 constexpr uint32_t readerSettingBit(size_t index) {
   return index < 17 ? 1U << index : index < 20 ? 1U << (index + 3) : RULED_LINES_OVERRIDE;
 }
@@ -1648,7 +1653,7 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath) 
       version != PRE_TEXT_DARKNESS_READER_SETTINGS_FILE_VERSION &&
       version != PRE_TWO_TONE_AA_READER_SETTINGS_FILE_VERSION &&
       version != PRE_RULED_LINES_READER_SETTINGS_FILE_VERSION &&
-      version != PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION && version != READER_SETTINGS_FILE_VERSION) {
+      version != PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION && version != NEWEST_READER_SETTINGS_FILE_VERSION) {
     LOG_DBG("ERS", "Reader settings version mismatch, using defaults");
     return data;
   }
@@ -1709,7 +1714,14 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath) 
     ok = readU8(file, snapshot.ruledLines) && snapshot.ruledLines <= 3;
   }
   uint8_t wordHoldAction = CrossPointSettings::WORD_HOLD_USE_GLOBAL;
-  if (ok && version >= READER_SETTINGS_FILE_VERSION) ok = readU8(file, wordHoldAction);
+  if (ok && version >= NEWEST_READER_SETTINGS_FILE_VERSION) ok = readU8(file, wordHoldAction);
+  if (ok && version == WRITTEN_READER_SETTINGS_FILE_VERSION && file.pos < file.len) {
+    // The newer fields; a record saved by an older build ends before them.
+    uint32_t newerOverrides = 0;
+    ok = readU32(file, newerOverrides) && readU8(file, snapshot.textDarkness) && snapshot.textDarkness <= 2 &&
+         readU8(file, snapshot.ruledLines) && snapshot.ruledLines <= 3 && readU8(file, wordHoldAction);
+    overrideMask |= newerOverrides & ALL_READER_SETTING_OVERRIDES & ~WRITTEN_VERSION_OVERRIDES;
+  }
   if (!ok) {
     LOG_ERR("ERS", "Reader settings file is truncated, using defaults");
     return data;
@@ -1767,25 +1779,22 @@ bool saveBookReaderSettingsFile(const std::string& cachePath, const BookReaderSe
   const uint16_t clampedSeconds = clampAutoPageTurnIntervalSeconds(data.autoPageTurnSeconds);
   EpubReaderActivity::ReaderSettingsSnapshot normalizedReaderSettings = data.readerSettings;
   normalizedReaderSettings.epubRenderMode = normalizeRenderModeRaw(data.renderMode);
-  // Version 16 stays readable by older firmware when the book has no long-press override.
-  const bool hasWordHoldOverride = data.wordHoldAction <= CrossPointSettings::WORD_HOLD_ASK;
-  const uint8_t version =
-      hasWordHoldOverride ? READER_SETTINGS_FILE_VERSION : PRE_WORD_HOLD_ACTION_READER_SETTINGS_FILE_VERSION;
+  const uint32_t overrides = data.readerSettingsOverrideMask & ALL_READER_SETTING_OVERRIDES;
   const bool ok =
-      writeU8(file, version) && writeU8(file, flags) && writeU16(file, clampedSeconds) &&
+      writeU8(file, WRITTEN_READER_SETTINGS_FILE_VERSION) && writeU8(file, flags) && writeU16(file, clampedSeconds) &&
       writeU8(file, normalizeRenderModeRaw(data.renderMode)) &&
       writeReaderSettingsSnapshot(file, normalizedReaderSettings) &&
       writeExact(file, data.dictionarySdFontFamilyName, sizeof(data.dictionarySdFontFamilyName)) &&
-      writeU8(file, data.dictionaryFontPointSize) &&
-      writeU32(file, data.readerSettingsOverrideMask & ALL_READER_SETTING_OVERRIDES) &&
+      writeU8(file, data.dictionaryFontPointSize) && writeU32(file, overrides & WRITTEN_VERSION_OVERRIDES) &&
       writeU8(file, 1) &&  // CrossInk's image grayscale byte, at its default.
       writeU8(file, std::min<uint8_t>(normalizedReaderSettings.characterSpacing,
                                       CrossPointSettings::MAX_CHARACTER_SPACING)) &&
       writeU8(file, normalizedReaderSettings.publisherFonts) &&
+      // Newer fields, always all of them; append further ones here.
+      writeU32(file, overrides & ~WRITTEN_VERSION_OVERRIDES) &&
       writeU8(file, normalizedReaderSettings.textDarkness <= 2 ? normalizedReaderSettings.textDarkness : 0) &&
-      writeU8(file, 0) &&  // CrossInk's two-tone text AA byte, at its default.
       writeU8(file, normalizedReaderSettings.ruledLines <= 3 ? normalizedReaderSettings.ruledLines : 0) &&
-      (!hasWordHoldOverride || writeU8(file, data.wordHoldAction));
+      writeU8(file, data.wordHoldAction);
   if (!ok) {
     LOG_ERR("ERS", "Reader settings record outgrew its buffer");
     return false;
