@@ -5,6 +5,7 @@
 
 #include "DailyReadingStats.h"
 #include "StatsUploadPayload.h"
+#include "util/StatsStorage.h"
 using namespace DailyReadingStats;
 namespace DailyReadingStats {
 void resetForTest();
@@ -14,6 +15,8 @@ class DailyReading : public ::testing::Test {
   void SetUp() override {
     Storage.reset();
     resetForTest();
+    StatsStorage::counterId = {};
+    StatsStorage::counterIdReadable = true;
   }
 };
 static ReadingStatsDateTime dt(uint8_t day, uint8_t hour = 0, uint8_t minute = 0, uint8_t second = 0) {
@@ -462,6 +465,32 @@ TEST_F(DailyReading, FirstEverCheckpointCanRetryAfterEveryInterruption) {
     ASSERT_TRUE(read(dayOf(1), c));
     EXPECT_EQ(c.seconds, 100u);
   }
+}
+
+TEST_F(DailyReading, FolderWithoutMonthsStartsANewRun) {
+  Storage.mkdir("/.crossdink/daily_reading");  // power lost before the ID was written
+  ASSERT_TRUE(write(dayOf(1), {100, 0}));
+  const auto id = StatsStorage::counterId.bytes;
+  EXPECT_FALSE(StatsStorage::counterId.isLegacy());
+  ASSERT_TRUE(write(readingStatsDayIndex({2026, 11, 1}), {50, 0}));  // a later month keeps it
+  EXPECT_EQ(StatsStorage::counterId.bytes, id);
+
+  StatsStorage::counterIdReadable = false;  // damaged beside months: a new run would count them twice
+  ASSERT_TRUE(write(readingStatsDayIndex({2026, 12, 1}), {50, 0}));
+  EXPECT_FALSE(StatsStorage::counterIdReadable);
+
+  Storage.reset();
+  Storage.mkdir("/.crossdink/daily_reading");  // power lost while the ID was written
+  ASSERT_TRUE(write(dayOf(1), {100, 0}));
+  EXPECT_TRUE(StatsStorage::counterIdReadable);
+  EXPECT_NE(StatsStorage::counterId.bytes, id);
+}
+
+TEST_F(DailyReading, MonthsOfAnOlderBuildKeepTheLegacyRun) {
+  ASSERT_TRUE(write(dayOf(1), {100, 0}));
+  StatsStorage::counterId = {};  // that build wrote no ID
+  ASSERT_TRUE(write(readingStatsDayIndex({2026, 11, 1}), {50, 0}));
+  EXPECT_TRUE(StatsStorage::counterId.isLegacy());
 }
 
 static void snapshotWord(std::vector<uint8_t>& bytes, size_t offset, uint32_t value) {

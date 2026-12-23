@@ -69,6 +69,23 @@ void testTornBackupKeepsFile() {
   assert(reader.loadForBook(BOOK, "Title", "Author", "epub") && reader.getBookmarks().size() == 2);
 }
 
+void testFirstSaveCutShortKeepsTheFile() {
+  start(0);
+  fake::failWritePath = BACKUP;
+  add(7);
+  fake::failWritePath.clear();
+  assert(load() == 1);
+}
+
+void testListReadsTheBackupOfAnEmptyFile() {
+  start(2);
+  fake::files[BOOK];  // the list skips books that are gone
+  fake::files[MAIN]->bytes.clear();
+  std::vector<BookmarkedBookEntry> books;
+  assert(BookmarkStore::getAllBookmarkedBooks(books));
+  assert(books.size() == 1 && books[0].bookPath == BOOK && books[0].bookTitle == "Title" && books[0].count == 2);
+}
+
 void testFileWithoutCrcLoads() {
   start(2);
   auto& bytes = fake::files[MAIN]->bytes;
@@ -91,6 +108,8 @@ int main() {
   testRoundTripAndShorterSave();
   testTornFileLoadsBackup();
   testTornBackupKeepsFile();
+  testFirstSaveCutShortKeepsTheFile();
+  testListReadsTheBackupOfAnEmptyFile();
   testFileWithoutCrcLoads();
   testRemovingAllDeletesBothCopies();
   puts("BookmarkStore tests passed");

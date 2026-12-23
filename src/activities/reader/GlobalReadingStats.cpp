@@ -340,8 +340,8 @@ bool setUnreadableSlotsAside(const std::string& local) {
 // reset), the counters get a new sync ID. A failed write keeps the previous ID.
 void startNewRunIfEmpty(const bool damaged) {
   uint8_t data[two_slot::MAX_PAYLOAD_BYTES];
-  const size_t found =
-      damaged ? readNewestStatsBackup(isLoadable, data, GLOBAL_STATS_FILE_SIZE) : readNewest(isLoadable, data);
+  size_t found = damaged ? readNewestStatsBackup(isLoadable, data, GLOBAL_STATS_FILE_SIZE) : 0;
+  if (found == 0) found = readNewest(isLoadable, data);  // load()'s order: an older build's pair comes after a backup
   if (found == 0) StatsStorage::writeCounterId(StatsStorage::localPath(COUNTER_ID_PATH), StatsCounterId::create());
 }
 

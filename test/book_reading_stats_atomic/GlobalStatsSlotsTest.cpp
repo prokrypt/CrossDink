@@ -229,6 +229,16 @@ TEST_F(GlobalStatsSlotsTest, StatsRestoredFromABackupKeepTheirCounterId) {
   EXPECT_EQ(globalId().bytes, id.bytes);
 }
 
+TEST_F(GlobalStatsSlotsTest, DamagedSlotsContinueAnOlderBuildsStatsInItsRun) {
+  writeLegacy(7);
+  HalFile file;
+  ASSERT_TRUE(Storage.openFileForWrite("TEST", LOCAL, file));  // empty: unreadable, and there is no backup
+  file.close();
+  saveSessions(8);
+  EXPECT_EQ(GlobalReadingStats::load().totalSessions, 8U);
+  EXPECT_TRUE(globalId().isLegacy());
+}
+
 TEST_F(GlobalStatsSlotsTest, UnreadableCounterIdBlocksUploads) {
   const std::string path = StatsStorage::localPath("/.crossdink/global_counter_id.bin");
   HalFile file;

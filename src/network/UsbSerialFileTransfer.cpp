@@ -636,7 +636,8 @@ void handleWrite() {
 
   library::invalidateLibraryIndex();
   sdFontSystem.markRegistryDirtyForPath(path);
-  if (!DownloadFileSwap::publishFrom(path, TEMP_UPLOAD_PATH)) {
+  // Not "<path>.old": that may be a file of the user's.
+  if (!DownloadFileSwap::publishWithBackup(path, TEMP_UPLOAD_PATH, (std::string(path) + ".usbold").c_str())) {
     Storage.remove(TEMP_UPLOAD_PATH);
     writeLine("ERR:rename_failed\n");
     return;

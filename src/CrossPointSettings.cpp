@@ -1102,16 +1102,12 @@ bool CrossPointSettings::writeJsonToCard(const char* json, const size_t len, con
   // took 580-615 ms on the card. Padding spaces from a longer save are trimmed.
   // compare false: the caller knows the card differs, so skip reading it back.
   const String onCard = compare && Storage.exists(SETTINGS_FILE_JSON) ? Storage.readFile(SETTINGS_FILE_JSON) : String();
-  size_t onCardLen = onCard.length();
-  while (onCardLen > 0 && onCard[onCardLen - 1] == ' ') --onCardLen;
+  const size_t onCardLen = PersistableStoreBase::jsonLength(onCard);
   if (!compare || onCardLen != len || strncmp(onCard.c_str(), json, onCardLen) != 0) {
 #if CROSSDINK_PERF_LOG
     logChangedSettingsKeys(onCard.c_str(), onCardLen, json, len);
 #endif
-    Storage.mkdir("/.crossdink");
-    const auto* data = reinterpret_cast<const uint8_t*>(json);
-    if (!writeFileInPlace("CPS", SETTINGS_FILE_JSON_BAK, data, len, true) ||
-        !writeFileInPlace("CPS", SETTINGS_FILE_JSON, data, len, true)) {
+    if (!PersistableStoreBase::writeBothCopies(SETTINGS_FILE_JSON, json, len)) {
       LOG_ERR("CPS", "Failed to write %s; kept for the next flush", SETTINGS_FILE_JSON);
       return false;
     }

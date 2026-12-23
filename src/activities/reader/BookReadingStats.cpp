@@ -60,7 +60,8 @@ namespace {
 // This reader's file appends the EPUB reading speed totals (85 bytes): words [75-78],
 // seconds [79-82], samples [83-84]; and the sync counter ID (101 bytes): [85-100].
 // Still version 6 under the same name: builds that predate either read the bytes they
-// know. They cannot order longer slots, so a rollback may come up one save old, never older.
+// know. They cannot order longer slots, so a rollback may come up one save old, never older;
+// two_slot::order finds their saves again after the next update.
 static constexpr uint8_t STATS_FILE_VERSION = 6;
 static constexpr uint8_t STATS_FILE_VERSION_V5 = 5;
 static constexpr uint8_t STATS_FILE_VERSION_V2 = 2;

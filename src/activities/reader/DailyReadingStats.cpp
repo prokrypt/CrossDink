@@ -155,14 +155,6 @@ bool loadMonth(uint32_t first, uint8_t count, Month& month) {
   return true;
 }
 bool saveMonth(uint32_t first, uint8_t count, Month& month) {
-  if (!Storage.exists(directory.c_str())) {
-    if (!Storage.mkdir(directory.c_str())) {
-      LOG_ERR("DailyStats", "Cannot create daily stats directory");
-      return false;
-    }
-    // A new folder starts a new run of counters; a failed ID write keeps the legacy one.
-    StatsStorage::writeCounterId(counterIdPath(), StatsCounterId::create());
-  }
   const int target = month.slot == 0 ? 1 : 0;
   const uint32_t generation = month.generation + 1;
   char path[64];
@@ -246,6 +238,21 @@ bool nextMonth(uint32_t after, uint32_t& first) {
   if (!ok) LOG_ERR("DailyStats", "Daily stats directory scan failed");
   return ok;
 }
+// Before a month's first file. A folder without months starts a new run of counters, also when
+// a power cut left it empty or with a torn ID; a failed ID write keeps the legacy run. An
+// unreadable ID beside months stays: a new one would count them twice.
+bool startMonth() {
+  if (!Storage.exists(directory.c_str()) && !Storage.mkdir(directory.c_str())) {
+    LOG_ERR("DailyStats", "Cannot create daily stats directory");
+    return false;
+  }
+  uint32_t oldest;
+  if (!nextMonth(UINT32_MAX, oldest)) return false;
+  StatsCounterId id;
+  if (oldest == UINT32_MAX && (!StatsStorage::readCounterId(counterIdPath(), id) || id.isLegacy()))
+    StatsStorage::writeCounterId(counterIdPath(), StatsCounterId::create());
+  return true;
+}
 bool pruneMonth(uint32_t first, uint8_t count) {
   Month month;
   if (!loadMonth(first, count, month)) return false;
@@ -325,6 +332,7 @@ bool write(uint32_t day, const Counter& counter) {
     if (month.slot < 0) {
       // Establish an empty recovery copy first, so even the first real checkpoint
       // can be interrupted without leaving this month permanently unreadable.
+      if (!startMonth()) return false;
       month.slot = 0;
       month.generation = UINT32_MAX;
       if (!saveMonth(first, count, month)) return false;

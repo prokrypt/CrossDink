@@ -187,7 +187,7 @@ bool resolveMovedToReadDestinationPath(const std::string& originalPath, std::str
   return false;
 }
 
-bool readBookmarkFileHeader(const std::string& fullPath, const char* name, BookmarkFileHeader& header) {
+bool readHeaderCopy(const std::string& fullPath, const char* name, BookmarkFileHeader& header) {
   FsFile f;
   if (!Storage.openFileForRead("BKS", fullPath, f)) {
     return false;
@@ -237,6 +237,13 @@ bool readBookmarkFileHeader(const std::string& fullPath, const char* name, Bookm
     header.bookType = nameStr.substr(0, underscorePos);
   }
   return true;
+}
+
+// Like BookmarkStore::readFromFile, the backup speaks for a file that a torn save left unreadable.
+bool readBookmarkFileHeader(const std::string& fullPath, const char* name, BookmarkFileHeader& header) {
+  if (readHeaderCopy(fullPath, name, header)) return true;
+  const std::string backup = backupStorePath(fullPath);
+  return Storage.exists(backup.c_str()) && readHeaderCopy(backup, name, header);
 }
 }  // namespace
 
@@ -519,7 +526,8 @@ bool BookmarkStore::readCopy(const std::string& path, std::vector<Bookmark>& out
 }
 
 // Rewrites the backup, then the file, in place, so a power cut always leaves one
-// whole copy. Rewriting in place keeps the clusters: no FAT updates per save.
+// whole copy. A new file goes first: a backup is only read beside its file.
+// Rewriting in place keeps the clusters: no FAT updates per save.
 bool BookmarkStore::writeToFile() const {
   const uint16_t count = static_cast<uint16_t>(bookmarks.size());
   size_t size = sizeof(VERSION) + sizeof(count) + sizeof(uint32_t);
@@ -558,8 +566,11 @@ bool BookmarkStore::writeToFile() const {
 
   Storage.mkdir(BOOKMARKS_DIR);
   Storage.mkdir(BOOKMARKS_BACKUP_DIR);
-  return writeFileInPlace("BKS", backupStorePath(storeFilePath).c_str(), data.get(), size, true) &&
-         writeFileInPlace("BKS", storeFilePath.c_str(), data.get(), size, true);
+  std::string first = backupStorePath(storeFilePath);
+  std::string second = storeFilePath;
+  if (!Storage.exists(storeFilePath.c_str())) first.swap(second);
+  return writeFileInPlace("BKS", first.c_str(), data.get(), size, true) &&
+         writeFileInPlace("BKS", second.c_str(), data.get(), size, true);
 }
 
 void BookmarkStore::deleteForFilePath(const std::string& filePath, const std::string& bookType) {
@@ -878,56 +889,9 @@ bool BookmarkStore::getAllBookmarkedBooks(std::vector<BookmarkedBookEntry>& out)
   for (const auto& name : files) {
     const std::string fullPath = std::string(BOOKMARKS_DIR) + "/" + name.c_str();
 
-    FsFile f;
-    if (!Storage.openFileForRead("BKS", fullPath, f)) continue;
-
-    if (f.available() < static_cast<int>(sizeof(uint8_t))) {
-      f.close();
-      continue;
-    }
-    uint8_t version;
-    serialization::readPod(f, version);
-    if (version != LEGACY_VERSION && version != COUNT_U16_VERSION && version != PARAGRAPH_ANCHOR_VERSION &&
-        version != VERSION) {
-      LOG_DBG("BKS", "Skipping bookmark file with unknown version: %s", name.c_str());
-      f.close();
-      continue;
-    }
-
-    if (f.available() < static_cast<int>(version == LEGACY_VERSION ? sizeof(uint8_t) : sizeof(uint16_t))) {
-      f.close();
-      continue;
-    }
-    uint16_t count = 0;
-    if (!readBookmarkCount(f, version, count)) {
-      f.close();
-      continue;
-    }
-
-    // Reads a length-prefixed string, returning false if the file is truncated.
-    auto readCheckedString = [&f](std::string& s) -> bool {
-      uint32_t len;
-      if (f.available() < static_cast<int>(sizeof(len))) return false;
-      serialization::readPod(f, len);
-      if (f.available() < static_cast<int>(len)) return false;
-      s.resize(len);
-      f.read(reinterpret_cast<uint8_t*>(&s[0]), len);
-      return true;
-    };
-
-    std::string title, author, path;
-    if (!readCheckedString(title) || !readCheckedString(author) || !readCheckedString(path)) {
-      f.close();
-      continue;
-    }
-    f.close();
-
-    std::string bookType = "epub";
-    const std::string nameStr = name.c_str();
-    size_t underscorePos = nameStr.find('_');
-    if (underscorePos != std::string::npos) {
-      bookType = nameStr.substr(0, underscorePos);
-    }
+    BookmarkFileHeader header;
+    if (!readBookmarkFileHeader(fullPath, name.c_str(), header)) continue;
+    auto& [title, author, path, bookType, count] = header;
 
     if (path.empty() || count == 0) continue;
     if (!Storage.exists(path.c_str())) {
