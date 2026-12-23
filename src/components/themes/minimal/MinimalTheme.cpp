@@ -36,6 +36,7 @@
 #include "components/icons/night.h"
 #include "components/icons/streak.h"
 #include "fontIds.h"
+#include "util/EpubDisplayProgress.h"
 
 namespace {
 struct MinimalQuote {
@@ -235,7 +236,7 @@ void drawProgressBlock(const GfxRenderer& renderer, const Rect& coverRect, const
     return;
   }
 
-  const int progress = std::clamp(static_cast<int>(progressPercent + 0.5f), 0, 100);
+  const int progress = EpubDisplayProgress::wholePercent(progressPercent);
   const int fillW = (barW * progress) / 100;
   if (inverted) {
     renderer.drawRect(barX, barY, barW, kProgressBarHeight, false);

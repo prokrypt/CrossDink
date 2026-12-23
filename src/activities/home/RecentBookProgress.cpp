@@ -21,6 +21,7 @@
 #include "RecentBooksStore.h"
 #include "activities/reader/EpubReaderUtils.h"
 #include "activities/reader/KOSyncAuto.h"
+#include "util/EpubDisplayProgress.h"
 
 using RecentBookProgress::SyncMark;
 
@@ -172,11 +173,14 @@ float loadEpubSizeProgressPercentFromCachePath(const std::string& cachePath) {
     const size_t prevChapterSize =
         progress.spineIndex >= 1 ? metadata.getSpineCumulativeSize(progress.spineIndex - 1) : 0;
     const size_t currentChapterSize = metadata.getSpineCumulativeSize(progress.spineIndex) - prevChapterSize;
-    const float chapterProgress =
-        std::clamp(static_cast<float>(progress.pageNumber + 1) / static_cast<float>(progress.pageCount), 0.0f, 1.0f);
+    const float chapterProgress = EpubDisplayProgress::pageEndFraction(progress.pageNumber, progress.pageCount);
     const float totalProgress =
         static_cast<float>(prevChapterSize) + (static_cast<float>(currentChapterSize) * chapterProgress);
-    progressPercent = clampProgressPercent((totalProgress / static_cast<float>(bookSize)) * 100.0f);
+    progressPercent =
+        EpubDisplayProgress::percent((totalProgress / static_cast<float>(bookSize)) * 100.0f,
+                                     EpubDisplayProgress::isFinalPage(progress.spineIndex, metadata.getSpineCount(),
+                                                                      progress.pageNumber, progress.pageCount, true),
+                                     2);
   }
   // Computed in memory only: browsing never writes the card. The reader saves the cache on exit.
   return progressPercent;
@@ -197,10 +201,9 @@ float loadEpubProgressPercent(const RecentBook& book) {
     return 0.0f;
   }
 
-  const float chapterProgress = static_cast<float>(progress.pageNumber + 1) / static_cast<float>(progress.pageCount);
-  const float progressPercent =
-      clampProgressPercent(epub.calculateProgress(progress.spineIndex, chapterProgress) * 100.0f);
-  return progressPercent;
+  return static_cast<float>(
+             RecentBookProgress::basisPoints(epub, progress.spineIndex, progress.pageNumber, progress.pageCount)) /
+         100.0f;
 }
 
 float loadXtcProgressPercent(const RecentBook& book) {
@@ -333,8 +336,13 @@ void RecentBookProgress::saveCachedEpubPercent(const Epub& epub, const int spine
 
 uint16_t RecentBookProgress::basisPoints(const Epub& epub, const int spineIndex, const int currentPage,
                                          const int pageCount) {
-  const float chapterProgress = static_cast<float>(currentPage + 1) / static_cast<float>(std::max(1, pageCount));
-  return toBasisPoints(epub.calculateProgress(spineIndex, chapterProgress) * 100.0f);
+  // 10000 is kept for the last page of the book: a position just before it rounds down.
+  const int pages = std::max(1, pageCount);
+  const bool finalPage =
+      EpubDisplayProgress::isFinalPage(spineIndex, epub.getSpineItemsCount(), currentPage, pages, true);
+  const float progress =
+      epub.calculateProgress(spineIndex, EpubDisplayProgress::pageEndFraction(currentPage, pages)) * 100.0f;
+  return toBasisPoints(EpubDisplayProgress::percent(progress, finalPage, 2));
 }
 
 void RecentBookProgress::noteSynced(const std::string& cachePath, uint16_t bp, const bool serverAhead,
@@ -405,6 +413,6 @@ std::string RecentBookProgress::formatPercent(const float progress) {
     return "";
   }
   char buffer[8];
-  snprintf(buffer, sizeof(buffer), "%.0f%%", clampProgressPercent(progress));
+  snprintf(buffer, sizeof(buffer), "%d%%", EpubDisplayProgress::wholePercent(progress));
   return buffer;
 }

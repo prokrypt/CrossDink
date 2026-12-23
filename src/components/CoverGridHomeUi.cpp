@@ -14,6 +14,7 @@
 #include "components/KOSyncBadge.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/opdsIcons.h"
+#include "util/EpubDisplayProgress.h"
 
 namespace fui = freeink::ui;
 namespace {
@@ -32,7 +33,7 @@ void CoverGridHomeUi::begin(const std::vector<RecentBook>& recent, bool plugins,
   app.on(SELECT, &CoverGridHomeUi::onAction, this);
   app.setScreen(&CoverGridHomeUi::screenFn, this);
   coverSlots.begin(recent);
-  progress = continuing && featuredProgress >= 0 ? static_cast<int>(featuredProgress + 0.5f) : -1;
+  progress = continuing && featuredProgress >= 0 ? EpubDisplayProgress::wholePercent(featuredProgress) : -1;
   if (progress >= 0) snprintf(progressText, sizeof(progressText), "%d%%", progress);
 }
 

@@ -43,6 +43,7 @@ struct FrontlightPanelBookDetails {
   std::string title;
   std::string author;
   std::string chapter;
+  std::string chapterParent;  // the part a nested chapter belongs to
   uint32_t chapterPage = 0;
   uint32_t chapterPageCount = 0;
   bool chapterPageCountEstimated = false;

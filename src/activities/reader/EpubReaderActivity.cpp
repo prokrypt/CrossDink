@@ -104,6 +104,7 @@
 #include "util/BookMoveUtils.h"
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
+#include "util/EpubDisplayProgress.h"
 #include "util/ScreenshotUtil.h"
 
 #ifndef SIMULATOR
@@ -1031,16 +1032,6 @@ bool releaseReaderSdFontCachesForLowMemory(const GfxRenderer& renderer, const ch
   return true;
 }
 
-int clampPercent(int percent) {
-  if (percent < 0) {
-    return 0;
-  }
-  if (percent > 100) {
-    return 100;
-  }
-  return percent;
-}
-
 float clampPercent(float percent) {
   if (percent < 0.0f) {
     return 0.0f;
@@ -1669,6 +1660,18 @@ bool EpubReaderActivity::resetBookReaderSettings(const std::string& filePath) {
   }
   LOG_INF("ERS", "Reset reader settings: %s", settingsPath.c_str());
   return true;
+}
+
+float EpubReaderActivity::getDisplayBookProgressPercent() const {
+  const int totalPages = section ? section->estimatedTotalPages() : 0;
+  if (activeFootnotePreview || !epub || totalPages <= 0 || epub->getBookSize() == 0) return 0.0f;
+  const bool completeLayout = !pendingRelayoutReposition && !section->isBuilding() && !section->isPartial();
+  const float fraction = EpubDisplayProgress::pageEndFraction(section->currentPage, totalPages);
+  return EpubDisplayProgress::percent(
+      epub->calculateProgress(currentSpineIndex, fraction) * 100.0f,
+      EpubDisplayProgress::isFinalPage(currentSpineIndex, epub->getSpineItemsCount(), section->currentPage, totalPages,
+                                       completeLayout),
+      2);
 }
 
 float EpubReaderActivity::getCurrentBookProgressPercent(float unavailable) const {
@@ -2764,11 +2767,21 @@ void EpubReaderActivity::onExit() {
   ReaderExitSave::flushStats();  // a close before the first page: older stats land first
   syncStatsTrackingState();
   commitReadingStatsSession();
+  // Leaving the End-of-Book screen for the Read folder finishes the book. Its stats are written once,
+  // with the others below, before the move.
+  const bool finishedOnExit = pendingReadFolderMove && epub && !stats.isCompleted && currentSpineIndex > 0 &&
+                              currentSpineIndex >= epub->getSpineItemsCount();
+  if (!stats.isCompleted && !finishedOnExit) pendingReadFolderMove = false;  // paged back into the book
+  if (finishedOnExit) {
+    stats.setCompleted(true);
+    BookSyncFile::onFinishedChanged(epub->getPath(), true);
+    if (statsTrackingActive) globalStats.completedBooks++;
+  }
   if (epub) {
     const uint32_t previousEstimate = stats.estimatedTimeLeftSeconds;
     refreshCachedTimeLeftEstimate();
-    const bool saveStats =
-        statsTrackingActive || paceDirty || pendingStatsCommit || stats.estimatedTimeLeftSeconds != previousEstimate;
+    const bool saveStats = finishedOnExit || statsTrackingActive || paceDirty || pendingStatsCommit ||
+                           stats.estimatedTimeLeftSeconds != previousEstimate;
     // Written at the next flush point; a finished-book move below needs them on SD first.
     // Reading moved the position and/or the stats: queue the book for the next sync push.
     const uint8_t syncBits = (progressSavedThisSession ? SyncPending::PROGRESS_BIT : uint8_t{0}) |
@@ -2865,7 +2878,7 @@ void EpubReaderActivity::openReaderMenu() {
       epub->resolveReferencePage(currentSpineIndex, sectionProgress, stableCurrentPage, resolvedPageCount);
     }
     isBookCompleted = stats.isCompleted;
-    bookProgress = getCurrentBookProgressPercent();
+    bookProgress = getDisplayBookProgressPercent();
     if (showChapterTitle && !previewActive) chapterTitle = currentChapterTitle();
     timeLeft = getSummaryTimeLeft();
   }
@@ -3327,6 +3340,9 @@ void EpubReaderActivity::idlePrewarmNextPage() {
   prerenderNextPage();
   prefetchImageCaches();
   checkNextPageLink();
+#if CROSSDINK_APP_CAP_TOUCH
+  findChapterParent();
+#endif
 }
 
 // Clippings saved without source positions, or under an older layout, are found
@@ -5256,10 +5272,10 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       auto statsActivity =
           hasSyncedStats
               ? std::make_unique<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
-                                                    displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
+                                                    displayStats, getDisplayBookProgressPercent(), hasEstimatedTimeLeft,
                                                     estimatedTimeLeftSeconds, globalStats, displayAllDevicesStats)
               : std::make_unique<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
-                                                    displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
+                                                    displayStats, getDisplayBookProgressPercent(), hasEstimatedTimeLeft,
                                                     estimatedTimeLeftSeconds, globalStats);
       statsActivity->setSyncBookPath(epub->getPath());
       startActivityForResult(std::move(statsActivity), [this, returnToReaderMenu](const ActivityResult&) {
@@ -5565,11 +5581,11 @@ std::unique_ptr<Activity> EpubReaderActivity::createFrontlightReadingStatsActivi
   auto statsActivity =
       hasSyncedStats
           ? makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
-                                                 displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
+                                                 displayStats, getDisplayBookProgressPercent(), hasEstimatedTimeLeft,
                                                  estimatedTimeLeftSeconds, globalStats,
                                                  GlobalReadingStats::loadAggregated(globalStats))
           : makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
-                                                 displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
+                                                 displayStats, getDisplayBookProgressPercent(), hasEstimatedTimeLeft,
                                                  estimatedTimeLeftSeconds, globalStats);
   if (statsActivity) statsActivity->setSyncBookPath(epub->getPath());
   return statsActivity;
@@ -5583,7 +5599,14 @@ bool EpubReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetail
   details.author = epub->getAuthor();
   // A footnote preview moves the spine to the notes file; don't title it as a chapter.
   details.chapter = activeFootnotePreview ? std::string{} : currentChapterTitle();
-  details.progressPercent = clampPercent(static_cast<int>(getCurrentBookProgressPercent() + 0.5f));
+#if CROSSDINK_APP_CAP_TOUCH
+  // Looked up while the page was idle: opening the drawer never scans the contents.
+  details.chapterParent.clear();
+  if (!activeFootnotePreview && chapterParent.spine == currentSpineIndex && chapterParent.title != details.chapter) {
+    details.chapterParent = chapterParent.title;
+  }
+#endif
+  details.progressPercent = EpubDisplayProgress::wholePercent(getDisplayBookProgressPercent());
   int chapterPage = section ? section->currentPage + 1 : 0;
   int chapterPageCount = section ? section->estimatedTotalPages() : 0;
   bool chapterPageCountEstimated = section && (section->isBuilding() || section->isPartial());
@@ -5598,15 +5621,41 @@ bool EpubReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetail
   return true;
 }
 
-std::string EpubReaderActivity::currentChapterTitle() const {
-  if (!epub) return {};
+int EpubReaderActivity::currentChapterTocIndex() const {
   int titleSpineIndex = currentSpineIndex;
   int groupLastSpineIndex = currentSpineIndex;
   epub->resolveChapterGroupRange(currentSpineIndex, titleSpineIndex, groupLastSpineIndex);
   const int tocIndex = epub->getTocIndexForSpineIndex(titleSpineIndex);
-  if (tocIndex < 0 || tocIndex >= epub->getTocItemsCount()) return {};
-  return epub->getTocItem(tocIndex).title;
+  return tocIndex < epub->getTocItemsCount() ? tocIndex : -1;
 }
+
+std::string EpubReaderActivity::currentChapterTitle() const {
+  if (!epub) return {};
+  const int tocIndex = currentChapterTocIndex();
+  return tocIndex < 0 ? std::string{} : epub->getTocItem(tocIndex).title;
+}
+
+#if CROSSDINK_APP_CAP_TOUCH
+void EpubReaderActivity::findChapterParent() {
+  if (chapterParent.spine != currentSpineIndex) {
+    chapterParent = {};
+    chapterParent.spine = currentSpineIndex;
+    const int tocIndex = currentChapterTocIndex();
+    if (tocIndex >= 0) chapterParent.level = epub->getTocItem(tocIndex).level;
+    if (chapterParent.level > 0) chapterParent.next = tocIndex - 1;
+    return;
+  }
+  // Contents entries are in reading order, so the first shallower one above the chapter is its parent.
+  constexpr unsigned long MAX_PASS_MS = 15;  // RenderLock is held: a page turn must not wait on this
+  const unsigned long startedAt = millis();
+  while (chapterParent.next >= 0 && millis() - startedAt < MAX_PASS_MS) {
+    auto entry = epub->getTocItem(chapterParent.next--);
+    if (entry.level >= chapterParent.level) continue;
+    chapterParent.title = std::move(entry.title);
+    chapterParent.next = -1;
+  }
+}
+#endif
 
 void EpubReaderActivity::onFrontlightPanelOpened() {
   clearPendingManualPageTurns(true, "frontlight");
@@ -9718,7 +9767,7 @@ void EpubReaderActivity::renderStatusBar(const bool keep) const {
   const int estimatedPageCount = section->estimatedTotalPages();
   int currentPage = section->currentPage + 1;
   int pageCount = estimatedPageCount;
-  const float bookProgress = activeFootnotePreview ? 0.0f : getCurrentBookProgressPercent();
+  const float bookProgress = getDisplayBookProgressPercent();
   const float sectionProgress = (estimatedPageCount > 0)
                                     ? static_cast<float>(section->currentPage) / static_cast<float>(estimatedPageCount)
                                     : 0.0f;

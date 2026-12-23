@@ -18,6 +18,7 @@
 #include "components/KOSyncBadge.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/readingStatsIcons.h"
+#include "util/EpubDisplayProgress.h"
 #include "util/LocalClock.h"
 
 namespace fui = freeink::ui;
@@ -309,7 +310,7 @@ void PackHomeUi::drawCard(UiScreen& screen, const int stop, const fui::Rect rect
   const auto& theme = screen.theme();
   const int book = stops[stop].item;
   const RecentBook& recent = (*books)[book];
-  const int percent = progress[book] >= 0 ? static_cast<int>(progress[book] + 0.5f) : -1;
+  const int percent = progress[book] >= 0 ? EpubDisplayProgress::wholePercent(progress[book]) : -1;
   if (percent >= 0) snprintf(cardText, sizeof(cardText), "%d%%", percent);
   card = fui::BookCardProps{};
   card.title = recent.title.c_str();
@@ -439,7 +440,7 @@ void PackHomeUi::drawStats(UiScreen& screen, const TPH::Block& block, const fui:
         break;
       case TPH::Stat::BookProgress:
         if (stats.bookProgress >= 0) {
-          snprintf(value, sizeof(text[i]), "%d%%", static_cast<int>(stats.bookProgress + 0.5f));
+          snprintf(value, sizeof(text[i]), "%d%%", EpubDisplayProgress::wholePercent(stats.bookProgress));
         } else {
           snprintf(value, sizeof(text[i]), "-");
         }

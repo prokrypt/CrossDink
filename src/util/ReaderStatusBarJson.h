@@ -27,13 +27,16 @@ inline void writeReaderStatusBarJson(JsonObject target, const ReaderStatusBarCon
   target["battery"] = static_cast<uint8_t>(config.batteryStyle);
   target["centered"] = config.centered;
   target["separator"] = static_cast<uint8_t>(config.separator);
+  target["alignedSeparator"] = static_cast<uint8_t>(config.alignedSeparator);
 }
 
 // Missing means the document predates separators; the default stays in place.
-inline bool readReaderStatusBarSeparator(const JsonVariantConst value, ReaderStatusBarSeparator& separator) {
+inline bool readReaderStatusBarSeparator(const JsonVariantConst value, ReaderStatusBarSeparator& separator,
+                                         const bool allowNone = false) {
   if (value.isUnbound()) return true;
   const int raw = value.as<int>();
-  if (!value.is<int>() || !validReaderStatusBarChoice(raw, static_cast<int>(ReaderStatusBarSeparator::Count))) {
+  const auto limit = allowNone ? ReaderStatusBarSeparator::Count : ReaderStatusBarSeparator::None;
+  if (!value.is<int>() || !validReaderStatusBarChoice(raw, static_cast<int>(limit))) {
     return false;
   }
   separator = static_cast<ReaderStatusBarSeparator>(raw);
@@ -72,6 +75,7 @@ inline bool readReaderStatusBarJson(const JsonVariantConst source, ReaderStatusB
   }
   if (!source["centered"].isUnbound() && !source["centered"].is<bool>()) return false;
   if (!readReaderStatusBarSeparator(source["separator"], parsed.separator)) return false;
+  if (!readReaderStatusBarSeparator(source["alignedSeparator"], parsed.alignedSeparator, true)) return false;
   parsed.centered = source["centered"] | false;
   if (!source["hidden"].isUnbound() && !source["hidden"].is<bool>()) return false;
   if (!readReaderStatusBarBatteryStyle(source["battery"], parsed.batteryStyle)) return false;
@@ -131,6 +135,9 @@ inline bool repairReaderStatusBarJson(const JsonVariantConst source, ReaderStatu
   repaired.centered = source["centered"].is<bool>() && source["centered"].as<bool>();
   if (!readReaderStatusBarSeparator(source["separator"], repaired.separator)) {
     repaired.separator = ReaderStatusBarSeparator::Bullet;
+  }
+  if (!readReaderStatusBarSeparator(source["alignedSeparator"], repaired.alignedSeparator, true)) {
+    repaired.alignedSeparator = ReaderStatusBarSeparator::None;
   }
   repaired.hidden = source["hidden"].is<bool>() && source["hidden"].as<bool>();
   if (!readReaderStatusBarBatteryStyle(source["battery"], repaired.batteryStyle)) {

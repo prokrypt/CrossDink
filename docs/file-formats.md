@@ -37,6 +37,10 @@ everywhere, In Reader uses Icon Only for the reader bars only, and Always uses I
 `hideBatteryPercentage` is no longer written. Outside the reader the Wi-Fi glyph stays beside the battery in every
 style.
 
+`separator` on each reader bar picks the glyph of a centered bar: bullet (`0`), en dash (`1`), vertical bar (`2`) or
+middle dot (`3`). `alignedSeparator` uses the same values plus Off (`4`, the default when missing or invalid) for the
+glyph between neighboring left or right items of a bar that is not centered.
+
 ## TXT `index.bin`
 
 Version 6 appends two signed 32-bit values after the page count and before the page offsets: the viewport height and
@@ -945,7 +949,7 @@ Little-endian.
 | --- | --- | --- |
 | 0 | 4 | Magic `0x45505250` ("EPRP") |
 | 4 | 1 | Version `2` |
-| 5 | 2 | % in basis points (0-10000) |
+| 5 | 2 | % in basis points (0-10000; 10000 only on the last page of the book) |
 | 7 | 2 | KOSync mark: the % in basis points when a KOSync check last found the server holding it, `0xFFFF` = never checked |
 | 9 | 1 | Flags: bit 0 = the server was further on at that check |
 
