@@ -27,6 +27,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Epub/ChapterCss.h"
 #include "Epub/ReferencePageNavigation.h"
 #include "Epub/css/CssCacheSource.h"
 #include "Epub/image/OptimizerCachePublish.h"
@@ -1066,7 +1067,7 @@ Epub::CssParseStatus Epub::parseCssFiles(const bool forceRebuild, const bool pre
   std::unique_ptr<ZipFile::EntryIdentity[]> cssIdentities;
   std::unique_ptr<ZipFile::EntryIdentity[]> parsedIdentities;
   size_t parsedIdentityCount = 0;
-  if (cssFiles.size() > 1 && cssFiles.size() <= UINT16_MAX) {
+  if (!cssFiles.empty() && cssFiles.size() <= UINT16_MAX) {
     cssTargets = makeUniqueNoThrow<ZipFile::EntryTarget[]>(cssFiles.size());
     cssIdentities = makeUniqueNoThrow<ZipFile::EntryIdentity[]>(cssFiles.size());
     parsedIdentities = makeUniqueNoThrow<ZipFile::EntryIdentity[]>(cssFiles.size());
@@ -1229,6 +1230,16 @@ Epub::CssParseStatus Epub::parseCssFiles(const bool forceRebuild, const bool pre
 
   if (terminal && !CssCacheSource::save(cachePath, sourceIdentity)) {
     LOG_ERR("EBP", "Could not persist terminal CSS source identity; will retry on reopen");
+  }
+
+  // Chapters that link exactly these stylesheets in this order can read the cache just written.
+  if (parsedAllCss && parsedIdentityCount > 0 && parsedIdentityCount == parsedCssFileCount) {
+    ChapterCssKey key;
+    for (size_t i = 0; i < parsedIdentityCount; ++i)
+      key.add(parsedIdentities[i].crc32, parsedIdentities[i].uncompressedSize);
+    Storage.mkdir((cachePath + "/chapter_css").c_str());
+    FsFile marker;
+    if (Storage.openFileForWrite("EBP", key.bookMarker(cachePath), marker)) marker.close();
   }
 
   LOG_DBG("EBP", "Loaded %zu %s CSS style rules from %zu/%zu files", cssParser->ruleCount(),
@@ -1476,6 +1487,9 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, const XLoc
       LOG_ERR("EBP", "CSS cache build failed; leaving any existing section caches in place");
     }
     releaseCssFileList();
+  } else {
+    // A rebuilt spine can shift chapter numbers under old layouts.
+    Storage.removeDir((cachePath + "/layout").c_str());
   }
 
   // Reload the cache from disk so it's in the correct state

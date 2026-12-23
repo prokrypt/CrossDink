@@ -57,6 +57,7 @@ class ZipFile {
     uint32_t compressedSize;     // Compressed size
     uint32_t uncompressedSize;   // Uncompressed size
     uint32_t localHeaderOffset;  // Offset of local file header
+    uint32_t crc32;
   };
 
   struct ZipDetails {
@@ -124,6 +125,8 @@ class ZipFile {
   bool close();
   bool loadAllFileStatSlims();
   bool getInflatedFileSize(const char* filename, size_t* size);
+  // CRC and sizes of one member, from the shared directory table when it is loaded.
+  bool getFileIdentity(const char* filename, EntryIdentity& identity);
   // A size/read pair for one member of an explicitly open archive. Search in
   // archive order, even when the central directory can't be cached in RAM.
   bool findFirstOpenMember(const char* filename, FileStatSlim& member);

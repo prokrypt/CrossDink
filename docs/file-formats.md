@@ -1130,6 +1130,18 @@ body-only and built-in font identities stay unchanged. No binary payload changes
 
 ## `section.bin`
 
+### Version 114
+
+Complete caches use `114`; suspended partial caches use `0xDE`, and `0xDF` joins
+the retired sentinels. The payload is unchanged from 113. A chapter is styled only
+by the stylesheets its `<head>` links, in link order, with their `@import`s ranked
+below them. Arabic AE (U+06D5) takes its final form when joined to the letter before
+it. The compiled rules of each distinct list of stylesheets are in
+`chapter_css/<key>/css_rules.cache` (same format as the book-wide `css_rules.cache`),
+where the key is FNV-1a 64 over the CRC and size of each stylesheet. An empty
+`chapter_css/<key>.book` means that the book-wide cache was compiled from exactly
+that list and is read instead.
+
 ### Version 113
 
 Complete caches use `113`; suspended partial caches use `0xDF`, and `0xE0` joins

@@ -81,9 +81,8 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
   std::optional<GfxRenderer::FrameBufferLoan> loan;
   if (!renderer.isRefreshPending()) loan.emplace(renderer);
   uint32_t stageStartMs = millis();
-  const bool loaded = epub->load(
-      true, result.readerSettings.hasSafeModeOverride || result.readerSettings.readerSettings.embeddedStyle == 0,
-      Epub::XLocationLoadMode::Immediate, true);
+  const bool loaded = epub->load(true, !EpubReaderActivity::needsBookCssAtOpen(result.readerSettings),
+                                 Epub::XLocationLoadMode::Immediate, true);
   PerfLog::bookOpenStage(uncached ? "index" : "meta", millis() - stageStartMs);
   stageStartMs = millis();
   if (loaded) epub->ensureOptimizerImageIndex();

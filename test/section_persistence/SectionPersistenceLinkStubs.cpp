@@ -37,6 +37,9 @@ int Epub::getTocIndexForSpineIndex(int spine) const {
 }
 bool Epub::readItemContentsToStream(const std::string&, Print&, size_t, bool) const { return false; }
 
+std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string&, const std::string&, HtmlInflateStream*) const {
+  return nullptr;
+}
 bool CssParser::loadFromCache() { return false; }
 bool CssParser::hasCache() const { return false; }
 void CssParser::clearDiskRuleMemo() const {}

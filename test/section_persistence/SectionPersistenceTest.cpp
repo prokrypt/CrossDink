@@ -22,8 +22,10 @@
 extern std::vector<BookMetadataCache::TocEntry> testTocEntries;
 
 namespace {
-constexpr uint8_t kFullVersion = 113;
-constexpr uint8_t kPartialVersion = 0xDF;
+constexpr uint8_t kFullVersion = 114;
+constexpr uint8_t kPartialVersion = 0xDE;
+constexpr uint8_t kPreChapterCssFullVersion = 113;
+constexpr uint8_t kPreChapterCssPartialVersion = 0xDF;
 constexpr uint8_t kPreRuledFullVersion = 112;
 constexpr uint8_t kPreRuledPartialVersion = 0xE0;
 constexpr uint8_t kPreUpstream1222FullVersion = 111;
@@ -207,7 +209,9 @@ TEST_F(SectionPersistenceTest, FailedCommitKeepsThePreviousReadableCache) {
 }
 
 TEST_F(SectionPersistenceTest, RejectsCachesFromPreviousLayoutRevisions) {
-  for (const uint8_t staleVersion : {kPreRuledFullVersion,
+  for (const uint8_t staleVersion : {kPreChapterCssFullVersion,
+                                     kPreChapterCssPartialVersion,
+                                     kPreRuledFullVersion,
                                      kPreRuledPartialVersion,
                                      kPreUpstream1222FullVersion,
                                      kPreUpstream1222PartialVersion,

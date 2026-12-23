@@ -19,6 +19,7 @@
 class ZipFile;
 class ZipFileStreamReader;
 class GfxRenderer;
+class HtmlInflateStream;
 
 class Epub {
  public:
@@ -131,6 +132,7 @@ class Epub {
   CssParseStatus parseCssFiles(bool forceRebuild = false, bool preserveExistingPartialOnFailure = false) const;
   void discoverCssFilesFromZip(ZipFile* sharedZip = nullptr);
   void releaseCssFileList();
+  bool parseChapterSheet(CssParser& parser, const std::string& cssPath, const std::string& tmpPath) const;
   void recordBookPath() const;
 
  public:
@@ -279,7 +281,13 @@ class Epub {
   bool findCurrentSpineForSource(int sourceIndex, uint8_t containerDepth, const char* childName,
                                  uint16_t sourceSiblingIndex, int& currentSpineIndex,
                                  uint16_t& currentSiblingIndex) const;
+  // Book-wide rules, for the fonts and sizes the book uses. Chapter layout must use loadChapterCss().
   CssParser* getCssParser() const { return cssParser.get(); }
+  // Rules of only the stylesheets this chapter links, in link order, compiled on first use.
+  // Reads the links from stream (then rewinds it) when given, else from htmlPath. Null when the
+  // chapter or its rules cannot be read or stored.
+  std::unique_ptr<CssParser> loadChapterCss(const std::string& htmlPath, const std::string& chapterHref,
+                                            HtmlInflateStream* stream = nullptr) const;
   // Load or build the CSS rule cache on demand when the reader enables
   // publisher styles after opening a book with CSS loading skipped.
   bool ensureCssCache();

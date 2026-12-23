@@ -451,6 +451,7 @@ bool ZipFile::loadAllFileStatSlims() {
     fileStat.compressedSize = entry.compressedSize;
     fileStat.uncompressedSize = entry.uncompressedSize;
     fileStat.localHeaderOffset = entry.localHeaderOffset;
+    fileStat.crc32 = entry.crc32;
     fileStatSlimCache.emplace(itemName, fileStat);
   }
 
@@ -510,6 +511,7 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
       fileStat->compressedSize = entry.compressedSize;
       fileStat->uncompressedSize = entry.uncompressedSize;
       fileStat->localHeaderOffset = entry.localHeaderOffset;
+      fileStat->crc32 = entry.crc32;
       // Found it! Update cursor to next entry
       lastCentralDirPos = cursor.position();
       lastCentralDirPosValid = true;
@@ -524,8 +526,8 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
 namespace {
 // Every Epub call builds a temporary ZipFile, so the open book's central
 // directory lives here: (name hash, length) -> stat, sorted for binary search.
-// Keyed by path, size and EOCD so a replaced file rebuilds it. 28 B per entry
-// (a 2000-entry book is 56 KB), in PSRAM on device; never internal RAM.
+// Keyed by path, size and EOCD so a replaced file rebuilds it. 32 B per entry
+// (a 2000-entry book is 64 KB), in PSRAM on device; never internal RAM.
 // ponytail: one zip at a time; opening another evicts it. 64-bit name hash, no name check.
 struct DirectoryEntry {
   uint32_t hashLo, hashHi;  // 4-byte alignment: heap_caps_malloc guarantees no more
@@ -598,6 +600,7 @@ bool ZipFile::lookupDirectoryTable(const char* filename, FileStatSlim* fileStat,
       DirectoryEntry& entry = out[table.count++];
       entry = directoryKey(reinterpret_cast<const char*>(header + 46), nameLen);
       memcpy(&entry.stat.method, header + 10, 2);
+      memcpy(&entry.stat.crc32, header + 16, 4);
       memcpy(&entry.stat.compressedSize, header + 20, 4);
       memcpy(&entry.stat.uncompressedSize, header + 24, 4);
       memcpy(&entry.stat.localHeaderOffset, header + 42, 4);
@@ -740,6 +743,13 @@ bool ZipFile::getInflatedFileSize(const char* filename, size_t* size) {
   }
 
   *size = static_cast<size_t>(fileStat.uncompressedSize);
+  return true;
+}
+
+bool ZipFile::getFileIdentity(const char* filename, EntryIdentity& identity) {
+  FileStatSlim fileStat = {};
+  if (!loadFileStatSlim(filename, &fileStat)) return false;
+  identity = {fileStat.crc32, fileStat.compressedSize, fileStat.uncompressedSize, true};
   return true;
 }
 

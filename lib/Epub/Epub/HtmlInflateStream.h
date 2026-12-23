@@ -40,6 +40,8 @@ class HtmlInflateStream {
   // Parser side. Copies up to maxBytes of inflated HTML, waiting for the
   // worker when it has none ready. Returns 0 only once the inflate has ended.
   size_t read(void* dst, size_t maxBytes);
+  // The next read() starts over; everything inflated stays in memory.
+  void rewind() { readPos_ = 0; }
   // Everything inflated has been read and the inflate succeeded.
   bool drained() const;
   bool failed() const { return state_.load(std::memory_order_acquire) == State::Failed; }
