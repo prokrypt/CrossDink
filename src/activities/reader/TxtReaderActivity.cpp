@@ -11,6 +11,7 @@
 #include <Utf8.h>
 
 #include <algorithm>
+#include <cstring>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -23,7 +24,6 @@
 #include "ReaderUtils.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
-#include "activities/boot_sleep/SleepCoverAssets.h"
 #include "activities/home/FileBrowserActionActivity.h"
 #include "components/Toast.h"
 #include "components/UITheme.h"
@@ -37,6 +37,9 @@ constexpr uint32_t CACHE_MAGIC = 0x54585449;  // "TXTI"
 constexpr uint8_t CACHE_VERSION = 6;          // Increment when cache format changes
 constexpr uint32_t MAX_CACHE_PAGES = 65535;   // Sanity cap to prevent unbounded reserve()
 constexpr size_t kWholeLineProbeBytes = 256;  // longer TXT lines practically never fit one screen line
+constexpr const char* INDEX_FILE = "/index.bin";
+constexpr const char* PARTIAL_INDEX_FILE = "/index.part";  // same format, for an index still being built
+constexpr size_t FIRST_PARTIAL_SAVE_PAGES = 256;           // then at each doubling
 
 }  // namespace
 
@@ -159,24 +162,24 @@ void TxtReaderActivity::onEnter() {
   txt->setupCacheDir();
   progressSaveDebouncer.setShadowed(ReaderProgressShadow::bind(ReaderProgressShadow::Kind::Txt, txt->getCachePath()));
 
-  // Save current txt as last opened file and add to recent books
-  auto filePath = txt->getPath();
-  auto fileName = filePath.substr(filePath.rfind('/') + 1);
-  APP_STATE.openEpubPath = filePath;
+  // Save current txt as last opened file; recent books and covers wait for the first page.
+  APP_STATE.openEpubPath = txt->getPath();
   APP_STATE.saveToFile();
-  showOpeningFeedback();
-  SleepCoverAssets::prepareTxt(*txt);
-  const std::string coverBmpPath = Storage.exists(txt->getCoverBmpPath().c_str()) ? txt->getCoverBmpPath() : "";
-  if (!skipRecentBookUpdateOnEntry) {
-    RECENT_BOOKS.addOrUpdateBook(filePath, fileName, "", coverBmpPath);
-  }
-
   showOpeningFeedback();
   // Trigger first update
   requestUpdate();
 }
 
+void TxtReaderActivity::updateRecentBookEntry() {
+  recentsPending = false;
+  if (skipRecentBookUpdateOnEntry) return;
+  const std::string& path = txt->getPath();
+  const std::string cover = txt->getCoverBmpPath();
+  RECENT_BOOKS.addOrUpdateBook(path, path.substr(path.rfind('/') + 1), "", Storage.exists(cover.c_str()) ? cover : "");
+}
+
 void TxtReaderActivity::onExit() {
+  if (txt && (sleepCovers.finish() || recentsPending)) updateRecentBookEntry();
   renderer.setSmoothGray(false);
   renderer.setInvertedTextGray(false);
   mappedInput.setReaderTouchscreenOverride(false);
@@ -198,7 +201,8 @@ void TxtReaderActivity::onExit() {
   // Reset orientation back to portrait for the rest of the UI
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
 
-  pageOffsets.clear();
+  pageIndex = {};
+  indexScratch.reset();
   currentPageLines.clear();
   APP_STATE.setReaderActivityLoadCount(0);
   APP_STATE.saveToFile();
@@ -235,6 +239,10 @@ bool TxtReaderActivity::handleFrontlightPanelResult(const FrontlightPanelResult&
 void TxtReaderActivity::loop() {
   // Never wait for a page render here: input queued during one must still reach the turn queue.
   pluginEvents.pollWhenIdle(getCurrentBookPath());
+  if (firstPageShown && txt) {
+    if (recentsPending) updateRecentBookEntry();
+    if (sleepCovers.poll(txt->getPath(), pageShownAtMs)) updateRecentBookEntry();
+  }
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
 #if CROSSDINK_APP_CAP_TOUCH
   // TXT has no reader drawer: the bottom edge exits directly on every touch device.
@@ -333,14 +341,7 @@ void TxtReaderActivity::loop() {
       }
       switch (side.action) {
         case CrossPointSettings::PAGE_TURN:
-          if (currentPage < totalPages - 1) {
-            {
-              RenderLock lock(*this);
-              currentPage++;
-              pluginEvents.noteTurn(true);
-            }
-            requestUpdate();
-          }
+          turnPage(true);
           break;
         case CrossPointSettings::SIDE_INCREASE_FONT:
         case CrossPointSettings::SIDE_DECREASE_FONT:
@@ -377,26 +378,34 @@ void TxtReaderActivity::loop() {
   (void)fromSideBtn;
   (void)fromTilt;
   if (!prevTriggered && !nextTriggered) {
+    indexWhenIdle();
     return;
   }
+  // On the first page a previous turn does nothing, so next wins when both arrive.
+  turnPage(!(prevTriggered && currentPage > 0));
+}
 
-  if (prevTriggered && currentPage > 0) {
-    {
-      RenderLock lock(*this);
+void TxtReaderActivity::turnPage(const bool forward) {
+  {
+    RenderLock lock(*this);
+    if (forward && resumeFailed) {
+      initialized = false;  // try to reach the saved position again
+    } else if (forward) {
+      // A quick second turn can arrive before the page it leaves was drawn and measured.
+      if (currentPage + 1 == static_cast<int>(pageIndex.offsets.size())) extendIndex(SIZE_MAX, 1);
+      if (currentPage + 1 < static_cast<int>(pageIndex.offsets.size())) {
+        currentPage++;
+        pluginEvents.noteTurn(true);
+      } else if (!pageReadFailed) {
+        return;
+      }
+    } else {
+      if (currentPage <= 0) return;
       currentPage--;
       pluginEvents.noteTurn(false);
     }
-    requestUpdate();
-  } else if (nextTriggered) {
-    if (currentPage < totalPages - 1) {
-      {
-        RenderLock lock(*this);
-        currentPage++;
-        pluginEvents.noteTurn(true);
-      }
-      requestUpdate();
-    }
   }
+  requestUpdate();
 }
 
 bool TxtReaderActivity::changeReaderFontSize(const bool larger, const FontSizeStepMode mode) {
@@ -420,11 +429,17 @@ void TxtReaderActivity::rebuildTextLayout() {
   sdFontSystem.ensureLoaded(renderer);
   {
     RenderLock lock(*this);
-    pageOffsets.clear();
-    currentPageLines.clear();
-    initialized = false;
+    discardLayout();
   }
   requestUpdate();
+}
+
+void TxtReaderActivity::discardLayout() {
+  // Saved with its byte offset, from which the new layout finds the page again.
+  if (!flushQueuedProgress()) LOG_ERR("TRS", "Failed to save progress before relayout");
+  pageIndex = {};
+  currentPageLines.clear();
+  initialized = false;
 }
 
 #if CROSSDINK_APP_CAP_TOUCH
@@ -476,9 +491,7 @@ bool TxtReaderActivity::applyReaderOrientation(const uint8_t orientation) {
   {
     RenderLock lock(*this);
     ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-    pageOffsets.clear();
-    currentPageLines.clear();
-    initialized = false;
+    discardLayout();
   }
   requestUpdate();
   return true;
@@ -544,14 +557,7 @@ bool TxtReaderActivity::executeReaderShortcutAction(const CrossPointSettings::SH
     case CrossPointSettings::SHORT_PWRBTN::ROTATE_FLIP:
       return applyReaderOrientation(ReaderUtils::flippedOrientation(SETTINGS.orientation));
     case CrossPointSettings::SHORT_PWRBTN::PREVIOUS_PAGE:
-      if (currentPage > 0) {
-        {
-          RenderLock lock(*this);
-          currentPage--;
-          pluginEvents.noteTurn(false);
-        }
-        requestUpdate();
-      }
+      turnPage(false);
       return true;
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_FONT:
       cycleReaderFont();
@@ -732,13 +738,16 @@ void TxtReaderActivity::initializeReader() {
   linesPerPage = viewportHeight / cachedRowHeight;
   if (linesPerPage < 1) linesPerPage = 1;
 
-  // Try to load cached page index first
-  if (!loadPageIndexCache()) {
-    // Cache not found, build page index
-    buildPageIndex();
-    // Save to cache for next time
-    savePageIndexCache();
+  resumeFailed = false;
+  indexPaused = false;
+  indexSavePending = false;
+  staleIndexFile = false;
+  if (!loadPageIndexCache(INDEX_FILE)) {
+    staleIndexFile = true;
+    if (!loadPageIndexCache(PARTIAL_INDEX_FILE)) pageIndex.reset(txt->getFileSize());
   }
+  nextPartialSavePages = std::max(FIRST_PARTIAL_SAVE_PAGES, pageIndex.offsets.size() * 2);
+  totalPages = pageIndex.totalPages(txt->getFileSize());
 
   // Load saved progress
   loadProgress();
@@ -746,47 +755,50 @@ void TxtReaderActivity::initializeReader() {
   initialized = true;
 }
 
-void TxtReaderActivity::buildPageIndex() {
-  pageOffsets.clear();
-  pageOffsets.push_back(0);  // First page starts at offset 0
+void TxtReaderActivity::addPageBoundary(const size_t next) {
+  indexPaused = false;
+  pageIndex.append(next, txt->getFileSize());
+  totalPages = pageIndex.totalPages(txt->getFileSize());
+  if (pageIndex.complete || pageIndex.offsets.size() >= nextPartialSavePages) indexSavePending = true;
+}
 
-  size_t offset = 0;
-  const size_t fileSize = txt->getFileSize();
-
-  openingFeedback.showIndexing(renderer);
-
-  // At most 8193 bytes, owned only by this indexing call: too large for the
-  // task stack, and no permanent RAM cost after indexing finishes.
-  auto scratch = makeUniqueNoThrow<uint8_t[]>(std::min(CHUNK_SIZE, fileSize) + 1);
-  if (!scratch) {
-    LOG_ERR("TRS", "Failed to allocate TXT indexing scratch");
-    totalPages = pageOffsets.size();
-    return;
-  }
-  while (offset < fileSize) {
-    size_t nextOffset = offset;
-
-    if (!loadPageAtOffset(offset, nullptr, nextOffset, scratch.get())) {
+void TxtReaderActivity::extendIndex(const size_t throughOffset, size_t maxPages) {
+  if (pageIndex.offsets.empty()) return;
+  // Up to 8193 bytes, kept only while indexing: too large for the task stack.
+  if (!indexScratch) indexScratch = makeUniqueNoThrow<uint8_t[]>(std::min(CHUNK_SIZE, txt->getFileSize()) + 1);
+  if (!indexScratch) LOG_ERR("TRS", "Failed to allocate TXT indexing scratch");
+  for (; maxPages > 0 && !pageIndex.covers(throughOffset); --maxPages) {
+    const size_t offset = pageIndex.offsets.back();
+    size_t next = offset;
+    if (!indexScratch || !loadPageAtOffset(offset, nullptr, next, indexScratch.get()) || next <= offset) {
+      // The measured pages stay usable and nothing marks the short index complete.
+      LOG_ERR("TRS", "Indexing stopped at byte %u", static_cast<unsigned>(offset));
+      indexPaused = true;
       break;
     }
-
-    if (nextOffset <= offset) {
-      // No progress made, avoid infinite loop
-      break;
-    }
-
-    offset = nextOffset;
-    if (offset < fileSize) {
-      pageOffsets.push_back(offset);
-    }
-
+    addPageBoundary(next);
     // Yield to other tasks periodically
-    if (pageOffsets.size() % 20 == 0) {
-      vTaskDelay(1);
-    }
+    if (pageIndex.offsets.size() % 20 == 0) vTaskDelay(1);
   }
+  if (pageIndex.complete) indexScratch.reset();
+}
 
-  totalPages = pageOffsets.size();
+void TxtReaderActivity::indexWhenIdle() {
+  if (!firstPageShown) return;
+  RenderLock lock(*this, RenderLock::Mode::Try);
+  if (!lock.ownsLock() || !hasIndexWork()) return;
+  if (staleIndexFile) {
+    // Home would read the old layout's page count from it.
+    staleIndexFile = false;
+    const std::string path = txt->getCachePath() + INDEX_FILE;
+    if (Storage.exists(path.c_str())) Storage.remove(path.c_str());
+  } else if (indexSavePending) {
+    indexSavePending = false;
+    nextPartialSavePages = pageIndex.offsets.size() * 2;
+    savePageIndexCache();
+  } else {
+    extendIndex(SIZE_MAX, 1);  // one page a pass: a turn waits for at most that
+  }
 }
 
 bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<PageLine>* outLines, size_t& nextOffset,
@@ -838,55 +850,42 @@ void TxtReaderActivity::render(RenderLock&&) {
     return;
   }
 
-  bool relayout = false;
-  size_t readingOffset = 0;
   if (initialized && ((cachedRuledViewport >= 0) != (SETTINGS.ruledLines != 0) ||
                       cachedRowHeight != getReaderLineHeight(renderer, cachedFontId) ||
                       cachedViewableInsets != renderer.getViewableInsets() ||
                       cachedTopStatusBarHeight != ReaderUtils::getTopStatusBarReservedHeight(renderer) ||
                       cachedFooterReservedHeight != ReaderUtils::getReaderFooterReservedHeight(renderer, false))) {
-    if (currentPage >= 0 && currentPage < static_cast<int>(pageOffsets.size())) {
-      readingOffset = pageOffsets[currentPage];
-      relayout = true;
-    }
-    if (!flushQueuedProgress()) LOG_ERR("TRS", "Failed to save progress before status bar relayout");
-    initialized = false;
+    discardLayout();
   }
 
   // Initialize reader if not done
-  if (!initialized) {
-    initializeReader();
-    if (relayout && !pageOffsets.empty()) {
-      const auto nextPage = std::upper_bound(pageOffsets.begin(), pageOffsets.end(), readingOffset);
-      currentPage = std::max(0, static_cast<int>(nextPage - pageOffsets.begin()) - 1);
-      if (!saveProgress(currentPage)) LOG_ERR("TRS", "Failed to save progress after status bar relayout");
-    }
-  }
+  if (!initialized) initializeReader();
 
   showOpeningFeedback();
-  if (pageOffsets.empty()) {
+  currentPage = std::clamp(currentPage, 0, static_cast<int>(pageIndex.offsets.size()) - 1);
+
+  // Load current page content
+  const size_t offset = pageIndex.offsets[currentPage];
+  size_t nextOffset;
+  const bool read = !resumeFailed && loadPageAtOffset(offset, &currentPageLines, nextOffset);
+  pageReadFailed = !read && txt->getFileSize() > 0;
+  if (pageReadFailed) {
     openingFeedback.finish();
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
-    renderer.drawCenteredText(UI_12_FONT_ID, 300, tr(STR_EMPTY_FILE), ReaderUtils::readerForegroundBlack(),
-                              EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_12_FONT_ID, (renderer.getScreenHeight() - renderer.getLineHeight(UI_12_FONT_ID)) / 2,
+                              tr(STR_PAGE_LOAD_ERROR), ReaderUtils::readerForegroundBlack(), EpdFontFamily::BOLD);
     renderer.displayBuffer();
     return;
   }
-
-  // Bounds check
-  if (currentPage < 0) currentPage = 0;
-  if (currentPage >= totalPages) currentPage = totalPages - 1;
-
-  // Load current page content
-  size_t offset = pageOffsets[currentPage];
-  size_t nextOffset;
-  loadPageAtOffset(offset, &currentPageLines, nextOffset);
+  // Drawing the last measured page measured the next one too.
+  if (read && !pageIndex.complete && offset == pageIndex.offsets.back()) addPageBoundary(nextOffset);
   showOpeningFeedback();
 
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
   renderPage();
   ghostBustersRequested = !firstPageShown;
   firstPageShown = true;
+  pageShownAtMs = millis();
 
   if (!queueProgressSave()) {
     LOG_ERR("TRS", "Failed to save debounced reader progress");
@@ -991,6 +990,7 @@ void TxtReaderActivity::renderStatusBar() const {
   content.bookProgress = progress;
   content.chapterPage = currentPage + 1;
   content.chapterPageCount = totalPages;
+  content.pageCountEstimated = !pageIndex.complete;
   content.bookTitle = title.c_str();
   // TXT has no chapter metadata; preserve its existing title fallback.
   content.chapterTitle = content.bookTitle;
@@ -1017,11 +1017,13 @@ bool TxtReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetails
 }
 
 uint32_t TxtReaderActivity::pageFileOffset(const int page) const {
-  return (page >= 0 && page < static_cast<int>(pageOffsets.size())) ? static_cast<uint32_t>(pageOffsets[page]) : 0;
+  return (page >= 0 && page < static_cast<int>(pageIndex.offsets.size()))
+             ? static_cast<uint32_t>(pageIndex.offsets[page])
+             : 0;
 }
 
 bool TxtReaderActivity::saveProgress(const int page, const bool hold) {
-  if (!txt) {
+  if (!txt || resumeFailed) {  // never over a saved position that could not be reached
     return false;
   }
   // 6-byte format: page(2 bytes LE) + file offset(4 bytes LE)
@@ -1075,19 +1077,29 @@ bool TxtReaderActivity::flushQueuedProgress(const bool hold) {
 }
 
 void TxtReaderActivity::loadProgress() {
-  uint8_t data[4];
-  if (HeldWrites::readFile("TRS", txt->getCachePath() + "/progress.bin", data, sizeof(data)) == 4) {
-    currentPage = data[0] + (data[1] << 8);
-    if (currentPage >= totalPages) {
-      currentPage = totalPages - 1;
+  uint8_t data[6]{};
+  const int bytes = HeldWrites::readFile("TRS", txt->getCachePath() + "/progress.bin", data, sizeof(data));
+  if (bytes >= 2) currentPage = data[0] | (data[1] << 8);
+  // The byte offset outlives a layout change; the page number does not.
+  const uint32_t offset = static_cast<uint32_t>(data[2]) | (static_cast<uint32_t>(data[3]) << 8) |
+                          (static_cast<uint32_t>(data[4]) << 16) | (static_cast<uint32_t>(data[5]) << 24);
+  if (bytes == 6 && offset < txt->getFileSize() && (offset != 0 || currentPage == 0)) {
+    if (!pageIndex.covers(offset)) {
+      openingFeedback.showIndexing(renderer);
+      extendIndex(offset, SIZE_MAX);
     }
-    if (currentPage < 0) {
-      currentPage = 0;
-    }
+    resumeFailed = !pageIndex.covers(offset);
+    currentPage = pageIndex.pageAt(offset);
+    return;
+  }
+  // Records without an offset. render() clamps a page past the end.
+  if (!pageIndex.complete && currentPage >= static_cast<int>(pageIndex.offsets.size())) {
+    openingFeedback.showIndexing(renderer);
+    extendIndex(SIZE_MAX, static_cast<size_t>(currentPage) + 1 - pageIndex.offsets.size());
   }
 }
 
-bool TxtReaderActivity::loadPageIndexCache() {
+bool TxtReaderActivity::loadPageIndexCache(const char* name) {
   // Cache file format (using serialization module):
   // - uint32_t: magic "TXTI"
   // - uint8_t: cache version
@@ -1100,10 +1112,9 @@ bool TxtReaderActivity::loadPageIndexCache() {
   // - uint32_t: total pages count
   // - N * uint32_t: page offsets
 
-  std::string cachePath = txt->getCachePath() + "/index.bin";
   HalFile f;
-  if (!Storage.openFileForRead("TRS", cachePath, f)) {
-    LOG_DBG("TRS", "No page index cache found");
+  if (!Storage.openFileForRead("TRS", txt->getCachePath() + name, f)) {
+    LOG_DBG("TRS", "No page index cache %s", name);
     return false;
   }
 
@@ -1179,30 +1190,39 @@ bool TxtReaderActivity::loadPageIndexCache() {
     f.close();
     return false;
   }
-  if (numPages > MAX_CACHE_PAGES) {
-    LOG_ERR("TRS", "Cache numPages %" PRIu32 " exceeds cap %lu, cache invalid", numPages, MAX_CACHE_PAGES);
+  // The length check also rejects a file cut short by a power loss.
+  if (numPages == 0 || numPages > MAX_CACHE_PAGES || f.size() - f.position() != numPages * sizeof(uint32_t)) {
+    LOG_ERR("TRS", "Page index %s with %" PRIu32 " pages invalid", name, numPages);
     f.close();
     return false;
   }
 
   // Read page offsets
-  pageOffsets.clear();
-  pageOffsets.reserve(numPages);
+  TxtPageIndex loaded;
+  loaded.complete = strcmp(name, INDEX_FILE) == 0;
+  loaded.offsets.reserve(numPages);
 
   for (uint32_t i = 0; i < numPages; i++) {
     uint32_t offset;
-    serialization::readPod(f, offset);
-    pageOffsets.push_back(offset);
+    const bool inOrder = serialization::tryReadPod(f, offset) &&
+                         (i == 0 ? offset == 0 : offset > loaded.offsets.back() && offset < fileSize);
+    if (!inOrder) {
+      LOG_ERR("TRS", "Page index %s damaged at page %" PRIu32, name, i);
+      f.close();
+      return false;
+    }
+    loaded.offsets.push_back(offset);
   }
 
-  totalPages = pageOffsets.size();
+  pageIndex = std::move(loaded);
   return true;
 }
 
 void TxtReaderActivity::savePageIndexCache() const {
-  std::string cachePath = txt->getCachePath() + "/index.bin";
+  if (pageIndex.offsets.size() > MAX_CACHE_PAGES) return;  // the loader would reject it
+  const std::string partialPath = txt->getCachePath() + PARTIAL_INDEX_FILE;
   HalFile f;
-  if (!Storage.openFileForWrite("TRS", cachePath, f)) {
+  if (!Storage.openFileForWrite("TRS", pageIndex.complete ? txt->getCachePath() + INDEX_FILE : partialPath, f)) {
     LOG_ERR("TRS", "Failed to save page index cache");
     return;
   }
@@ -1218,15 +1238,17 @@ void TxtReaderActivity::savePageIndexCache() const {
   serialization::writePod(f, static_cast<int32_t>(cachedVerticalMargin));
   serialization::writePod(f, static_cast<int32_t>(cachedHorizontalMargin));
   serialization::writePod(f, cachedParagraphAlignment);
-  serialization::writePod(f, static_cast<uint32_t>(pageOffsets.size()));
+  serialization::writePod(f, static_cast<uint32_t>(pageIndex.offsets.size()));
 
   serialization::writePod(f, static_cast<int32_t>(cachedRuledViewport));
   serialization::writePod(f, static_cast<int32_t>(cachedRuledViewport < 0 ? 0 : cachedRowHeight));
 
   // Write page offsets
-  for (size_t offset : pageOffsets) {
+  for (size_t offset : pageIndex.offsets) {
     serialization::writePod(f, static_cast<uint32_t>(offset));
   }
+  f.close();
+  if (pageIndex.complete && Storage.exists(partialPath.c_str())) Storage.remove(partialPath.c_str());
 }
 
 bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, GfxRenderer& renderer) {

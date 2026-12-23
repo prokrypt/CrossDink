@@ -111,13 +111,22 @@ bool Txt::generateCoverBmp(bool imageLevels) const {
   // Setup cache directory
   setupCacheDir();
 
+  // A reset can cut the write short, and an existing cover is never made again.
+  const std::string coverPath = getCoverBmpPath(imageLevels);
+  const std::string tmpPath = coverPath + ".tmp";
+  const auto publish = [&](const bool written) {
+    if (written && Storage.rename(tmpPath.c_str(), coverPath.c_str())) return true;
+    Storage.remove(tmpPath.c_str());
+    return false;
+  };
+
   if (FsHelpers::hasBmpExtension(coverImagePath)) {
     // Copy BMP file to cache
     HalFile src, dst;
     if (!Storage.openFileForRead("TXT", coverImagePath, src)) {
       return false;
     }
-    if (!Storage.openFileForWrite("TXT", getCoverBmpPath(imageLevels), dst)) {
+    if (!Storage.openFileForWrite("TXT", tmpPath, dst)) {
       src.close();
       return false;
     }
@@ -133,15 +142,14 @@ bool Txt::generateCoverBmp(bool imageLevels) const {
     }
     src.close();
     dst.close();
-    if (!success) Storage.remove(getCoverBmpPath(imageLevels).c_str());
-    return success;
+    return publish(success);
   } else if (FsHelpers::hasJpgExtension(coverImagePath)) {
     // Convert JPG/JPEG to BMP (same approach as Epub)
     HalFile coverJpg, coverBmp;
     if (!Storage.openFileForRead("TXT", coverImagePath, coverJpg)) {
       return false;
     }
-    if (!Storage.openFileForWrite("TXT", getCoverBmpPath(imageLevels), coverBmp)) {
+    if (!Storage.openFileForWrite("TXT", tmpPath, coverBmp)) {
       coverJpg.close();
       return false;
     }
@@ -151,9 +159,8 @@ bool Txt::generateCoverBmp(bool imageLevels) const {
     coverBmp.close();
     if (!success) {
       LOG_ERR("TXT", "Failed to generate BMP from JPG cover image");
-      Storage.remove(getCoverBmpPath(imageLevels).c_str());
     }
-    return success;
+    return publish(success);
   }
 
   // PNG files are not supported (would need a PNG decoder)
@@ -188,6 +195,6 @@ bool Txt::readContent(uint8_t* buffer, size_t offset, size_t length) const {
     return false;
   }
 
-  size_t bytesRead = file.read(buffer, length);
-  return bytesRead > 0;
+  const int bytesRead = file.read(buffer, length);
+  return bytesRead > 0 && static_cast<size_t>(bytesRead) == length;
 }
