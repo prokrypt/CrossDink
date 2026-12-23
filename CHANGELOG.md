@@ -109,6 +109,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Ruled Lines (Reader font settings and per book) draws notebook-style lines under EPUB and TXT text in three shades; Long-Press Text can be set per book; books in Dutch, Danish, Norwegian, Finnish, Icelandic, Czech, Croatian, Slovenian, Serbian, Bulgarian, Belarusian, Lithuanian, Albanian, Catalan, Galician, Latin, Turkish, Kurmanji and Mongolian now hyphenate.
 - UI languages Azerbaijani, Bosnian, Bulgarian, Estonian, Indonesian, Norwegian and Persian. Persian uses the right-to-left layout.
 - Sync reading positions through a USB-connected computer, with no Wi-Fi on the reader. Works from Home and from an open EPUB, which is saved, closed and reopened. The computer needs an app that supports it, such as Inky.
+- Auto-fit Line Spacing (off by default) spreads the small gap at the bottom of a full EPUB or TXT page over its lines, with the same page breaks. It can be set globally and per book.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
@@ -406,6 +407,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - With Text Anti-Aliasing on Smooth and Text Darkness on Dark or Darker (X4 Pro), page turns no longer run a gray refresh of about 1.2 s that changed nothing; the SD card is switched off for sleep even after a write error.
 - Render the Arabic letter AE correctly when it joins the letter before it in EPUBs.
 - Each EPUB chapter uses only the stylesheets it links, so styles no longer leak from one chapter into another. Chapters lay out again on first open.
+- Long labels in the reader menu no longer run under their ON/OFF switch at large UI sizes.
+- Ruled Lines keep their room for accents and descenders when a chapter is laid out page by page on first open.
 
 ### Added
 
