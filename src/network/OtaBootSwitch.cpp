@@ -5,6 +5,8 @@
 #include <spi_flash_mmap.h>
 #include <string.h>
 
+#include "platform/PendingFirmwareBoot.h"
+
 namespace ota_boot {
 
 uint32_t computeSeqCrc(uint32_t seq) {
@@ -83,6 +85,7 @@ bool switchTo(const esp_partition_t* dest) {
 
   LOG_INF("BOOT", "otadata: wrote slot=%d seq=%u crc=0x%08x -> %s", targetSlot, static_cast<unsigned>(newSeq),
           static_cast<unsigned>(next.crc), dest->label);
+  pending_firmware_boot::noteSwitch();
   return true;
 }
 
