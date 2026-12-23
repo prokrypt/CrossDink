@@ -7,6 +7,8 @@
 #include <cstring>
 #include <vector>
 
+#include "platform/PendingFirmwareBoot.h"
+
 namespace {
 constexpr size_t sector = SPI_FLASH_SEC_SIZE;
 esp_partition_t metadata{ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, 2 * sector, "otadata"};
@@ -18,6 +20,7 @@ int failingRead;
 bool failingErase;
 bool failingWrite;
 size_t reads;
+int switchNotes;
 std::vector<size_t> erases;
 std::vector<size_t> writes;
 
@@ -42,15 +45,18 @@ class OtaBootSwitch : public testing::Test {
     missing = failingErase = failingWrite = false;
     failingRead = -1;
     reads = 0;
+    switchNotes = 0;
     erases.clear();
     writes.clear();
     metadata.size = flash.size();
   }
   void expectNoMutation() {
+    EXPECT_EQ(switchNotes, 0);
     EXPECT_TRUE(erases.empty());
     EXPECT_TRUE(writes.empty());
   }
   void expectEntry(int slot, uint32_t sequence) {
+    EXPECT_EQ(switchNotes, 1);
     const auto entry = readSlot(slot);
     EXPECT_EQ(entry.ota_seq, sequence);
     EXPECT_EQ(entry.ota_state, ota_boot::kOtaImgNew);
@@ -153,6 +159,7 @@ TEST_F(OtaBootSwitch, CorruptCrcDoesNotSupersedeValidSlot) {
 }
 TEST_F(OtaBootSwitch, InvalidAndAbortedImagesDoNotSupersedeValidSlot) {
   for (auto state : {ota_boot::kOtaImgInvalid, ota_boot::kOtaImgAborted}) {
+    switchNotes = 0;
     erases.clear();
     writes.clear();
     seedSlot(0, 3);
@@ -218,3 +225,4 @@ esp_err_t esp_partition_write(const esp_partition_t* partition, size_t offset, c
   std::memcpy(flash.data() + offset, input, failingWrite ? 4 : length);
   return failingWrite ? -1 : ESP_OK;
 }
+void pending_firmware_boot::noteSwitch() { ++switchNotes; }

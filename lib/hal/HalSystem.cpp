@@ -1,6 +1,7 @@
 #include "HalSystem.h"
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 
 #include "AppVersion.h"
@@ -10,6 +11,7 @@
 #include "PsramLog.h"
 #include "esp_app_desc.h"
 #include "esp_debug_helpers.h"
+#include "esp_ota_ops.h"
 #include "esp_private/esp_cpu_internal.h"
 #include "esp_private/esp_system_attr.h"
 #include "esp_private/panic_internal.h"
@@ -75,9 +77,14 @@ RTC_NOINIT_ATTR uint32_t panicCoreCaptureCount;
 // RTC_NOINIT is uninitialized on cold boot, so only this exact marker proves a
 // panic diagnostic was captured before the reset.
 RTC_NOINIT_ATTR volatile uint32_t panicCaptureMarker;
+// The firmware that crashed. After a failed update the bootloader returns to
+// the previous one, which then writes the report. Valid with the marker above.
+RTC_NOINIT_ATTR char panicElfSha[17];
 // Set while the crash report is not on the card yet, so the next software
 // restart tries again. Never trusted after any other kind of reset.
 constexpr uint32_t PENDING_PANIC_REPORT_MAGIC = 0x52505450u;
+// Same, and another crash came first: the retained log lines are from before the earlier one.
+constexpr uint32_t PENDING_PANIC_REPORT_OLD_LOGS_MAGIC = 0x52505451u;
 RTC_NOINIT_ATTR uint32_t pendingPanicReport;
 
 extern "C" {
@@ -86,6 +93,13 @@ void __real_panic_abort(const char* message);
 void __real_panic_print_backtrace(const void* frame, int core);
 
 static DRAM_ATTR const char PANIC_REASON_UNKNOWN[] = "(unknown panic reason)";
+
+static void IRAM_ATTR capturePanicElfSha() {
+  const char* sha = esp_app_get_elf_sha256_str();  // a DRAM copy, made for panic handlers
+  size_t i = 0;
+  for (; i < sizeof(panicElfSha) - 1 && sha[i]; ++i) panicElfSha[i] = sha[i];
+  panicElfSha[i] = '\0';
+}
 
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
 void IRAM_ATTR resetXtensaPanicCapture() {
@@ -187,6 +201,7 @@ static void IRAM_ATTR beginPanicMessage() {
     resetXtensaPanicCapture();
   }
 #endif
+  capturePanicElfSha();
   panicMessage[0] = '\0';
 }
 
@@ -223,6 +238,7 @@ void IRAM_ATTR __wrap_panic_print_backtrace(const void* frame, int core) {
     __real_panic_print_backtrace(frame, core);
     return;
   }
+  capturePanicElfSha();
 
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
   captureXtensaPanicBacktrace(frame, core);
@@ -268,16 +284,73 @@ void IRAM_ATTR __wrap_panic_print_backtrace(const void* frame, int core) {
 }
 
 namespace HalSystem {
+namespace {
+bool reportPending() {
+  return pendingPanicReport == PENDING_PANIC_REPORT_MAGIC || pendingPanicReport == PENDING_PANIC_REPORT_OLD_LOGS_MAGIC;
+}
+
+void clearCapture() {
+  panicCaptureMarker = 0;
+  panicMessage[0] = '\0';
+  for (size_t i = 0; i < MAX_PANIC_STACK_DEPTH; i++) {
+    panicStack[i].sp = 0;
+  }
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+  panicBacktraceDepth = 0;
+  panicRiscvRegisters.captured = 0;
+#endif
+#if CONFIG_IDF_TARGET_ARCH_XTENSA
+  resetXtensaPanicCapture();
+  panicCoreCaptureCount = 0;
+#endif
+}
+
+// Which firmware crashed, and what the other slot holds: after a rollback the
+// addresses in the report belong to that one, not to the firmware writing it.
+std::string crashedFirmwareInfo() {
+  std::string info = "\nCrashed firmware ELF SHA256: ";
+  if (panicCaptureMarker != PANIC_CAPTURE_MAGIC) {
+    info += "(not captured)";
+  } else {
+    info += panicElfSha;
+    const char* running = esp_app_get_elf_sha256_str();
+    if (strncmp(panicElfSha, running, sizeof(panicElfSha) - 1) != 0) {
+      info += " (another build than the one above; decode the addresses with its ELF)";
+    }
+  }
+  const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
+  esp_app_desc_t desc;
+  if (other && esp_ota_get_partition_description(other, &desc) == ESP_OK) {
+    const uint8_t* sha = desc.app_elf_sha256;
+    char line[160];
+    snprintf(line, sizeof(line), "\nOther firmware slot: %s, %.31s, built %.15s %.15s, ELF SHA256 %02x%02x%02x%02x%02x",
+             other->label, desc.version, desc.date, desc.time, sha[0], sha[1], sha[2], sha[3], sha[4]);
+    info += line;
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(other, &state) == ESP_OK && state == ESP_OTA_IMG_ABORTED) {
+      info += " (did not start; rolled back)";
+    }
+  }
+  return info;
+}
+}  // namespace
 
 void begin() {
   // On a panic reboot, preserve diagnostics until checkPanic() has tried to write them to the SD card.
   // Ordinary boots clear any stale retained diagnostics.
   const bool panicReboot = isRebootFromPanic();
-  const bool retryReport = esp_reset_reason() == ESP_RST_SW && pendingPanicReport == PENDING_PANIC_REPORT_MAGIC;
+  const bool retryReport = esp_reset_reason() == ESP_RST_SW && reportPending();
   if (!panicReboot && !retryReport) {
     clearPanic();
   } else {
-    pendingPanicReport = PENDING_PANIC_REPORT_MAGIC;
+    if (panicReboot) {
+      pendingPanicReport = reportPending() ? PENDING_PANIC_REPORT_OLD_LOGS_MAGIC : PENDING_PANIC_REPORT_MAGIC;
+      // Nothing captured, or by a firmware that keeps its capture elsewhere in RTC memory: what is here is
+      // garbage or an older crash.
+      if (panicCaptureMarker != PANIC_CAPTURE_MAGIC) clearCapture();
+      panicMessage[sizeof(panicMessage) - 1] = '\0';
+      panicElfSha[sizeof(panicElfSha) - 1] = '\0';
+    }
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
     // The saved per-core data remains available for the report below. A second
     // panic during this boot must start a fresh capture, even if SD writing fails.
@@ -294,7 +367,7 @@ void begin() {
 }
 
 void checkPanic() {
-  if (pendingPanicReport != PENDING_PANIC_REPORT_MAGIC) return;
+  if (!reportPending()) return;
   // Under /debug with the other logs; an older /crash_report.txt stays as it was.
   static constexpr char REPORT[] = "/debug/crash_report.txt";
   static constexpr char STAGED[] = "/debug/crash_report.tmp";
@@ -346,19 +419,7 @@ void checkPanic() {
 
 void clearPanic() {
   pendingPanicReport = 0;
-  panicCaptureMarker = 0;
-  panicMessage[0] = '\0';
-  for (size_t i = 0; i < MAX_PANIC_STACK_DEPTH; i++) {
-    panicStack[i].sp = 0;
-  }
-#if CONFIG_IDF_TARGET_ARCH_RISCV
-  panicBacktraceDepth = 0;
-  panicRiscvRegisters.captured = 0;
-#endif
-#if CONFIG_IDF_TARGET_ARCH_XTENSA
-  resetXtensaPanicCapture();
-  panicCoreCaptureCount = 0;
-#endif
+  clearCapture();
   clearLastLogs();
   pauseLogRetention(false);
 }
@@ -375,9 +436,14 @@ std::string getPanicInfo(bool full) {
     char elfSha[65] = {};
     esp_app_get_elf_sha256(elfSha, sizeof(elfSha));
     info += "\nFirmware ELF SHA256: " + std::string(elfSha);
+    info += crashedFirmwareInfo();
     info += "\n\nPanic reason: ";
     info += panicMessage[0] ? panicMessage : "(not captured; see exception registers)";
-    info += "\n\nLast logs:\n" + getLastLogs();
+    info += "\n\nLast logs";
+    if (pendingPanicReport == PENDING_PANIC_REPORT_OLD_LOGS_MAGIC) {
+      info += " (from before an earlier crash whose report could not be saved)";
+    }
+    info += ":\n" + getLastLogs();
     auto toHex = [](uint32_t value) {
       char buffer[9];
       snprintf(buffer, sizeof(buffer), "%08" PRIX32, value);

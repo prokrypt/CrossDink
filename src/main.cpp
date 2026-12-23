@@ -51,6 +51,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "AppCapabilities.h"
 #include "util/BootReason.h"
@@ -1805,6 +1806,7 @@ static esp_timer_handle_t bootGuard = nullptr;
 // (its panel waveform then covers the SD writes) or after BOOT_TAIL_MAX_MS.
 static const char* bootTailRoute = nullptr;  // non-null: the wake row is still owed
 static bool bootTailDictionary = false;
+static bool updateRolledBack = false;  // the loop owes a toast
 constexpr uint32_t BOOT_TAIL_MAX_MS = 5000;
 
 // sleeping: a sleep before the first loop pass (the Up+Down clock) or the first
@@ -1814,6 +1816,7 @@ static void runBootTail(const bool sleeping = false) {
   if (!sleeping && !activityManager.hasRenderedFirstFrame() && millis() < BOOT_TAIL_MAX_MS) return;
   BatteryDiagnosticLog::record(BatteryDiagnosticLog::Event::Wake, BoardConfig::ACTIVE.name, bootTailRoute);
   bootTailRoute = nullptr;
+  if (!sleeping) updateRolledBack = pending_firmware_boot::takeRolledBack();
   // Plugin scan (~350 ms of SD reads) after the first frame, on the worker core so
   // input stays live; a query that comes first builds the table or waits on its lock.
   if (!sleeping && SETTINGS.pluginsEnabled) {
@@ -2032,6 +2035,7 @@ static bool keyPressedDuringSleepEntry() {
 // restartWithSilentToken(). powerWake: the press woke a sleeping device, so its
 // release is held back as after deep sleep.
 static void restartInsteadOfSleep(const int lightOn = -1, const bool powerWake = false) {
+  confirmNewFirmware(true);  // as the sleep would have; without it this restart rolls a working update back
   const bool reader = APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty();
   if (!reader) clearSilentRestartReaderPageBuild();
   silentRebootTarget = reader ? SILENT_REBOOT_TARGET_READER : SILENT_REBOOT_TARGET_HOME;
@@ -4033,14 +4037,15 @@ static void loopPass() {
     }
     if (changed) activityManager.requestUpdate();
   }
-  // Theme pack load or crash-guard toast, cleared by a repaint like the sync toast.
-  static unsigned long themePackToastAt = 0;
-  if (const char* themePackToast = ThemePack::takeToast()) {
+  // Theme pack load, crash-guard or rolled-back update toast, cleared by a repaint like the sync toast.
+  static unsigned long bootToastAt = 0;
+  const char* bootToast = std::exchange(updateRolledBack, false) ? tr(STR_UPDATE_ROLLED_BACK) : ThemePack::takeToast();
+  if (bootToast) {
     RenderLock lock;
-    Toast::show(renderer, themePackToast);
-    themePackToastAt = millis() | 1;
-  } else if (themePackToastAt != 0 && millis() - themePackToastAt >= 1500) {
-    themePackToastAt = 0;
+    Toast::show(renderer, bootToast);
+    bootToastAt = millis() | 1;
+  } else if (bootToastAt != 0 && millis() - bootToastAt >= 1500) {
+    bootToastAt = 0;
     activityManager.requestUpdate();
   }
 #if CROSSDINK_GOODIES
