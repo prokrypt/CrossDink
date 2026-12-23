@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cctype>
 #include <cstring>
 #include <iterator>
@@ -2832,6 +2833,7 @@ void EpubReaderActivity::openReaderMenu() {
   uint32_t stablePageCount = 0;
   bool isBookCompleted;
   bool previewActive = false;
+  bool hasFootnotes = false;
   uint16_t fittedSpacing = 0;
   // Only the button menu has a book header to show it in.
   const bool showChapterTitle = !mappedInput.hasTouchHardware();
@@ -2842,6 +2844,7 @@ void EpubReaderActivity::openReaderMenu() {
     RenderLock lock(*this);
     previewActive = activeFootnotePreview;
     if (!previewActive) fittedSpacing = currentPageFittedSpacing;
+    hasFootnotes = !previewActive && std::popcount(navigationLinks) < static_cast<int>(currentPageFootnotes.size());
     totalPages = section ? section->estimatedTotalPages() : 0;
     chapterPageCount = totalPages;
     chapterPage = section ? section->currentPage + 1 : 0;
@@ -2886,10 +2889,9 @@ void EpubReaderActivity::openReaderMenu() {
       nullptr,
 #endif
       bookProgress, static_cast<uint32_t>(chapterPage), static_cast<uint32_t>(chapterPageCount),
-      chapterPageCountEstimated, !previewActive && !currentPageFootnotes.empty(),
-      !previewActive && Dictionary::exists(epub->getCachePath().c_str()), !BOOKMARKS.getBookmarks().empty(),
-      CLIPPINGS.hasClippings(), !previewActive && BOOKMARKS.hasBookmarkForPage(bmSpine, bmProgress, bookmarkPageCount),
-      isBookCompleted,
+      chapterPageCountEstimated, hasFootnotes, !previewActive && Dictionary::exists(epub->getCachePath().c_str()),
+      !BOOKMARKS.getBookmarks().empty(), CLIPPINGS.hasClippings(),
+      !previewActive && BOOKMARKS.hasBookmarkForPage(bmSpine, bmProgress, bookmarkPageCount), isBookCompleted,
       (SETTINGS.topReaderStatusBar.contains(ReaderStatusBarItem::TimeLeftBook) ||
        SETTINGS.topReaderStatusBar.contains(ReaderStatusBarItem::TimeLeftChapter) ||
        SETTINGS.bottomReaderStatusBar.contains(ReaderStatusBarItem::TimeLeftBook) ||
@@ -3324,6 +3326,7 @@ void EpubReaderActivity::idlePrewarmNextPage() {
   prewarmNextPageFonts("Idle");
   prerenderNextPage();
   prefetchImageCaches();
+  checkNextPageLink();
 }
 
 // Clippings saved without source positions, or under an older layout, are found
@@ -6543,29 +6546,41 @@ void EpubReaderActivity::openQuickActionsPopup() {
   }
 }
 
-void EpubReaderActivity::openFootnoteSelect(const bool returnToReaderMenu) {
-  if (currentPageFootnotes.empty()) return;
-  if (currentPageFootnotes.size() == 1) {
-    navigateToHref(currentPageFootnotes[0].href, true);
-    requestUpdate();
-    return;
-  }
-
+void EpubReaderActivity::openFootnoteSelect(const bool returnToReaderMenu, const bool suppressInitialPowerRelease) {
+  // The page's links include plain cross-references. Links to a chapter stay
+  // tappable but are not offered as footnotes.
+  std::vector<FootnoteEntry> notes;
   std::unique_ptr<Page> page;
   FootnoteLinkTargets targets{};
   ReaderViewportLayout layout{};
   const int fontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
   {
     RenderLock lock(*this);
-    if (section) {
+    while (checkNextPageLink()) {
+    }
+    notes.reserve(currentPageFootnotes.size());
+    for (size_t i = 0; i < currentPageFootnotes.size(); ++i) {
+      if (!(navigationLinks & (1U << i))) notes.push_back(currentPageFootnotes[i]);
+    }
+    if (notes.size() > 1 && section) {
       page = section->loadPageFromSectionFile();
       if (page) {
         layout = computeReaderViewportLayout(renderer, automaticPageTurnActive);
-        targets =
-            buildFootnoteLinkTargets(*page, page->footnotes, renderer, fontId, layout.marginTop, layout.marginLeft);
+        targets = buildFootnoteLinkTargets(*page, notes, renderer, fontId, layout.marginTop, layout.marginLeft);
       }
     }
   }
+  if (notes.empty()) {
+    // Opened before the idle check had run. The menu now leaves Footnotes out.
+    if (returnToReaderMenu) openReaderMenu();
+    return;
+  }
+  if (notes.size() == 1) {
+    navigateToHref(notes[0].href, true);
+    requestUpdate();
+    return;
+  }
+  if (suppressInitialPowerRelease) suppressPowerShortcutRelease();
 
   pauseReadingPaceTimer("footnotes");
   const auto onResult = [this, returnToReaderMenu](const ActivityResult& result) {
@@ -6587,10 +6602,9 @@ void EpubReaderActivity::openFootnoteSelect(const bool returnToReaderMenu) {
     requestUpdate();
   };
 
-  bool allTargetsVisible =
-      page && page->footnotes.size() == currentPageFootnotes.size() && page->footnotes.size() <= targets.size();
+  bool allTargetsVisible = page && notes.size() <= targets.size();
   if (allTargetsVisible) {
-    for (size_t i = 0; i < page->footnotes.size(); ++i) {
+    for (size_t i = 0; i < notes.size(); ++i) {
       if (targets[i].width <= 0 || targets[i].height <= 0) {
         allTargetsVisible = false;
         break;
@@ -6598,6 +6612,7 @@ void EpubReaderActivity::openFootnoteSelect(const bool returnToReaderMenu) {
     }
   }
   if (allTargetsVisible) {
+    page->footnotes = notes;
     auto selector = makeUniqueNoThrow<EpubReaderFootnoteSelectActivity>(renderer, mappedInput, std::move(page), targets,
                                                                         fontId, layout.marginLeft, layout.marginTop);
     if (selector) {
@@ -6609,7 +6624,7 @@ void EpubReaderActivity::openFootnoteSelect(const bool returnToReaderMenu) {
 
   // Older or malformed page records can lack a drawable link ID. Keep every
   // destination reachable through the existing list in that case.
-  auto list = makeUniqueNoThrow<EpubReaderFootnotesActivity>(renderer, mappedInput, currentPageFootnotes);
+  auto list = makeUniqueNoThrow<EpubReaderFootnotesActivity>(renderer, mappedInput, notes);
   if (list) {
     startActivityForResult(std::move(list), onResult);
   } else {
@@ -6629,8 +6644,7 @@ void EpubReaderActivity::executeFootnoteQuickAction(const bool suppressInitialPo
     restoreSavedPosition();
     return;
   }
-  if (currentPageFootnotes.size() > 1 && suppressInitialPowerRelease) suppressPowerShortcutRelease();
-  openFootnoteSelect(false);
+  openFootnoteSelect(false, suppressInitialPowerRelease);
 }
 
 bool EpubReaderActivity::executeShortPowerButtonAction() {
@@ -7821,10 +7835,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
         }
         const bool shouldRestoreFootnoteOrigin = buildingFootnotePreview && footnoteDepth > 0;
         section.reset();
-        if (buildingFootnotePreview) {
-          pendingFootnotePreviewAnchor.clear();
-          activeFootnotePreview = false;
-        }
+        if (buildingFootnotePreview) clearFootnotePreviewState();
         if (shouldRestoreFootnoteOrigin) {
           const int depth = footnoteDepth.load(std::memory_order_relaxed) - 1;
           const SavedPosition& origin = savedPositions[depth];
@@ -8185,9 +8196,9 @@ void EpubReaderActivity::render(RenderLock&& lock) {
 
     // Preview pages are transient note windows, not full chapter pages with reusable footnote metadata.
     if (activeFootnotePreview) {
-      currentPageFootnotes.clear();
+      setPageFootnotes({});
     } else {
-      currentPageFootnotes = std::move(p->footnotes);
+      setPageFootnotes(std::move(p->footnotes));
     }
     currentPageFittedSpacing = p->fittedLineSpacingTenths;
 
@@ -8199,7 +8210,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     PerfLog::bookOpenStage("page", millis() - pageStartMs);
     PerfLog::bookOpenEnd();
     if (!pageShown) {
-      currentPageFootnotes.clear();
+      setPageFootnotes({});
 #if CROSSDINK_APP_CAP_TOUCH
       currentPageFootnoteTouchTargets.fill({});
 #endif
@@ -9010,7 +9021,8 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     drawPublisherPageMarkers(renderer, *page, orientedMarginTop, contentBottom, foregroundBlack);
 #if CROSSDINK_APP_CAP_TOUCH
     if (activeFootnotePreview) {
-      TouchHeaderBackButton::draw(renderer, TouchHeaderBackButton::headerRect(renderer, mappedInput), tr(STR_FOOTNOTES),
+      TouchHeaderBackButton::draw(renderer, TouchHeaderBackButton::headerRect(renderer, mappedInput),
+                                  contentsLinkPreview ? tr(STR_BACK) : tr(STR_FOOTNOTES),
                                   /*readerContext=*/true);
     }
 #else
@@ -9745,7 +9757,7 @@ void EpubReaderActivity::renderStatusBar(const bool keep) const {
   }
 #else
   if (activeFootnotePreview && uses(ReaderStatusBarItem::TitleChapter)) {
-    chapterTitle = tr(STR_FOOTNOTES);
+    chapterTitle = contentsLinkPreview ? "" : tr(STR_FOOTNOTES);
   }
 #endif
   else if (uses(ReaderStatusBarItem::TitleChapter)) {
@@ -9784,7 +9796,7 @@ void EpubReaderActivity::renderStatusBar(const bool keep) const {
 #if CROSSDINK_APP_CAP_TOUCH
     bookTitle = nullptr;
 #else
-    bookTitle = tr(STR_FOOTNOTES);
+    bookTitle = contentsLinkPreview ? nullptr : tr(STR_FOOTNOTES);
 #endif
   }
   content.bookTitle = bookTitle;
@@ -10001,6 +10013,58 @@ bool EpubReaderActivity::resolveChapterGroupPageProgress(int& currentPage, int& 
   return true;
 }
 
+void EpubReaderActivity::setPageFootnotes(std::vector<FootnoteEntry> links) {
+  currentPageFootnotes = std::move(links);
+  navigationLinks = 0;
+  checkedLinks = 0;
+}
+
+// Needs RenderLock. True if there was a link left to check.
+bool EpubReaderActivity::checkNextPageLink() {
+  static_assert(EPUB_MAX_FOOTNOTES_PER_PAGE <= 16, "navigationLinks holds a bit per link");
+  if (checkedLinks >= std::min<size_t>(currentPageFootnotes.size(), EPUB_MAX_FOOTNOTES_PER_PAGE)) return false;
+  HalPowerManager::Lock powerLock;
+  if (isNavigationLink(currentPageFootnotes[checkedLinks].href)) navigationLinks |= 1U << checkedLinks;
+  ++checkedLinks;
+  return true;
+}
+
+// Whether the chapter is a contents page; empty if it could not be read.
+std::optional<bool> EpubReaderActivity::probeNavigationDocument(const int spineIndex) {
+  if (!epub || spineIndex < 0 || spineIndex >= epub->getSpineItemsCount()) return std::nullopt;
+  const auto known = std::find_if(navigationDocumentProbes.begin(), navigationDocumentProbes.end(),
+                                  [spineIndex](const auto& probe) { return probe.spineIndex == spineIndex; });
+  if (known != navigationDocumentProbes.end()) return known->isContents;
+
+  bool scanSucceeded = false;
+  const bool isContents = epub->isNavigationDocumentSpine(spineIndex, &scanSucceeded);
+  if (!scanSucceeded) return std::nullopt;
+  navigationDocumentProbes[nextNavigationDocumentProbe] = {spineIndex, isContents};
+  nextNavigationDocumentProbe = (nextNavigationDocumentProbe + 1) % navigationDocumentProbes.size();
+  return isContents;
+}
+
+bool EpubReaderActivity::isNavigationLink(const std::string& href) {
+  if (probeNavigationDocument(currentSpineIndex).value_or(false)) return true;
+  const size_t hashPos = href.find('#');
+  const std::string anchor =
+      hashPos == std::string::npos ? std::string{} : FsHelpers::decodeUriEscapes(href.substr(hashPos + 1));
+  const int targetSpineIndex = resolvePageLinkSpine(href);
+  // Some books link their headings back to an entry of the contents page.
+  return isTocChapterDestination(targetSpineIndex, anchor) || probeNavigationDocument(targetSpineIndex).value_or(false);
+}
+
+int EpubReaderActivity::resolvePageLinkSpine(const std::string& href) {
+  if (!epub || href.empty()) return -1;
+  if (href.front() == '#') return currentSpineIndex;
+  std::string path = href.substr(0, href.find('#'));
+  if (resolvedLink.sourceSpine != currentSpineIndex || resolvedLink.path != path) {
+    const int spine = epub->resolveHrefToSpineIndex(path, currentSpineIndex);
+    resolvedLink = {std::move(path), currentSpineIndex, spine};
+  }
+  return resolvedLink.spine;
+}
+
 bool EpubReaderActivity::isTocChapterDestination(const int targetSpineIndex, const std::string& anchor) const {
   if (!epub || targetSpineIndex < 0 || targetSpineIndex >= epub->getSpineItemsCount()) {
     return false;
@@ -10011,11 +10075,7 @@ bool EpubReaderActivity::isTocChapterDestination(const int targetSpineIndex, con
     return false;
   }
 
-  // A file-level TOC target has no fragment. Otherwise require the matching
-  // TOC anchor: a footnote may share a spine item with a chapter entry.
-  if (anchor.empty()) {
-    return true;
-  }
+  // Match the exact target: a note may share a file with a chapter entry.
   for (int tocIndex = firstTocIndex; tocIndex < epub->getTocItemsCount(); ++tocIndex) {
     const auto tocItem = epub->getTocItem(tocIndex);
     if (tocItem.spineIndex != targetSpineIndex) {
@@ -10032,7 +10092,8 @@ std::string EpubReaderActivity::footnotePreviewCacheSuffix(const EpubRenderMode 
                                                            const std::string& anchor) const {
   const uint64_t anchorHash = hashFootnotePreviewAnchor(anchor);
   char previewSuffix[32];
-  snprintf(previewSuffix, sizeof(previewSuffix), "_fn_%08lx%08lx", static_cast<unsigned long>(anchorHash >> 32),
+  // Previews named _fn_ may start at the wrapper of several notes; they are not loaded any more.
+  snprintf(previewSuffix, sizeof(previewSuffix), "_fn2_%08lx%08lx", static_cast<unsigned long>(anchorHash >> 32),
            static_cast<unsigned long>(anchorHash & 0xffffffffULL));
   return std::string(sectionCacheSuffixForRenderMode(renderMode)) + previewSuffix;
 }
@@ -10040,6 +10101,7 @@ std::string EpubReaderActivity::footnotePreviewCacheSuffix(const EpubRenderMode 
 void EpubReaderActivity::clearFootnotePreviewState() {
   pendingFootnotePreviewAnchor.clear();
   activeFootnotePreview = false;
+  contentsLinkPreview = false;
 }
 
 void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool savePosition,
@@ -10051,45 +10113,32 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   std::string anchor;
   const auto hashPos = hrefStr.find('#');
   if (hashPos != std::string::npos && hashPos + 1 < hrefStr.size()) {
-    anchor = hrefStr.substr(hashPos + 1);
+    anchor = FsHelpers::decodeUriEscapes(hrefStr.substr(hashPos + 1));
   }
 
-  // Check for same-file anchor reference (#anchor only)
-  bool sameFile = !hrefStr.empty() && hrefStr[0] == '#';
-
-  int targetSpineIndex;
-  if (sameFile) {
-    targetSpineIndex = currentSpineIndex;
-  } else {
-    targetSpineIndex = epub->resolveHrefToSpineIndex(hrefStr);
-  }
-
-  if (targetSpineIndex < 0) {
-    LOG_DBG("ERS", "Could not resolve href: %s", hrefStr.c_str());
-    return;
-  }
-
+  // Before the lock: this cancels a grayscale pass that holds it.
   clearPendingManualPageTurns(true, "link");
 
   bool saveReturnPosition = savePosition;
   {
     RenderLock lock(*this);
+    const int targetSpineIndex = resolvePageLinkSpine(hrefStr);
+    if (targetSpineIndex < 0) {
+      LOG_DBG("ERS", "Could not resolve href: %s", hrefStr.c_str());
+      return;
+    }
+
+    bool targetIsContents = false;
     if (savePosition) {
       // Contents links can point at a place inside a chapter, including page-list
       // anchors that are absent from the chapter list. Check the source first.
-      // The scan reads from SD and ZIP inflation can borrow the framebuffer.
-      // Cached per chapter so footnote taps after the first skip the SD read.
-      if (navDocSpine != currentSpineIndex) {
-        GfxRenderer::FrameBufferLoan loan(renderer);
-        bool sourceScanSucceeded = false;
-        navDocIsContents = epub->isNavigationDocumentSpine(currentSpineIndex, &sourceScanSucceeded);
-        if (sourceScanSucceeded) {
-          navDocSpine = currentSpineIndex;
-        } else {
-          LOG_ERR("ERS", "Could not inspect contents source for link: %s", hrefStr.c_str());
-        }
+      // Usually known already from the idle link check.
+      const auto sourceIsContents = probeNavigationDocument(currentSpineIndex);
+      if (!sourceIsContents.has_value()) {
+        LOG_ERR("ERS", "Could not inspect contents source for link: %s", hrefStr.c_str());
       }
-      saveReturnPosition = !navDocIsContents;
+      saveReturnPosition = !sourceIsContents.value_or(false);
+      if (saveReturnPosition) targetIsContents = probeNavigationDocument(targetSpineIndex).value_or(false);
     }
     if (saveReturnPosition) {
       int depth = footnoteDepth.load(std::memory_order_relaxed);
@@ -10098,12 +10147,26 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
       footnoteDepth.store(depth, std::memory_order_relaxed);
     }
 
-    const bool useFootnotePreview = saveReturnPosition && !anchor.empty() &&
-                                    (preferFootnotePreview || targetSpineIndex != currentSpineIndex) &&
-                                    !isTocChapterDestination(targetSpineIndex, anchor);
+    bool useFootnotePreview = false;
+    if (saveReturnPosition && !anchor.empty()) {
+      // A heading that links back to the contents page is a detour, so it opens as a preview too.
+      useFootnotePreview = targetIsContents;
+      if (!targetIsContents && !isTocChapterDestination(targetSpineIndex, anchor)) {
+        useFootnotePreview = preferFootnotePreview || targetSpineIndex != currentSpineIndex;
+        if (!useFootnotePreview) {
+          // The page map leaves out some inline ids. The preview finds those in the
+          // chapter itself, where a jump would land on the first page.
+          const auto page = section ? section->findAnchor(anchor) : std::nullopt;
+          useFootnotePreview = !page || *page >= section->pageCount;
+        }
+      }
+    }
+    clearFootnotePreviewState();
     pendingAnchor = anchor;
-    pendingFootnotePreviewAnchor = useFootnotePreview ? anchor : std::string{};
-    activeFootnotePreview = false;
+    if (useFootnotePreview) {
+      pendingFootnotePreviewAnchor = anchor;
+      contentsLinkPreview = targetIsContents;
+    }
     currentSpineIndex = targetSpineIndex;
     nextPageNumber = 0;
     section.reset();

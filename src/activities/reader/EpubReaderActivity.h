@@ -148,9 +148,13 @@ class EpubReaderActivity final : public Activity {
   int nextSpineTried = -1;         // one try per spine, so a cached or failed chapter is not retried
   int siblingsTried = 0;           // parts of this split chapter handed to nextSection since the section loaded
   int currentSpineIndex = 0;
-  // Last chapter checked for being a contents document (-1 = none), and the answer.
-  int navDocSpine = -1;
-  bool navDocIsContents = false;
+  // Chapters checked for being a contents document (-1 = free slot), oldest replaced first.
+  struct NavigationDocumentProbe {
+    int spineIndex = -1;
+    bool isContents = false;
+  };
+  std::array<NavigationDocumentProbe, 4> navigationDocumentProbes{};
+  uint8_t nextNavigationDocumentProbe = 0;
   int nextPageNumber = 0;
   int activeSectionFontId = 0;
   std::optional<uint16_t> pendingPageJump;
@@ -159,6 +163,7 @@ class EpubReaderActivity final : public Activity {
   std::string pendingAnchor;
   std::string pendingFootnotePreviewAnchor;
   bool activeFootnotePreview = false;
+  bool contentsLinkPreview = false;  // the preview shows the book's contents page, not a note
   int pagesUntilFullRefresh = 0;
   // A Sync Progress return can leave non-reader UI on the panel. This is a
   // one-shot clean base for its first image page; normal image-page cleanup
@@ -397,6 +402,16 @@ class EpubReaderActivity final : public Activity {
 
   // Footnote support
   std::vector<FootnoteEntry> currentPageFootnotes;
+  // Page links that lead to a chapter or the contents page, a bit per currentPageFootnotes entry.
+  // Checked one link per idle pass, so the reader menu opens without reading the SD card for it.
+  uint16_t navigationLinks = 0;
+  uint8_t checkedLinks = 0;
+  // The last link file looked up: the links of a page mostly lead to the same one.
+  struct {
+    std::string path;
+    int sourceSpine = -1;
+    int spine = -1;
+  } resolvedLink;
   uint16_t currentPageFittedSpacing = 0;  // Page::fittedLineSpacingTenths, for the drawer
 #if CROSSDINK_APP_CAP_TOUCH
   ReaderPinchGesture pinchFontGesture;
@@ -592,6 +607,11 @@ class EpubReaderActivity final : public Activity {
   void refreshChapterGroupEstimate(uint16_t viewportWidth, uint16_t viewportHeight);
   bool resolveChapterGroupPageProgress(int& currentPage, int& pageCount, float& chapterProgress,
                                        bool& pageCountEstimated) const;
+  void setPageFootnotes(std::vector<FootnoteEntry> links);
+  bool checkNextPageLink();
+  bool isNavigationLink(const std::string& href);
+  std::optional<bool> probeNavigationDocument(int spineIndex);
+  int resolvePageLinkSpine(const std::string& href);
   bool isTocChapterDestination(int targetSpineIndex, const std::string& anchor) const;
   std::string footnotePreviewCacheSuffix(EpubRenderMode renderMode, const std::string& anchor) const;
   void clearFootnotePreviewState();
@@ -702,7 +722,7 @@ class EpubReaderActivity final : public Activity {
                                 QuickLockTrigger quickLockTrigger = QuickLockTrigger::LongMenu);
   void openQuickActionsPopup();
   void executeFootnoteQuickAction(bool suppressInitialPowerRelease = false);
-  void openFootnoteSelect(bool returnToReaderMenu);
+  void openFootnoteSelect(bool returnToReaderMenu, bool suppressInitialPowerRelease = false);
 #if CROSSDINK_APP_CAP_TOUCH
   bool handlePinchFontResize();
   void resetPinchFontGesture();

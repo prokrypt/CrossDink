@@ -868,6 +868,12 @@ book is renamed or moved outside CrossDink, the path hash changes, so the old
 clipping file may no longer be associated with the book until the file is moved
 back or the clipping store is migrated.
 
+## EPUB footnote preview caches
+
+A footnote preview is a section cache with the suffix `_fn2_<anchor hash>`.
+Older `_fn_` files may start at the wrapper of several notes and are not loaded
+any more. The binary layout is the ordinary section cache's.
+
 ## `epub_<hash>/links.bin`
 
 The EPUB reader saves followed-link Back history on clean exit (Home, sleep,
