@@ -2,7 +2,9 @@
 #include <EpubGrayscale.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
+#include <random>
 
 namespace {
 int failRowAllocations = 0;
@@ -342,6 +344,58 @@ TEST_F(EpubGrayscaleTest, CancelCallbackNamesCheckpointAndAborts) {
   EXPECT_EQ(r.mode, GfxRenderer::BW);
   EXPECT_FALSE(r.active);
   EXPECT_EQ(r.events, std::vector<std::string>{"cleanup"});
+}
+
+TEST(DirectPixelWriterRows, PackedRowsMatchSinglePixels) {
+  constexpr int IMAGE_W = 45, IMAGE_H = 29, STRIDE = (IMAGE_W + 3) / 4;
+  std::mt19937 random(1);
+  std::vector<uint8_t> image(STRIDE * IMAGE_H);
+  std::generate(image.begin(), image.end(), [&] { return static_cast<uint8_t>(random()); });
+  for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::PortraitInverted}) {
+    for (const auto mode : {GfxRenderer::BW, GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
+      for (int variant = 0; variant < 12; ++variant) {
+        const bool absolute = variant & 1, strip = variant & 2;
+        GfxRenderer renderer(96, 70);
+        renderer.orientation = orientation;
+        renderer.mode = mode;
+        std::vector<uint8_t> expected(renderer.stride * 70), actual;
+        std::generate(expected.begin(), expected.end(), [&] { return static_cast<uint8_t>(random()); });
+        actual = expected;
+        DirectPixelWriter::bwImages = variant < 6 ? DirectPixelWriter::BW_IMAGES_OFF : DirectPixelWriter::BW_IMAGES_BW;
+        // Strip clipping leaves columns outside the strip to the writer.
+        const int x = 1 + static_cast<int>(random() % 20), y = static_cast<int>(random() % 60);
+        const int x0 = static_cast<int>(random() % 9), x1 = IMAGE_W - static_cast<int>(random() % 9);
+        const auto draw = [&](std::vector<uint8_t>& target, const bool packed) {
+          if (strip)
+            renderer.beginStripTarget(target.data(), 20, 30);
+          else
+            renderer.beginStripTarget(target.data(), 0, 70);
+          DirectPixelWriter pw;
+          pw.init(renderer);
+          pw.absoluteGray = absolute;
+          if (packed) {
+            EXPECT_TRUE(pw.writePackedRows(image.data(), STRIDE, IMAGE_H, x0, x1, x, y));
+          } else {
+            for (int row = 0; row < IMAGE_H; ++row) {
+              pw.beginRow(y + row);
+              for (int col = x0; col < x1; ++col)
+                pw.writePixel(x + col, (image[row * STRIDE + col / 4] >> (6 - (col & 3) * 2)) & 3);
+            }
+          }
+          renderer.endStripTarget();
+        };
+        draw(expected, false);
+        draw(actual, true);
+        DirectPixelWriter::bwImages = DirectPixelWriter::BW_IMAGES_OFF;
+        EXPECT_EQ(actual, expected) << "orientation " << orientation << " mode " << mode << " variant " << variant;
+      }
+    }
+  }
+  GfxRenderer landscape(96, 70);
+  landscape.orientation = GfxRenderer::LandscapeClockwise;
+  DirectPixelWriter pw;
+  pw.init(landscape);
+  EXPECT_FALSE(pw.writePackedRows(image.data(), STRIDE, IMAGE_H, 0, IMAGE_W, 0, 0));
 }
 
 TEST(DirectPixelWriterLevels, ImageViewerDecodeOnceWritesBothBitPlanes) {
