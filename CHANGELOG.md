@@ -418,6 +418,9 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Book progress shows 100% only on the last page of an EPUB, and the reader, Home and the statistics count the shown page the same way.
 - Books moved to the Read folder from the End of Book screen are also marked as finished.
 - Clippings can start on any word of a dense page and run across as many pages of the chapter as fit in 4096 bytes of text. A longer selection says so and stays on screen instead of being cut.
+- Sunlight Fading Fix applies from the first screen after a start or restart, not only from the second.
+- Lyra Carousel: the title, covers and progress sit centered between the status bar and the menu. Long reader-type labels on the Dashboard Home and sleep screens wrap instead of being cut off, small battery icons have a clearer charging bolt, and Cover Grid Home no longer shows the generated `My Clippings.txt`.
+- Option lists that scroll keep the highlight in view when a choice with a longer note changes the number of rows, and a tap always picks the row on the screen.
 
 ### Added
 
