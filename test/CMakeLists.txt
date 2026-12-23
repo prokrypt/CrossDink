@@ -196,6 +196,8 @@ add_subdirectory(plugin_event_outbox)
 add_subdirectory(plugin_drain_budget)
 add_test(NAME SharedBuiltinFontTables
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_shared_builtin_font_tables.py)
+add_test(NAME CjkEnclosedPreset
+  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_cjk_enclosed_preset.py)
 add_subdirectory(clipping_sync)
 add_subdirectory(xtc_parser)
 add_subdirectory(book_metadata_build)
