@@ -7692,7 +7692,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
           const unsigned long buildStartMs = millis();
           bool started;
           {
-            GfxRenderer::FrameBufferLoan loan(renderer);
+            // A loan waits for the passage's waveform. Its layout already found the chapter's
+            // HTML and CSS prepared, so nothing here needs the memory.
+            std::optional<GfxRenderer::FrameBufferLoan> loan;
+            if (!passageReady) loan.emplace(renderer);
             started = section->startBuild(spec, buildOptions, [this] { showBuildPopup(); });
           }
           if (started) {
