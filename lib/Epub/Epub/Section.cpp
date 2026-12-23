@@ -72,9 +72,9 @@ constexpr uint8_t SECTION_FILE_VERSION = 114;
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract. Never reuse a retired sentinel: an old
 // partial on SD would resume with stale page positions. Pick below the lowest.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xDE;
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xDD;
 constexpr uint8_t RETIRED_SECTION_PARTIAL_VERSIONS[] = {
-    0xDF, 0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEE,
+    0xDE, 0xDF, 0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEE,
     0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE};
 constexpr bool isRetiredSectionPartialVersion(const uint8_t v) {
   for (const uint8_t retired : RETIRED_SECTION_PARTIAL_VERSIONS) {
@@ -505,7 +505,7 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
     const uint64_t trailerOffset =
         static_cast<uint64_t>(visibleTextLutOffset) + (2U * static_cast<uint32_t>(pageCount) + 1U) * sizeof(uint32_t);
     const bool trailerValid =
-        pageCount > 0 && visibleTextLutOffset >= HEADER_SIZE && trailerOffset + 2 * sizeof(uint32_t) <= file.size();
+        pageCount > 0 && visibleTextLutOffset >= HEADER_SIZE && trailerOffset + 3 * sizeof(uint32_t) <= file.size();
     if (!trailerValid) {
       file.close();
       LOG_ERR("SCT", "Deserialization failed: malformed partial section");
@@ -513,7 +513,7 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
       return false;
     }
     if (!file.seek(trailerOffset) || !serialization::tryReadPod(file, partialBytesConsumed_) ||
-        !serialization::tryReadPod(file, partialTotalBytes_)) {
+        !serialization::tryReadPod(file, partialTotalBytes_) || !serialization::tryReadPod(file, pageBreakAt_)) {
       file.close();
       LOG_ERR("SCT", "Deserialization failed: truncated partial trailer");
       pageCount = 0;
@@ -550,6 +550,7 @@ void Section::resetLoadedCacheState() {
   partialProtectedImageUnits_ = 0;
   partialBytesConsumed_ = 0;
   partialTotalBytes_ = 0;
+  pageBreakAt_ = 0;
   protectedImageUnits_ = 0;
   baseLayoutSignature_ = 0;
   publisherFontsEnabled_ = false;
@@ -1094,6 +1095,10 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   pageCount = partial_ ? partialPageCount_ : 0;
   buildComplete_ = false;
   lastLayoutAbortedForLowMemory_ = false;
+  // Pages that replace a loaded partial must keep its break.
+  // shortcut: a complete file does not record its break, so a clipping saved without a source
+  // range could sit one page off after a relayout; add it to the header with the next cache bump.
+  if (!partial_) pageBreakAt_ = buildOptions.pageBreakAt;
 
   if (Storage.exists(tmpSectionPath.c_str())) {
     Storage.remove(tmpSectionPath.c_str());
@@ -1198,7 +1203,9 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
 
   const size_t lastSlash = localPath.find_last_of('/');
   ctx->contentBase = (lastSlash != std::string::npos) ? localPath.substr(0, lastSlash + 1) : "";
-  ctx->imageBasePath = epub->getCachePath() + "/img_" + std::to_string(spineIndex) + "_";
+  // A passage numbers its images from its own first one.
+  ctx->imageBasePath = epub->getCachePath() + (buildOptions.passageOffset ? "/passage_img_" : "/img_") +
+                       std::to_string(spineIndex) + "_";
 
   if (embeddedStyle) {
     ctx->cssParser = epub->loadChapterCss(ctx->parsePath, localPath);
@@ -1212,8 +1219,17 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
     }
   }
 
+  PassageStart passageStart;
+  if (buildOptions.passageOffset && !locatePassage(*ctx, buildOptions, passageStart)) {
+    file.close();
+    Storage.remove(tmpSectionPath.c_str());
+    cleanupTempHtml();
+    return false;
+  }
+
   std::vector<std::string> tocAnchors;
-  const int startTocIndex = buildOptions.isPreview() ? -1 : epub->getTocIndexForSpineIndex(spineIndex);
+  const int startTocIndex =
+      buildOptions.isPreview() || buildOptions.passageOffset ? -1 : epub->getTocIndexForSpineIndex(spineIndex);
   if (startTocIndex >= 0) {
     for (int i = startTocIndex; i < epub->getTocItemsCount(); i++) {
       auto entry = epub->getTocItem(i);
@@ -1277,6 +1293,11 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   build_->parser->setRuled(spec.ruled);
   build_->parser->setAutoFitLineSpacing(spec.autoFitLineSpacing);
   build_->parser->setPublisherFonts(spec.publisherFonts);
+  build_->parser->setPageBreakAt(pageBreakAt_);
+  if (buildOptions.passageOffset) {
+    build_->parser->setPassage(passageStart);
+    pageBreakAt_ = passageStart.paragraphByte;
+  }
   if (!build_->parser->beginParse()) {
     LOG_ERR("SCT", "Failed to begin incremental section parse");
     lastLayoutAbortedForLowMemory_ = build_->parser->wasLowMemoryAbortTriggered();
@@ -1289,6 +1310,66 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   }
   build_->totalBytes = build_->parser->parseTotalBytes();
   return true;
+}
+
+SectionPassage::SectionPassage() = default;
+SectionPassage::~SectionPassage() = default;
+
+bool Section::locatePassage(const BuildContext& context, const SectionBuildOptions& options, PassageStart& start) {
+  // Begin about a page early, so the position is rarely in the passage's first lines.
+  constexpr uint32_t LOOKBACK_CHARACTERS = 1500;
+  constexpr size_t SCAN_BYTES = 4096;
+  const uint32_t offset = *options.passageOffset;
+  PassageLocator locator(
+      offset - std::min(offset, LOOKBACK_CHARACTERS),
+      [](const void* css, const char* tag, const char* classes, const char* style) {
+        return css && (static_cast<const CssParser*>(css)->resolveStyle(tag, classes).display == CssDisplay::None ||
+                       (style[0] && CssParser::parseInlineStyle(style).display == CssDisplay::None));
+      },
+      context.cssParser.get());
+  const auto buffer = makeUniqueNoThrow<char[]>(SCAN_BYTES);
+  HalFile html;
+  if (!locator.ok() || !buffer || !Storage.openFileForRead("SCT", context.parsePath, html)) {
+    LOG_ERR("SCT", "Cannot scan the chapter for the passage");
+    return false;
+  }
+  bool scanned = true;
+  while (scanned && !locator.done() && html.available() > 0) {
+    const int length = options.isCancellationRequested() ? 0 : html.read(buffer.get(), SCAN_BYTES);
+    scanned = length > 0 && locator.feed(buffer.get(), length, html.available() == 0);
+  }
+  html.close();
+  start = locator.start();
+  if (scanned && start.paragraphByte != 0) return true;
+  LOG_INF("SCT", "No passage start before offset %u", static_cast<unsigned>(offset));
+  return false;
+}
+
+bool Section::layoutPassage(const ReaderRenderSpec& spec, const uint32_t offset, SectionBuildOptions buildOptions,
+                            SectionPassage& out) {
+  buildOptions.passageOffset = offset;
+  buildOptions.deferAdvancePrewarm = true;  // a few pages do not need the whole chapter's advances
+  if (!startBuild(spec, buildOptions)) return false;
+  out.startByte = pageBreakAt_;
+
+  // One page past the landing page makes the next page turn ready too.
+  std::optional<uint16_t> landing;
+  bool ok = true;
+  while (ok && build_ && builtPageCount_ < SectionPassage::MAX_PAGES && !(landing && builtPageCount_ > *landing + 1)) {
+    ok = !buildOptions.isCancellationRequested() && buildSomeMore(1);
+    if (ok) landing = getPageForVisibleTextOffset(offset, true);
+  }
+  if (ok && landing && *landing < SectionPassage::MAX_PAGES) {
+    out.landing = static_cast<uint8_t>(*landing);
+    while (out.count < SectionPassage::MAX_PAGES && out.count < builtPageCount_) {
+      auto page = loadPage(out.count);
+      if (!page) break;
+      out.pages[out.count++] = std::move(page);
+    }
+  }
+  abandonBuild();
+  clearCache();  // in case the chapter ended and was committed
+  return out.count > out.landing;
 }
 
 bool Section::prewarmSomeMore() { return build_ && build_->parser && build_->parser->prewarmSectionAdvanceStep(); }
@@ -1506,9 +1587,9 @@ uint64_t Section::estimatedNonImageProjectionUnits() const {
 // Write the LUTs and anchor map into the open tmp .bin, patch the header with the built
 // page count and table offsets, stamp `version` as the commit point, then swap the tmp
 // file over filePath. For SECTION_FILE_PARTIAL_VERSION a watermark trailer
-// (bytesConsumed, totalBytes) is appended after the visible-text LUT so a later open can estimate
-// the total page count. The parser must still be alive (anchors are read from it).
-// On failure the tmp is removed and any pre-existing file at filePath is left intact.
+// (bytesConsumed, totalBytes, pageBreakAt) is appended after the visible-text LUT so a later open
+// can estimate the total page count and lay out the same pages. The parser must still be alive (anchors are read from
+// it). On failure the tmp is removed and any pre-existing file at filePath is left intact.
 bool Section::commitBuildFile(const uint8_t version, const uint32_t bytesConsumed, const uint32_t totalBytes) {
   const bool asPartial = (version == SECTION_FILE_PARTIAL_VERSION);
 
@@ -1550,7 +1631,8 @@ bool Section::commitBuildFile(const uint8_t version, const uint32_t bytesConsume
 
   if (asPartial) {
     // Watermark trailer follows the page-start visible-text LUT.
-    if (!serialization::tryWritePod(file, bytesConsumed) || !serialization::tryWritePod(file, totalBytes)) {
+    if (!serialization::tryWritePod(file, bytesConsumed) || !serialization::tryWritePod(file, totalBytes) ||
+        !serialization::tryWritePod(file, pageBreakAt_)) {
       return failCommit();
     }
   }

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -13,6 +14,7 @@ class Page;
 class GfxRenderer;
 class ChapterHtmlSlimParser;
 class CssParser;
+struct PassageStart;
 
 struct SectionBuildOptions {
   const char* previewAnchor = nullptr;
@@ -32,9 +34,26 @@ struct SectionBuildOptions {
   uint32_t referenceUnitCount = 0;
   bool referenceUnitsAreCharacters = false;
   uint16_t* resolvedReferencePage = nullptr;
+  // Lay out only from a paragraph shortly before this visible-text offset, for layoutPassage().
+  std::optional<uint32_t> passageOffset;
+  // File position of the paragraph a shown passage began with: this layout starts a page there
+  // too, so its pages are the ones already shown. 0 for none.
+  uint32_t pageBreakAt = 0;
 
   bool isPreview() const { return previewAnchor && previewAnchor[0] != '\0' && previewMaxPages > 0; }
   bool isCancellationRequested() const { return shouldCancel && shouldCancel(cancelContext); }
+};
+
+// The few pages around a position, laid out without the chapter before them. Not cached.
+struct SectionPassage {
+  static constexpr uint8_t MAX_PAGES = 6;
+  std::array<std::unique_ptr<Page>, MAX_PAGES> pages;
+  uint8_t count = 0;
+  uint8_t landing = 0;     // the page that holds the position
+  uint32_t startByte = 0;  // SectionBuildOptions::pageBreakAt for the full layout
+
+  SectionPassage();
+  ~SectionPassage();
 };
 
 class Section {
@@ -92,6 +111,7 @@ class Section {
   uint32_t partialProtectedImageUnits_ = 0;
   uint32_t partialBytesConsumed_ = 0;
   uint32_t partialTotalBytes_ = 0;
+  uint32_t pageBreakAt_ = 0;  // see SectionBuildOptions::pageBreakAt
   std::string activeBuildTmpSectionPath_;
 
   uint32_t baseLayoutSignature_ = 0;
@@ -105,6 +125,7 @@ class Section {
   bool writeSectionFileHeader(const ReaderRenderSpec& spec);
   uint32_t onPageComplete(std::unique_ptr<Page> page);
   bool ensureBuildFileOpen();
+  static bool locatePassage(const BuildContext& context, const SectionBuildOptions& options, PassageStart& start);
   bool finalizeBuild();
   // Ends a failed build: its finished pages, or the older partial, stay readable.
   void keepFinishedPages();
@@ -148,6 +169,10 @@ class Section {
   bool startBuild(const ReaderRenderSpec& spec, SectionBuildOptions buildOptions = {},
                   const std::function<void()>& popupFn = nullptr);
   bool buildSomeMore(int maxPages);
+  // Lays out only the pages around a visible-text offset and leaves nothing on the card. Call it
+  // on a temporary Section with its own cache suffix.
+  bool layoutPassage(const ReaderRenderSpec& spec, uint32_t offset, SectionBuildOptions buildOptions,
+                     SectionPassage& out);
   // Runs an active build to completion when at most maxRemainingBytes of HTML are left,
   // so a nearly finished chapter is committed whole instead of as a partial.
   bool finishBuildIfNearlyDone(uint32_t maxRemainingBytes);

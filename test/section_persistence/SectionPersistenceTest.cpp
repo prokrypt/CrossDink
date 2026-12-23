@@ -23,7 +23,8 @@ extern std::vector<BookMetadataCache::TocEntry> testTocEntries;
 
 namespace {
 constexpr uint8_t kFullVersion = 114;
-constexpr uint8_t kPartialVersion = 0xDE;
+constexpr uint8_t kPartialVersion = 0xDD;
+constexpr uint8_t kPrePassagePartialVersion = 0xDE;
 constexpr uint8_t kPreChapterCssFullVersion = 113;
 constexpr uint8_t kPreChapterCssPartialVersion = 0xDF;
 constexpr uint8_t kPreRuledFullVersion = 112;
@@ -161,6 +162,7 @@ TEST_F(SectionPersistenceTest, FullCommitReopensAndResolvesMetadataAcrossAChunkB
 TEST_F(SectionPersistenceTest, PartialCommitFiltersFutureAnchorsAndFallsBackBeyondTheLivePrefix) {
   SectionHarness harness;
   harness.begin({{"chapter", 0}, {"boundary", 64}, {"future", 65}});
+  harness.section.pageBreakAt_ = 4321;
   harness.appendPages(65);
   ASSERT_TRUE(harness.commit(kPartialVersion, 12345, 67890));
   harness.finishSuccessfulCommit();
@@ -169,6 +171,7 @@ TEST_F(SectionPersistenceTest, PartialCommitFiltersFutureAnchorsAndFallsBackBeyo
   ASSERT_TRUE(reopened.loadSectionFile(harness.spec));
   ASSERT_TRUE(reopened.isPartial());
   EXPECT_EQ(reopened.pageCount, 65);
+  EXPECT_EQ(reopened.pageBreakAt_, 4321U);  // the extension must repeat it
   EXPECT_EQ(reopened.findAnchor("boundary"), 64);
   EXPECT_EQ(reopened.findAnchor("future"), std::nullopt);
 
@@ -209,7 +212,8 @@ TEST_F(SectionPersistenceTest, FailedCommitKeepsThePreviousReadableCache) {
 }
 
 TEST_F(SectionPersistenceTest, RejectsCachesFromPreviousLayoutRevisions) {
-  for (const uint8_t staleVersion : {kPreChapterCssFullVersion,
+  for (const uint8_t staleVersion : {kPrePassagePartialVersion,
+                                     kPreChapterCssFullVersion,
                                      kPreChapterCssPartialVersion,
                                      kPreRuledFullVersion,
                                      kPreRuledPartialVersion,

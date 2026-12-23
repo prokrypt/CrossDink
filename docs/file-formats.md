@@ -1143,8 +1143,8 @@ body-only and built-in font identities stay unchanged. No binary payload changes
 
 ### Version 114
 
-Complete caches use `114`; suspended partial caches use `0xDE`, and `0xDF` joins
-the retired sentinels. The header stores a `bool` after the Ruled Lines flag for
+Complete caches use `114`; suspended partial caches use `0xDD`, and `0xDE` and
+`0xDF` join the retired sentinels. The header stores a `bool` after the Ruled Lines flag for
 Auto-fit Line Spacing, and each page ends with a `u16` line spacing after fitting
 (0.1%; 0 when the page was not fitted). Switching the setting rebuilds the section
 with the same page breaks. A chapter is styled only
@@ -1155,6 +1155,12 @@ it. The compiled rules of each distinct list of stylesheets are in
 where the key is FNV-1a 64 over the CRC and size of each stylesheet. An empty
 `chapter_css/<key>.book` means that the book-wide cache was compiled from exactly
 that list and is read instead.
+
+`0xDD` adds a third `u32` to a partial's trailer, after the HTML bytes consumed and
+the HTML bytes in total: the file position of the paragraph that starts a page
+because the reader showed the text from there while the chapter was laid out (0 for
+none). Extending the partial repeats that break. A complete cache does not store it,
+so only partial caches rebuild.
 
 ### Version 113
 

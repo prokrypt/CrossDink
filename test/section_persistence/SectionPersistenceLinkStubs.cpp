@@ -46,6 +46,12 @@ void CssParser::clearDiskRuleMemo() const {}
 size_t CssParser::SvHash::operator()(std::string_view sv) const noexcept { return std::hash<std::string_view>{}(sv); }
 size_t CssParser::SvHash::operator()(const std::string& s) const noexcept { return operator()(std::string_view(s)); }
 
+CssStyle CssParser::resolveStyle(std::string_view, std::string_view, const std::vector<CssAncestorEntry>&,
+                                 std::string_view, bool) const {
+  return {};
+}
+CssStyle CssParser::parseInlineStyle(std::string_view) { return {}; }
+
 void Hyphenator::setPreferredLanguage(const std::string&) {}
 
 ChapterHtmlSlimParser::~ChapterHtmlSlimParser() = default;

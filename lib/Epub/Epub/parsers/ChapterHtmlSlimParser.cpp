@@ -1216,9 +1216,10 @@ void ChapterHtmlSlimParser::completeCurrentPage(const bool allowAutoFit) {
 
 void ChapterHtmlSlimParser::setCurrentPageVisibleOffset(const uint32_t offset, const uint32_t referenceOffset) {
   if (currentPageVisibleOffsetSet) return;
-  currentPageVisibleOffset = completedPageCount == 0 ? 0 : offset;
+  const bool chapterStart = completedPageCount == 0 && !passage_;
+  currentPageVisibleOffset = chapterStart ? 0 : offset;
   currentPageReferenceOffset =
-      completedPageCount == 0 ? 0 : (referenceOffset == UINT32_MAX ? referenceTextOffset : referenceOffset);
+      chapterStart ? 0 : (referenceOffset == UINT32_MAX ? referenceTextOffset : referenceOffset);
   currentPageVisibleOffsetSet = true;
 }
 
@@ -3008,7 +3009,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
 
     TableColumnLayout::Plan columnPlan;
     if (self->activeParser && self->parseFile_) {
-      const XML_Index opening = XML_GetCurrentByteIndex(self->activeParser);
+      const XML_Index opening = XML_GetCurrentByteIndex(self->activeParser) + self->inputByteShift_;
       const size_t resume = self->parseFile_.position();
       if (opening >= 0 && self->parseFile_.seek(static_cast<size_t>(opening))) {
         const int inset = tableBlockStyle.totalHorizontalInset();
@@ -3932,9 +3933,11 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     return;
   }
 
-  const bool cssPageBreakBefore = userAlignmentBlockStyle.pageBreakBefore && blockElement;
-  if (cssPageBreakBefore && ((self->currentTextBlock && !self->currentTextBlock->isEmpty()) ||
-                             (self->currentPage && !self->currentPage->elements.empty()))) {
+  const bool passageBreak = self->pageBreakAt_ != 0 && strcmp(name, "p") == 0 &&
+                            XML_GetCurrentByteIndex(self->activeParser) == static_cast<XML_Index>(self->pageBreakAt_);
+  const bool pageBreakBefore = (userAlignmentBlockStyle.pageBreakBefore && blockElement) || passageBreak;
+  if (pageBreakBefore && ((self->currentTextBlock && !self->currentTextBlock->isEmpty()) ||
+                          (self->currentPage && !self->currentPage->elements.empty()))) {
     if (self->partWordBufferIndex > 0) {
       self->flushPartWordBuffer();
     }
@@ -3954,6 +3957,11 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       }
       self->currentPageNextY = 0;
     }
+  }
+  if (passageBreak) {
+    // Drop spacing left over from the text before: the passage was laid out without it.
+    self->currentTextBlock.reset();
+    if (!self->currentPage || self->currentPage->elements.empty()) self->currentPageNextY = 0;
   }
 
   // <br> is a line break, not a font-style container.
@@ -5364,6 +5372,44 @@ bool ChapterHtmlSlimParser::beginParse() {
       prewarmSectionAdvanceTable(parseFile_);
     }
   }
+  if (passage_ && !feedPassagePrefix()) {
+    LOG_ERR("EHP", "Failed to replay the tags around the passage");
+    abortParse();
+    return false;
+  }
+  return true;
+}
+
+// Replays the tags open around the passage, so its styles and ancestors match a full
+// layout, then moves the input to its paragraph.
+bool ChapterHtmlSlimParser::feedPassagePrefix() {
+  uint32_t fed = 0;
+  for (uint8_t i = 0; i < passage_->openTagCount; ++i) {
+    auto [pos, len] = passage_->openTags[i];
+    if (!parseFile_.seek(pos)) return false;
+    fed += len;
+    while (len > 0) {
+      const size_t wanted = std::min<size_t>(len, PARSE_BUFFER_SIZE);
+      void* const buf = XML_GetBuffer(activeParser, static_cast<int>(wanted));
+      const int got = buf ? parseFile_.read(buf, wanted) : 0;
+      if (got <= 0 || XML_ParseBuffer(activeParser, got, XML_FALSE) != XML_STATUS_OK) return false;
+      len -= static_cast<uint32_t>(got);
+    }
+  }
+  if (lowMemoryAbort || !parseFile_.seek(passage_->paragraphByte)) return false;
+  parseFileOffset_ = passage_->paragraphByte;
+  inputByteShift_ = static_cast<int32_t>(passage_->paragraphByte - fed);
+  // Their opening spacing, edges and anchors belong to earlier pages.
+  currentTextBlock.reset();
+  currentPage.reset();
+  currentPageNextY = 0;
+  completedPageCount = 0;
+  pendingAnchorId.clear();
+  for (size_t i = 0; i < boxScopeCount; ++i) {
+    boxScopes[i].continued = true;
+    boxScopes[i].top = boxScopes[i].bottom = -1;
+  }
+  visibleTextOffset = passage_->visibleOffset;
   return true;
 }
 
