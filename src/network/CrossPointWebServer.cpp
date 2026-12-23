@@ -748,7 +748,7 @@ bool CrossPointWebServer::dropUploadIfStopping() const {
   return true;
 }
 
-void CrossPointWebServer::abortWsUpload(const char* tag) {
+void CrossPointWebServer::abortWsUpload(const char* tag) const {
   wsWriteBehind.abort();  // the writer task must be done with the file first
   // Explicit close() required: file-scope global persists beyond function scope
   wsUploadFile.close();
@@ -2712,6 +2712,15 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
     if (Storage.exists(filePath.c_str())) {
       state.error = "File already exists: " + state.fileName;
       LOG_DBG("WEB", "[UPLOAD] Collision: %s", filePath.c_str());
+      return;
+    }
+    // A WebSocket upload of this file has its .part open (FAT ignores case). A parked one lost its client: drop it.
+    const bool sameWsFile = wsUploadInProgress && strcasecmp(wsUploadTarget().c_str(), filePath.c_str()) == 0;
+    if (sameWsFile && wsUploadParkedAt) {
+      abortWsUpload("WEB");
+    } else if (sameWsFile) {
+      state.error = "Upload already in progress: " + state.fileName;
+      LOG_INF("WEB", "[UPLOAD] Refused, open in a WebSocket upload: %s", filePath.c_str());
       return;
     }
 

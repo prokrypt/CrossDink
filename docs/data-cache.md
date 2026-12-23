@@ -60,6 +60,8 @@ CrossInk's `/.crosspoint` is read in place: a `/.crossdink` file or folder that 
 └── txt_12471232/           # TXT progress, page index, and generated cover image
 ```
 
+The JSON stores (`settings.json`, `state.json`, `recent.json` and the like) are rewritten in place, `.bak` first. Behind the JSON is a checksum in whitespace, which every JSON reader skips: a newline, then the 32 bits of the JSON's FNV-1a hash, lowest first, a tab for 1 and a space for 0. A file whose checksum fits neither its JSON nor its `.bak` copy is a save cut off between two sectors, and the `.bak` is loaded. Files without one (older builds) and files edited on a computer load as they are.
+
 Four-tone sleep covers use separate `_absolute.bmp` files so older cover shading is not reused. These are generated on demand for supported displays; TXT/Markdown JPG covers also use a separate `cover_absolute.bmp`. Existing cover and thumbnail caches remain available, and no manual cache reset is needed. Panels with measured gray levels (X4 Pro SSD1677 89/204, X4 Classic UC8279 43/125) dither these covers to them and add the levels to the name, such as `cover_absolute_89_204.bmp`.
 
 ## Clearing Cache Data

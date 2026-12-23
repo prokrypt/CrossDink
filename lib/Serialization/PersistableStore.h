@@ -60,12 +60,16 @@ class PersistableStoreBase {
   // Same, for an already serialized document; skips the write when path already holds it.
   // compare false skips that read-back when the caller knows the card holds something else.
   static bool writeStringToFileAtomically(const char* path, const String& json, bool compare = true);
+  // Writes json with a checksum behind it to path.bak, then path, always.
+  static bool writeBothCopies(const char* path, const char* json, size_t len);
+  // Length of the JSON in a store file's text, without the checksum and padding behind it.
+  static size_t jsonLength(const String& text);
   // Restores a missing path from path.bak (an interrupted temp-file replacement). Returns whether path exists.
   static bool recoverBackup(const char* path);
 
   // Reads path and parses it into doc. Returns false silently when the file
   // does not exist (expected on first boot); logs on read/parse failure.
-  // path.bak is used when path is missing or does not parse.
+  // path.bak is used when path is missing, does not parse, or mixes two saves.
   // A copy held for a later write (heldJson) wins over the file.
   static bool readDocFromFile(const char* path, JsonDocument& doc);
 
@@ -73,7 +77,7 @@ class PersistableStoreBase {
   // path into out and returns true, or returns false when nothing is held.
   static inline bool (*heldJson)(const char* path, String& out) = nullptr;
   // Set by the app's HeldWrites: told what the card's path holds when readDocFromFile
-  // parses it (padding spaces included), or data nullptr when that is unknown.
+  // parses it (the JSON alone), or data nullptr when that is unknown.
   static inline void (*cardJson)(const char* path, const char* data, size_t len) = nullptr;
 };
 

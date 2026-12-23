@@ -37,6 +37,38 @@ struct SlotRead {
 // Payload sizes the format grew from; records of these sizes are checked and ordered the same way.
 using OlderSizes = std::initializer_list<size_t>;
 
+// First sequence of a fresh pair. An older build that cannot order these longer records restarts
+// at 1, so its first save never sits one step from the slot it leaves behind (see order()).
+constexpr uint32_t FIRST_SEQ = 3;
+
+struct Order {
+  progress_record::SlotIndex newest;
+  progress_record::SlotIndex target;  // slot the next save overwrites
+  uint32_t nextSeq;
+  bool olderBuildSavedLast;  // `newest` is the shorter record, saved after a rollback
+};
+
+// progress_record's order, except for a pair of records with different payload sizes. Records only
+// grow, and an update writes its first longer one with the next sequence. Any other sequence means
+// an older build took over: it sees the longer slots as legacy files and saves from sequence 1.
+// shortcut: a pair last saved exactly once before that update can look updated; it reads one save old.
+inline Order order(const SlotRead& primary, const SlotRead& backup) {
+  using progress_record::SlotKind;
+  const bool bothRecords = primary.slot.kind == SlotKind::Versioned && backup.slot.kind == SlotKind::Versioned;
+  if (bothRecords && primary.size != backup.size) {
+    const bool primaryShorter = primary.size < backup.size;
+    const uint32_t shorterSeq = primaryShorter ? primary.slot.seq : backup.slot.seq;
+    const uint32_t longerSeq = primaryShorter ? backup.slot.seq : primary.slot.seq;
+    if (longerSeq != shorterSeq + 1) {
+      return {primaryShorter ? progress_record::PRIMARY : progress_record::BACKUP,
+              primaryShorter ? progress_record::BACKUP : progress_record::PRIMARY, shorterSeq + 1, true};
+    }
+  }
+  const bool noRecord = primary.slot.kind != SlotKind::Versioned && backup.slot.kind != SlotKind::Versioned;
+  return {progress_record::newest(primary.slot, backup.slot), progress_record::target(primary.slot, backup.slot),
+          noRecord ? FIRST_SEQ : progress_record::nextSeq(primary.slot, backup.slot), false};
+}
+
 // Reads one slot file into buf (MAX_FILE_BYTES).
 inline SlotRead readSlot(const char* tag, const char* path, size_t payloadSize, const OlderSizes olderPayloadSizes,
                          uint8_t* buf) {
@@ -84,12 +116,19 @@ inline size_t read(const char* tag, const char* path, const char* backupPath, co
   uint8_t backupBuf[MAX_FILE_BYTES];
   const SlotRead primary = readSlot(tag, path, payloadSize, olderPayloadSizes, primaryBuf);
   const SlotRead backup = readSlot(tag, backupPath, payloadSize, olderPayloadSizes, backupBuf);
-  const bool backupFirst = progress_record::newest(primary.slot, backup.slot) == progress_record::BACKUP;
+  const Order slots = order(primary, backup);
+  const bool backupFirst = slots.newest == progress_record::BACKUP;
   for (const bool useBackup : {backupFirst, !backupFirst}) {
     const SlotRead& slot = useBackup ? backup : primary;
     const uint8_t* data = useBackup ? backupBuf : primaryBuf;
     if (slot.slot.kind == progress_record::SlotKind::Invalid || !accept(data, slot.size)) continue;
     memcpy(out, data, std::min(slot.size, MAX_PAYLOAD_BYTES));
+    if (slots.olderBuildSavedLast && useBackup == backupFirst) {
+      // The fields the older build does not know are still in the slot it left.
+      const SlotRead& longer = useBackup ? primary : backup;
+      memcpy(out + slot.size, (useBackup ? primaryBuf : backupBuf) + slot.size, longer.size - slot.size);
+      return longer.size;
+    }
     return slot.size;
   }
   return 0;
@@ -107,19 +146,18 @@ inline bool write(const char* tag, const char* path, const char* backupPath, con
   uint8_t backupBuf[MAX_FILE_BYTES];
   const SlotRead primary = readSlot(tag, path, payloadSize, olderPayloadSizes, primaryBuf);
   const SlotRead backup = readSlot(tag, backupPath, payloadSize, olderPayloadSizes, backupBuf);
-  const progress_record::SlotIndex newest = progress_record::newest(primary.slot, backup.slot);
-  if (newest != progress_record::NONE) {
-    const SlotRead& current = newest == progress_record::PRIMARY ? primary : backup;
-    const uint8_t* currentData = newest == progress_record::PRIMARY ? primaryBuf : backupBuf;
+  const Order slots = order(primary, backup);
+  if (slots.newest != progress_record::NONE) {
+    const SlotRead& current = slots.newest == progress_record::PRIMARY ? primary : backup;
+    const uint8_t* currentData = slots.newest == progress_record::PRIMARY ? primaryBuf : backupBuf;
     if (current.size == payloadSize && memcmp(currentData, payload, payloadSize) == 0) return true;
   }
 
   uint8_t* record = primaryBuf;  // reused: the comparison is done
   memcpy(record, payload, payloadSize);
-  progress_record::writeU32(record + payloadSize, progress_record::nextSeq(primary.slot, backup.slot));
+  progress_record::writeU32(record + payloadSize, slots.nextSeq);
   progress_record::writeU32(record + payloadSize + 4, progress_record::crc32(record, payloadSize + 4));
-  const char* target =
-      progress_record::target(primary.slot, backup.slot) == progress_record::PRIMARY ? path : backupPath;
+  const char* target = slots.target == progress_record::PRIMARY ? path : backupPath;
   return writeFileInPlace(tag, target, record, payloadSize + TRAILER_BYTES);
 }
 

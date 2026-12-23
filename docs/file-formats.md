@@ -975,9 +975,13 @@ The next 16 bytes are the book's sync counter ID (see "Sync counter IDs"), for a
 
 The version and file name stay the same because older builds read the bytes they
 know of a longer record. They cannot order two longer slots, so a rollback may
-come up one save old. 83- and 93-byte slots load with the legacy ID (and, at 83
-bytes, no reading speed totals) and keep their sequence and CRC checks until
-each is replaced.
+come up one save old. They also restart the sequence at 1. When the two slots
+differ in length and the longer one is not exactly one save newer, an older
+build therefore saved last: its shorter record is read, the appended fields come
+from the longer one, and the next save replaces that one. New files start at
+sequence 3 to keep the two cases apart. 83- and 93-byte slots load with the
+legacy ID (and, at 83 bytes, no reading speed totals) and keep their sequence and
+CRC checks until each is replaced.
 
 ## Sync counter IDs
 
@@ -986,8 +990,8 @@ After a new card or a stats reset the totals start over, so the reading done
 since stayed hidden until it passed the old totals. Each run of counters
 therefore has a 16-byte ID, and the server adds the runs of a reader together.
 All zero is the legacy ID: the run every older build counted in. Counters that
-start over take a new random ID with their first save; existing, moved and
-restored counters keep theirs.
+start over (the daily ones: a folder without months) take a new random ID with
+their first save; existing, moved and restored counters keep theirs.
 
 | Counters | Where the ID is kept |
 | --- | --- |

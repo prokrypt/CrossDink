@@ -275,6 +275,42 @@ TEST_F(BookReadingStatsAtomicTest, StatsFromBeforeCounterIdsKeepEverythingAndThe
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 200U);
 }
 
+// An older build sees two longer slots as legacy files, so it saves over the primary from sequence 1.
+TEST_F(BookReadingStatsAtomicTest, SavesOfAnOlderBuildCountAfterTheNextUpdate) {
+  for (const int savesHere : {2, 3, 4}) {
+    SCOPED_TRACE(savesHere);
+    Storage.reset();
+    auto stats = BookReadingStats::load(CACHE_PATH);
+    stats.readingSpeed = {600, 180, 3};
+    const auto id = stats.counterId.bytes;
+    for (int i = 1; i <= savesHere; ++i) {
+      stats.totalReadingSeconds = 100 + i;
+      ASSERT_TRUE(stats.save(CACHE_PATH));
+    }
+
+    uint8_t record[83] = {6};
+    record[3] = 200;  // the older build's only save
+    progress_record::writeU32(record + 75, 1);
+    progress_record::writeU32(record + 79, progress_record::crc32(record, 79));
+    ASSERT_TRUE(Storage.remove(statsPath.c_str()));
+    HalFile file;
+    ASSERT_TRUE(Storage.openFileForWrite("TEST", statsPath, file));
+    file.write(record, sizeof(record));
+    file.close();
+
+    stats = BookReadingStats::load(CACHE_PATH);
+    EXPECT_EQ(stats.totalReadingSeconds, 200U);
+    EXPECT_EQ(stats.readingSpeed.words, 600U);  // kept in the slot the older build left
+    EXPECT_EQ(stats.counterId.bytes, id);
+    stats.totalReadingSeconds = 250;
+    ASSERT_TRUE(stats.save(CACHE_PATH));
+    EXPECT_EQ(fileSize(statsPath), 83U);  // its save stays until a newer one is whole
+    EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 250U);
+    corrupt(backupPath);
+    EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 200U);
+  }
+}
+
 TEST_F(BookReadingStatsAtomicTest, NewBooksAndResetsGetACounterIdThatSavesKeep) {
   auto stats = BookReadingStats::load(CACHE_PATH);
   const auto id = stats.counterId.bytes;

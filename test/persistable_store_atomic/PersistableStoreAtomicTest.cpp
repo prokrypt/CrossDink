@@ -62,7 +62,7 @@ TEST_F(PersistableStoreAtomicTest, ShorterSavePadsWithSpacesAndStillParses) {
   ASSERT_TRUE(PersistableStoreBase::writeDocToFileAtomically(STORE_PATH, documentWithPath("/b.epub")));
 
   const String onCard = Storage.readFile(STORE_PATH);
-  EXPECT_EQ(onCard.back(), ' ');
+  EXPECT_EQ(onCard.substr(onCard.size() - 5), "     ");
   JsonDocument loaded;
   ASSERT_TRUE(PersistableStoreBase::readDocFromFile(STORE_PATH, loaded));
   EXPECT_STREQ(firstPath(loaded), "/b.epub");
@@ -91,7 +91,7 @@ TEST_F(PersistableStoreAtomicTest, ReportsWhatTheCardHoldsOnlyWhenTheFileItselfP
   ASSERT_TRUE(PersistableStoreBase::readDocFromFile(STORE_PATH, loaded));
   EXPECT_EQ(learnedPath, STORE_PATH);
   EXPECT_TRUE(learnedKnown);
-  EXPECT_EQ(learned, R"({"books":[{"path":"/a.epub"}]}  )");
+  EXPECT_EQ(learned, R"({"books":[{"path":"/a.epub"}]})");
 
   // Loaded from the .bak copy: the file itself is torn, so nothing is known.
   Storage.put(std::string(STORE_PATH) + ".bak", R"({"books":[{"path":"/b.epub"}]})");
@@ -108,5 +108,34 @@ TEST_F(PersistableStoreAtomicTest, WritesWithoutReadingBackWhenToldTheCardDiffer
   String json;
   PersistableStoreBase::serializeDoc(documentWithPath("/b.epub"), json);
   ASSERT_TRUE(PersistableStoreBase::writeStringToFileAtomically(STORE_PATH, json, false));
-  EXPECT_EQ(Storage.readFile((std::string(STORE_PATH) + ".bak").c_str()), json);
+  EXPECT_EQ(Storage.readFile((std::string(STORE_PATH) + ".bak").c_str()), Storage.readFile(STORE_PATH));
+}
+
+// The two saves have equal lengths, so any cut between them leaves JSON that parses.
+TEST_F(PersistableStoreAtomicTest, MixOfTwoSavesLoadsTheBackup) {
+  const auto twoBooks = [](const char* first, const char* second) {
+    JsonDocument doc;
+    doc["books"][0]["path"] = first;
+    doc["books"][1]["path"] = second;
+    return doc;
+  };
+  ASSERT_TRUE(PersistableStoreBase::writeDocToFileAtomically(STORE_PATH, twoBooks("/a.epub", "/b.epub")));
+  const String before = Storage.readFile(STORE_PATH);
+  ASSERT_TRUE(PersistableStoreBase::writeDocToFileAtomically(STORE_PATH, twoBooks("/c.epub", "/d.epub")));
+  const String after = Storage.readFile(STORE_PATH);
+  ASSERT_EQ(before.size(), after.size());
+
+  const size_t cut = after.find("/d.epub");
+  Storage.put(STORE_PATH, after.substr(0, cut) + before.substr(cut));  // c + b, with the old checksum
+  JsonDocument loaded;
+  ASSERT_TRUE(PersistableStoreBase::readDocFromFile(STORE_PATH, loaded));
+  EXPECT_STREQ(loaded["books"][1]["path"] | "", "/d.epub");
+
+  // Edited on a computer: the checksum no longer fits, but it is the backup's, so the edit counts.
+  std::string edited = after;
+  edited.replace(edited.find("/d.epub"), 7, "/edit.epub");
+  Storage.put(STORE_PATH, edited);
+  loaded.clear();
+  ASSERT_TRUE(PersistableStoreBase::readDocFromFile(STORE_PATH, loaded));
+  EXPECT_STREQ(loaded["books"][1]["path"] | "", "/edit.epub");
 }

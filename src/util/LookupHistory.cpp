@@ -79,6 +79,7 @@ bool LookupHistory::addWord(const std::string& cachePath, const std::string& wor
   if (word.empty()) return false;
 
   const std::string path = filePath(cachePath);
+  DownloadFileSwap::recover(path);  // else a new file here would hide the history a cut-off removal left in .old
   HalFile file = Storage.open(path.c_str(), O_WRONLY | O_CREAT | O_AT_END);
   if (!file) {
     LOG_ERR("LH", "Failed to open for append: %s", path.c_str());

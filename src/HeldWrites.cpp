@@ -208,11 +208,10 @@ int flushAllLocked() {
   return written;
 }
 
-void cardJson(const char* path, const char* data, size_t len) {
+void cardJson(const char* path, const char* data, const size_t len) {
   std::lock_guard<std::mutex> lock(heldMutex);
   for (size_t i = 0; i < kCount; i++) {
     if (strcmp(path, kSlots[i].path) != 0) continue;
-    while (data && len > 0 && data[len - 1] == ' ') --len;  // in-place write padding; writers ignore it too
     card[i] = data ? CardCopy{uzlib_crc32(data, len, 0), static_cast<uint32_t>(len), true} : CardCopy{};
   }
 }
