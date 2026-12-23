@@ -1422,11 +1422,26 @@ void SleepActivity::renderOverlaySleepScreen() const {
       return ok;
     };
 
-    LOG_INF("SLP", "Drawing PNG overlay: %s", filename.c_str());
-    if (!drawPass("overlay")) return OverlayDrawResult::Failed;
+    // Night Mode: turn the page itself into its negative and send it as is, so
+    // the picture keeps its own colors and can use the gray pass below.
+    const bool nightPage = display.isInverted();
+    if (nightPage) {
+      display.setInverted(false);
+      renderer.invertScreen();
+    }
 
-    const bool absolute = renderer.supportsAbsoluteGrayscale();
-    if (!absolute) return OverlayDrawResult::Drawn;
+    LOG_INF("SLP", "Drawing PNG overlay: %s", filename.c_str());
+    if (!drawPass("overlay")) {
+      if (nightPage) {  // the next candidate expects the page as it was
+        renderer.invertScreen();
+        display.setInverted(true);
+      }
+      return OverlayDrawResult::Failed;
+    }
+
+    if (!renderer.supportsAbsoluteGrayscale()) return OverlayDrawResult::Drawn;
+    // A separate gray base after the polarity change would refresh twice.
+    if (nightPage && !renderer.supportsDirectGrayscale()) return OverlayDrawResult::Drawn;
     if (!(renderer.supportsDirectGrayscale() ? renderer.displayDirectGrayscaleBase()
                                              : renderer.displayAbsoluteGrayscaleBase())) {
       return OverlayDrawResult::Drawn;
@@ -1518,8 +1533,9 @@ void SleepActivity::renderOverlaySleepScreen() const {
   if (pngOverlayGrayscaleDisplayed) return;
   // The grayscale re-render has no mask for the overlay image. If an overlay was
   // drawn, keep the composited BW frame intact instead of painting page glyphs
-  // over the sleep image.
+  // over the sleep image. Night Mode shows no gray here, so skip the redraws.
   const bool shouldRunGrayscalePass = shouldUseReaderPageBackground && backgroundSupportsGrayscale && !overlayDrawn &&
+                                      !display.isInverted() &&
                                       (backgroundWasRebuilt || (overlayBackgroundBufferStored && !path.empty()));
   if (!shouldRunGrayscalePass) {
     refreshSleepFrame(renderer);

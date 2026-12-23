@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 // Document matching method for KOReader sync
@@ -49,8 +50,8 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   SyncServerSupport serverSupport = SyncServerSupport::UNKNOWN;
   std::string serverSupportUrl;  // Base URL serverSupport was learned for.
   SyncServerSupport counterIdSupport = SyncServerSupport::UNKNOWN;
-  std::string counterIdSupportUrl;  // Base URL counterIdSupport was learned for.
-  bool sendMetadata = true;         // Send document metadata with progress sync
+  std::string counterIdSupportUrl;   // Base URL counterIdSupport was learned for.
+  std::optional<bool> sendMetadata;  // Send document metadata; unset = only to the CrossPoint server
   KOReaderSyncBehavior syncBehavior = KOReaderSyncBehavior::SMART;
 
   // Private constructor for singleton
@@ -118,7 +119,7 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   void setSendMetadata(bool enabled);
   bool getSendMetadata() const {
     ensureLoaded();
-    return sendMetadata;
+    return sendMetadata.value_or(usesCrossPointSyncServer());
   }
 
   // Effective "include in sync" values: the user's choice, except that an
