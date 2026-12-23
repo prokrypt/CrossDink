@@ -11,8 +11,6 @@
 #include <memory>
 #include <string>
 
-#include "TocSpineMemo.h"
-
 class BookMetadataCache {
  public:
   struct BookMetadata {
@@ -79,7 +77,7 @@ class BookMetadataCache {
   // wrapper serves whichever pass is active (spine, then toc).
   std::unique_ptr<serialization::BufferedFileWriter> passOut;
 
-  // Index for fast href→spineIndex lookup (used only for large EPUBs)
+  // Index for fast href→spineIndex lookup
   struct SpineHrefIndexEntry {
     uint64_t hrefHash;  // FNV-1a 64-bit hash
     uint16_t hrefLen;   // length for collision reduction
@@ -87,11 +85,7 @@ class BookMetadataCache {
   };
   Arena spineHrefIndexArena;
   ArenaVector<SpineHrefIndexEntry> spineHrefIndex;
-  TocSpineMemo tocSpineMemo;
-  bool useSpineHrefIndex = false;
   bool lowMemoryFailure = false;
-
-  static constexpr uint16_t LARGE_SPINE_THRESHOLD = 300;
 
   // FNV-1a 64-bit hash function
   static uint64_t fnvHash64(const std::string& s) {

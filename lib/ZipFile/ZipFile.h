@@ -67,13 +67,6 @@ class ZipFile {
     uint32_t centralDirSize;
   };
 
-  // Target for batch uncompressed size lookup (sorted by hash, then len)
-  struct SizeTarget {
-    uint64_t hash;   // FNV-1a 64-bit hash of normalized path
-    uint16_t len;    // Length of path for collision reduction
-    uint16_t index;  // Caller's index (e.g. spine index)
-  };
-
   // Target and result for batch central-directory identity lookup. The full
   // path check prevents a hash collision from treating unrelated files as
   // byte-identical.
@@ -137,18 +130,11 @@ class ZipFile {
   // Use only a member just found on this still-open archive.
   bool readOpenMemberToStream(const char* filename, const FileStatSlim& member, Print& out, size_t chunkSize,
                               bool allowEarlyStop = false);
-  // Batch lookup: scan ZIP central dir once and fill sizes for matching targets.
-  // targets must be sorted by (hash, len). sizes[target.index] receives uncompressedSize.
-  // Returns number of targets matched.
-  int fillUncompressedSizes(const SizeTarget* targets, size_t targetCount, uint32_t* sizes, size_t sizeCount);
   // Batch lookup for duplicate detection. Targets must be sorted by (hash,
   // len); identities[target.index] receives the ZIP entry's CRC and sizes.
-  // Returns matches, or -1 on open/header/directory read failure. For callers
-  // that must preserve the cursor's duplicate-name behavior, a nonzero
-  // exactScanEntryLimit requires a complete bounded scan and rejects duplicate
-  // matches or embedded-NUL names.
+  // Returns matches, or -1 on open/header/directory read failure.
   int fillEntryIdentities(const EntryTarget* targets, size_t targetCount, EntryIdentity* identities,
-                          size_t identityCount, size_t exactScanEntryLimit = 0);
+                          size_t identityCount);
   // Due to the memory required to run each of these, it is recommended to not preopen the zip file for multiple
   // These functions will open and close the zip as needed
   uint8_t* readFileToMemory(const char* filename, size_t* size = nullptr, bool trailingNullByte = false);
