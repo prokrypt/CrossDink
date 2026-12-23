@@ -790,6 +790,8 @@ class EpubReaderActivity final : public Activity {
     smoothFullSwingPending = true;
     // Menus over a Noflash page get the longer repaint (driver keys it on smooth gray).
     renderer.setSmoothGray(SETTINGS.textAntiAliasing == CrossPointSettings::TEXT_AA_SMOOTH);
+    // An overlay's text AA must not be read as this page's Night Mode picture masks.
+    renderer.setInvertedImageGray(false);
     waitDrawAhead(/*publish=*/false);
   }
   void loop() override;
