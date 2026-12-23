@@ -24,6 +24,7 @@
 #include "ReadingSessionJournal.h"
 #include "ReadingSessionStats.h"
 #include "activities/Activity.h"
+#include "activities/boot_sleep/SleepCoverAssets.h"
 #include "components/OptionPopup.h"
 #include "util/ReaderBookProgress.h"
 
