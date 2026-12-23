@@ -1,2 +1,0 @@
-Fixed:
-Per-book reader settings survive going back to an older build. The Dark Mode schedule no longer flips back for the hour that repeats when daylight saving ends, a dictionary folder that cannot be read no longer hides the others, leftover dictionary files are cleaned up, resized sleep images are kept on the Sticky instead of being resized at every sleep, and listing books over USB no longer copies CrossInk data.
