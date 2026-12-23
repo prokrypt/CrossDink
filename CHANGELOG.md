@@ -395,6 +395,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Reading stats saved by an older build after a rollback count again after the next update. Stats, bookmarks, settings and dictionary history survive more kinds of power cuts, a card error no longer cuts a WebDAV copy short without an error, a USB upload leaves a file named like the uploaded one plus `.old` alone, and two uploads of the same file no longer mix.
 - Per-book reader settings survive going back to an older build. The Dark Mode schedule no longer flips back for the hour that repeats when daylight saving ends, a dictionary folder that cannot be read no longer hides the others, leftover dictionary files are cleaned up, resized sleep images are kept on the Sticky instead of being resized at every sleep, and listing books over USB no longer copies CrossInk data.
 - Cover Grid Home and theme pack Homes show the covers of TXT and Markdown books again.
+- When a firmware update does not start and the previous firmware comes back, the device says so once. The crash report names the firmware that crashed and what the other firmware slot holds, and marks log lines left from an earlier crash. Pressing a key while a new firmware goes to sleep for the first time no longer brings the old one back.
 
 ### Added
 
