@@ -417,6 +417,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - EPUB footnotes open at the selected note, also when many notes share one section, when the note's mark is missing from the page index, and in books converted from older HTML. Links to a chapter are no longer listed as footnotes, and a heading that links back to the book's contents opens it with a way back to your page. On touch readers the Footnotes picker outlines every note you can tap.
 - Book progress shows 100% only on the last page of an EPUB, and the reader, Home and the statistics count the shown page the same way.
 - Books moved to the Read folder from the End of Book screen are also marked as finished.
+- Clippings can start on any word of a dense page and run across as many pages of the chapter as fit in 4096 bytes of text. A longer selection says so and stays on screen instead of being cut.
 
 ### Added
 
