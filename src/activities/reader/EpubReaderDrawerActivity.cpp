@@ -1491,7 +1491,7 @@ void EpubReaderDrawerActivity::buildConfirmButton(UiApp::ScreenType& screen) {
 void EpubReaderDrawerActivity::buildDictionaryPane(UiApp::ScreenType& screen) {
   buildPaneHeader(screen);
   const int total = static_cast<int>(dictionaryLabels.size());
-  fui::ListProps props;
+  auto props = makeUiListProps();
   visibleRows = configureDrawerList(props, screen.theme(), screen.body());
   const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
   state.paneTopIndex = static_cast<int16_t>(top);
@@ -1538,7 +1538,7 @@ void EpubReaderDrawerActivity::buildFontFamilyPane(UiApp::ScreenType& screen) {
   buildPaneHeader(screen);
   const int total = static_cast<int>(fontLabels.size());
   const fui::Rect listBounds = screen.body();
-  fui::ListProps props;
+  auto props = makeUiListProps();
   // This picker has no subtitles, so it does not need the default
   // label-plus-subtitle row height that left a conspicuous blank band above
   // the tab row when scrolling.
@@ -1574,7 +1574,7 @@ void EpubReaderDrawerActivity::buildEnumOptionsPane(UiApp::ScreenType& screen) {
   buildPaneHeader(screen);
   const int total = static_cast<int>(enumOptionLabels.size());
   const fui::Rect listBounds = screen.body();
-  fui::ListProps props;
+  auto props = makeUiListProps();
   visibleRows = configureDrawerList(props, screen.theme(), listBounds);
   const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
   state.paneTopIndex = static_cast<int16_t>(top);
@@ -1608,7 +1608,7 @@ void EpubReaderDrawerActivity::buildTtfRenderingPane(UiApp::ScreenType& screen) 
   const auto& rows = activeRows();
   const int total = static_cast<int>(rows.size());
   const fui::Rect listBounds = screen.body();
-  fui::ListProps props;
+  auto props = makeUiListProps();
   visibleRows = configureDrawerList(props, screen.theme(), listBounds);
   const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
   state.paneTopIndex = static_cast<int16_t>(top);

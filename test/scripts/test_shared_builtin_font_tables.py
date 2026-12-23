@@ -57,7 +57,7 @@ class BuiltinFontTablesTest(unittest.TestCase):
                 # Decode every compact record independently and restore the source
                 # declaration before checking the rest of the header byte-for-byte.
                 before_glyphs = share.GLYPHS.search(original)
-                packed = re.search(r"static const EpdBuiltinGlyph (\w+)\[\] = \{\n(.*?)^\};", generated, re.M | re.S)
+                packed = re.search(r"static const (?:EpdBuiltinGlyph|EpdUiGlyph) (\w+)\[\] = \{\n(.*?)^\};", generated, re.M | re.S)
                 self.assertIsNotNone(packed, filename)
                 self.assertEqual(packed[1], before_glyphs[1])
                 def records(body):
@@ -65,6 +65,7 @@ class BuiltinFontTablesTest(unittest.TestCase):
                             for row in re.findall(r"^\s*\{\s*([-\d, ]+)\}", body, re.M)]
                 raw = records(before_glyphs[2])
                 per_byte = 4 if "    true,\n" in share.DESCRIPTOR.search(original)[2] else 8
+                self.assertIn("EpdBuiltinGlyph " if per_byte == 4 else "EpdUiGlyph ", packed[0])
                 expanded = [(w, h, adv, left, top, (w*h + per_byte - 1)//per_byte, off)
                             for w, h, adv, left, top, off in records(packed[2])]
                 self.assertEqual(expanded, raw, filename)
@@ -115,8 +116,8 @@ class BuiltinFontTablesTest(unittest.TestCase):
 
     def test_wide_face_keeps_full_records(self):
         original = (FONT_DIR / "ui_symbols_10.h").read_text()
-        for row in ("18, 18, 298, -129, 17, 41, 0", "18, 18, 298, 0, 128, 41, 0",
-                    "18, 18, 298, 0, 17, 41, 65536", "18, 18, 298, 0, 17, 42, 0"):
+        for row in ("18, 18, 298, -33, 17, 41, 0", "18, 18, 298, 0, 56, 41, 0",
+                    "18, 18, 298, 0, 17, 41, 131072", "18, 18, 298, 0, 17, 42, 0"):
             with self.subTest(row=row):
                 wide = original.replace("18, 18, 298, 0, 17, 41, 0", row)
                 self.assertNotEqual(wide, original)

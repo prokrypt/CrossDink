@@ -110,7 +110,7 @@ void LookedUpWordsActivity::buildHistoryScreen(UiApp::ScreenType& screen) {
     return;
   }
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = uiItems.data();
   props.count = static_cast<uint16_t>(uiItems.size());
   props.selectedIndex = static_cast<int16_t>(selectedIndex);

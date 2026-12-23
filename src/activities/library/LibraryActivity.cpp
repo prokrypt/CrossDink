@@ -1363,7 +1363,7 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
     buildGrid(screen);
     return;
   }
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.rowProvider = &LibraryActivity::provideRow;
   props.rowProviderCtx = this;
   props.count = static_cast<uint16_t>(rowCount());
