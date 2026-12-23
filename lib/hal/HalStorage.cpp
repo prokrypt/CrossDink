@@ -679,9 +679,9 @@ void HalStorage::shutdown() {
   rtcLibraryScanCurrent = current ? LIBRARY_SCAN_CURRENT_MAGIC : 0;
   rtcLibraryScanCurrentCheck = current ? ~LIBRARY_SCAN_CURRENT_MAGIC : 0;
   StorageLock lock;
-  // shutdown() syncs the volume's FAT and data caches first; on a failed sync it
-  // keeps the card mounted rather than drop unwritten sectors.
-  if (!SDCard.shutdown()) LOG_ERR("SD", "SD volume sync failed before sleep");
+  // Syncs the volume's FAT and data caches first. Deep sleep follows and drops them
+  // anyway, so a failed sync still stops the card: its pads must not stay driven.
+  if (!SDCard.shutdown(/*force=*/true)) LOG_ERR("SD", "SD volume sync failed before sleep");
 }
 
 uint64_t HalStorage::totalBytes() const { return SDCard.sdTotalBytes(); }
