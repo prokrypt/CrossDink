@@ -123,6 +123,29 @@ TEST(EpubTextGrayscaleTest, OffscreenRendererDrawsEveryPublisherTextSize) {
   }
 }
 
+TEST(EpubTextGrayscaleTest, SyncedOffscreenRendererDropsReplacedFonts) {
+  fakeheap::reset(true);
+  RasterFont before(14), after(20), gone(16);
+  HalDisplay display(800, 480);
+  GfxRenderer renderer(display);
+  renderer.begin();
+  renderer.insertFont(14, EpdFontFamily(&before.font));
+  renderer.insertFont(16, EpdFontFamily(&gone.font));
+
+  std::vector<uint8_t> buffer(renderer.getBufferSize());
+  const auto offscreen = renderer.makeOffscreen(buffer.data());
+  ASSERT_TRUE(offscreen);
+  ASSERT_TRUE(offscreen->copyFontFrom(renderer, 14));
+  ASSERT_TRUE(offscreen->copyFontFrom(renderer, 16));
+
+  renderer.removeFont(14);
+  renderer.insertFont(14, EpdFontFamily(&after.font));
+  renderer.removeFont(16);
+  offscreen->syncOffscreenFrom(renderer, buffer.data());
+  EXPECT_EQ(offscreen->getFontMap().at(14).getData(), after.font.data);
+  EXPECT_EQ(offscreen->getFontMap().count(16), 0u);
+}
+
 TEST(EpubTextGrayscaleTest, CharacterSpacingMeasuresAndDrawsTheSameGlyphPositions) {
   for (bool sd : {false, true}) {
     fakeheap::reset(true);

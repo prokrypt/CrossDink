@@ -325,6 +325,17 @@ void GfxRenderer::syncOffscreenFrom(const GfxRenderer& source, uint8_t* buffer) 
   orientation = source.orientation;
   viewableInsets = source.viewableInsets;
   fadingFix = source.fadingFix;
+  // Fonts copied earlier may have been reloaded or removed since.
+  ruledFontCached_ = false;
+  for (auto it = fontMap.begin(); it != fontMap.end();) {
+    const auto live = source.fontMap.find(it->first);
+    if (live == source.fontMap.end()) {
+      it = fontMap.erase(it);
+    } else {
+      it->second = live->second;
+      ++it;
+    }
+  }
 }
 
 // The same grouping getFontIdForSize() searches.

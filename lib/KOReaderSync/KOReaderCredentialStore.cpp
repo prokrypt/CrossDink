@@ -33,7 +33,7 @@ void KOReaderCredentialStore::toJson(JsonDocument& doc) const {
     entry["value_obf"] = obfuscation::obfuscateToBase64(header.value);
   }
   doc["matchMethod"] = static_cast<uint8_t>(matchMethod);
-  doc["sendMetadata"] = sendMetadata;
+  if (sendMetadata) doc["sendMetadata"] = *sendMetadata;
   doc["syncStats"] = syncStats;
   doc["syncClippings"] = syncClippings;
   if (serverSupport != SyncServerSupport::UNKNOWN && !serverSupportUrl.empty()) {
@@ -104,7 +104,8 @@ bool KOReaderCredentialStore::fromJson(JsonVariantConst doc) {
     LOG_DBG("KRS", "Invalid matchMethod %u in JSON, resetting to FILENAME", method);
     setMatchMethod(DocumentMatchMethod::FILENAME);
   }
-  setSendMetadata(doc["sendMetadata"] | usesCrossPointSyncServer());
+  const JsonVariantConst metadata = doc["sendMetadata"];
+  sendMetadata = metadata.is<bool>() ? std::optional<bool>(metadata.as<bool>()) : std::nullopt;
   setSyncStats(doc["syncStats"] | false);
   setSyncClippings(doc["syncClippings"] | false);
   const uint8_t support = doc["serverSupport"] | (uint8_t)0;
