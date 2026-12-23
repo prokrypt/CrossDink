@@ -1,0 +1,2 @@
+Changed:
+Reader: laying out the other files of a split chapter in the background now waits until you stop turning pages, so turns get the page drawn ahead again and moving to the next file no longer waits for a half-finished one to be saved. A book whose whole text sits under one contents entry is no longer laid out from start to end while you rest on a page, and the estimated page count of a split chapter no longer counts a file twice.

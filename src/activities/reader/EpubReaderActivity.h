@@ -142,10 +142,10 @@ class EpubReaderActivity final : public Activity {
   bool exitingForSleep = false;
   ReaderRenderSpec nextSectionSpec;
   const char* nextSectionSuffix = "";
-  int nextSectionSpine = -1;        // the spine item in nextSection
-  bool nextSectionResumed = false;  // its build continues a partial cache
-  int nextSpineTried = -1;          // one try per spine, so a cached or failed chapter is not retried
-  int siblingsTried = 0;            // parts of this split chapter handed to nextSection since the section loaded
+  int nextSectionSpine = -1;       // the spine item in nextSection
+  bool nextSectionParked = false;  // another chapter opened meanwhile: only kept until its pages are saved
+  int nextSpineTried = -1;         // one try per spine, so a cached or failed chapter is not retried
+  int siblingsTried = 0;           // parts of this split chapter handed to nextSection since the section loaded
   int currentSpineIndex = 0;
   // Last chapter checked for being a contents document (-1 = none), and the answer.
   int navDocSpine = -1;
@@ -207,10 +207,19 @@ class EpubReaderActivity final : public Activity {
     uint32_t precedingUnknownBytes = 0;
     uint16_t unknownSiblingCount = 0;
     uint16_t precedingUnknownCount = 0;
+    // One bit per part from firstSpineIndex on, the first MAX_TRACKED_PARTS only: counted in the unknown
+    // sums above, or counted as far as a partial cache goes.
+    uint64_t unknownParts = 0;
+    uint64_t partialParts = 0;
     bool siblingEstimateUsed = false;
     bool valid = false;
+    static constexpr int MAX_TRACKED_PARTS = 64;
+    uint64_t partBit(const int spineIndex) const {
+      const int part = spineIndex - firstSpineIndex;
+      return part >= 0 && part < MAX_TRACKED_PARTS ? uint64_t{1} << part : 0;
+    }
     void addKnown(int spineIndex, uint32_t bytes, const Section& part);
-    // A part counted as unknown now has its whole layout.
+    // A part now has its whole layout; does nothing unless it was counted as unknown.
     void noteBuilt(int spineIndex, uint32_t bytes, const Section& part);
   } chapterGroupEstimate;
   bool pendingRelayoutReposition = false;
@@ -597,6 +606,9 @@ class EpubReaderActivity final : public Activity {
   static constexpr uint32_t SLEEP_FINISH_BUILD_MAX_BYTES = 2048;
   // Its HTML inflate holds RenderLock in one piece, so start it only once the page has sat a while.
   static constexpr unsigned long NEXT_SECTION_BUILD_IDLE_MS = 1500;
+  // HTML of the longest split chapter laid out whole ahead of time. Above it the "chapter" is more likely
+  // a book with one contents entry, and resting on a page must not spend battery on all of it.
+  static constexpr uint32_t SPLIT_CHAPTER_BUILD_MAX_BYTES = 512 * 1024;
   // Pages past the current one built before the deferred font prewarm runs.
   static constexpr int BACKGROUND_PREWARM_PAGES_AHEAD = 2;
   // Show the indexing popup when an initial build must lay out more than this many pages up front
@@ -793,7 +805,8 @@ class EpubReaderActivity final : public Activity {
   uint32_t msUntilTimedWork() const override;
   // Hold the loop hot while a section build (current or next chapter) is running; it ticks to completion.
   // Caller must own RenderLock: render() can replace or finalize section.
-  bool sectionBuildWantsTick() const { return nextSection || (section && section->isBuilding()); }
+  bool sectionBuildWantsTick() const { return (section && section->isBuilding()) || nextSectionWantsTick(); }
+  bool nextSectionWantsTick() const;
   bool backgroundSectionBuildHasHeap();
   void idlePrewarmNextPage();
   void prerenderNextPage();

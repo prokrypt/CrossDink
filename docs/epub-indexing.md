@@ -29,7 +29,10 @@ Some books split one chapter over several files. Once the file you are in is
 complete, CrossDink lays out the chapter's other files the same way, one after
 another, so the chapter's page count becomes exact (it loses its `~`) and later
 page turns between its files do not wait. The new count shows from the next page
-turn; files big enough for the Indexing popup are left out here too.
+turn; files big enough for the Indexing popup are left out here too. This work
+waits while you turn pages. A chapter with more than 512 KB of text files, or
+more than 64 files, is not laid out ahead: that is usually a whole book with a
+single contents entry, and its page count keeps the `~`.
 
 Expect a visible **Indexing** popup if you jump far ahead, follow a link to an
 unbuilt part of the chapter, or turn pages faster than the background work can
