@@ -421,6 +421,7 @@ constexpr uint32_t SILENT_REBOOT_MAGIC = 0xC1EAB007;
 constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
 constexpr uint32_t SILENT_REBOOT_READER_CLEAN_IMAGE_BASE = 1U << 0;
+constexpr uint32_t SILENT_REBOOT_POWER_WAKE = 1U << 1;  // reader and Home: a Power press asked for this start
 constexpr uint32_t SILENT_READER_PAGE_BUILD_MAGIC = 0xC1EAB017;
 constexpr uint32_t SILENT_READER_PAGE_BUILD_AUTO_TURN = 1U << 0;
 constexpr uint32_t NETWORK_RENDER_TASK_STACK_BYTES = 8192;
@@ -2028,12 +2029,13 @@ static bool keyPressedDuringSleepEntry() {
 
 // Boots back into the screen the wake would open instead of powering down, so
 // the press is not lost; every sleep write is done. lightOn as for
-// restartWithSilentToken().
-static void restartInsteadOfSleep(const int lightOn = -1) {
+// restartWithSilentToken(). powerWake: the press woke a sleeping device, so its
+// release is held back as after deep sleep.
+static void restartInsteadOfSleep(const int lightOn = -1, const bool powerWake = false) {
   const bool reader = APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty();
   if (!reader) clearSilentRestartReaderPageBuild();
   silentRebootTarget = reader ? SILENT_REBOOT_TARGET_READER : SILENT_REBOOT_TARGET_HOME;
-  silentRebootPayload = 0;
+  silentRebootPayload = powerWake ? SILENT_REBOOT_POWER_WAKE : 0;
   silentRebootMagic = SILENT_REBOOT_MAGIC;
   LOG_INF("SLP", "Key pressed during sleep entry: waking (target=%s)", reader ? "reader" : "home");
   restartWithSilentToken(lightOn);
@@ -2065,17 +2067,25 @@ static RTC_DATA_ATTR bool chargePreparationArmed = false;
 
 // Prepares books behind the sleep screen, with the panel already asleep. Returns
 // when done or off external power; a Power press restarts into the woken reader.
-static void prepareBooksWhileCharging() {
+// False when the task still uses the card: sleep without writing or unmounting.
+static bool prepareBooksWhileCharging() {
   setSleepStep("book preparation");
   if (sleepGuard != nullptr) {
     esp_timer_stop(sleepGuard);
     esp_timer_delete(sleepGuard);
     sleepGuard = nullptr;
   }
-  if (ChargingBookPreparation::run(renderer) == ChargingBookPreparation::Result::PowerPressed) {
-    restartInsteadOfSleep(lightOnAtStart(/*preserveLight=*/false, SETTINGS.frontlightOn != 0) ? 1 : 0);
+  const auto result = ChargingBookPreparation::run(renderer);
+  if (result == ChargingBookPreparation::Result::PowerPressed) {
+    restartInsteadOfSleep(lightOnAtStart(/*preserveLight=*/false, SETTINGS.frontlightOn != 0) ? 1 : 0,
+                          /*powerWake=*/true);
   }
+  // Deep sleep then wakes at once by the held keys, into the usual clock wake.
+  powerManager.wakeOnHeldPageKeys = result == ChargingBookPreparation::Result::ClockChord;
   armSleepGuard();
+  if (!ChargingBookPreparation::busy()) return true;
+  syncSdVolume();
+  return false;
 }
 
 void setupDisplayAndFonts(bool seamless, bool loadReaderResources, bool useReaderRenderStack);
@@ -2100,7 +2110,7 @@ static void prepareBooksOnChargeWake() {
     discardRetainedPanelFrame();
     panelFrameDecided = true;
     display.deepSleep();
-    prepareBooksWhileCharging();
+    if (!prepareBooksWhileCharging()) return;
   }
   Storage.shutdown();
 }
@@ -2234,9 +2244,9 @@ void enterDeepSleep(bool fromTimeout, bool powerOff) {
     closeStorage();
 #else
     chargePreparationArmed = !powerOff && ChargingBookPreparation::enabled();
-    if (chargePreparationArmed) powerManager.wakeOnChargeChange = true;
-    const bool prepareBooks =
-        chargePreparationArmed && !wallpaperChordWake && !SerialRemote::macroRunning() && gpio.isUsbConnected();
+    // Knob chargeWake 0 stays off, for its sleep-drain A/B.
+    if (chargePreparationArmed && KNOBS.chargeWake != 0) powerManager.wakeOnChargeChange = true;
+    const bool prepareBooks = chargePreparationArmed && !SerialRemote::macroRunning() && gpio.isUsbConnected();
     // Preparation needs the card; the rest of the sleep entry looks and runs the same.
     if (!prepareBooks) closeStorage();
 #endif
@@ -2273,8 +2283,9 @@ void enterDeepSleep(bool fromTimeout, bool powerOff) {
     display.deepSleep();
 #ifndef SIMULATOR
     if (prepareBooks) {
-      prepareBooksWhileCharging();
-      closeStorage();
+      // Before anything a book could crash: the restart would bring the old firmware back.
+      confirmNewFirmware(true);
+      if (prepareBooksWhileCharging()) closeStorage();
     }
 #endif
     LOG_DBG("MAIN", "Entering deep sleep");
@@ -2727,13 +2738,16 @@ void setup() {
 
   LOG_INF("BOOT", "Wake route: %s (reset reason %d, wakeup cause %d)", wakeupRouteName(wakeupReason),
           static_cast<int>(esp_reset_reason()), static_cast<int>(esp_sleep_get_wakeup_cause()));
+  if (wakeupReason == HalGPIO::WakeupReason::PowerButton ||
+      (snapshotTarget <= SILENT_REBOOT_TARGET_READER && (snapshotPayload & SILENT_REBOOT_POWER_WAKE) != 0)) {
+    wakePowerReleasePending = true;
+    // Readers also handle held Power shortcuts. Hide the wake hold from
+    // mapped input until its release, while allowing the activity to load.
+    mappedInputManager.suppressNextPowerRelease();
+    mappedInputManager.suppressNextPowerConfirmRelease();
+  }
   switch (wakeupReason) {
     case HalGPIO::WakeupReason::PowerButton:
-      wakePowerReleasePending = true;
-      // Readers also handle held Power shortcuts. Hide the wake hold from
-      // mapped input until its release, while allowing the activity to load.
-      mappedInputManager.suppressNextPowerRelease();
-      mappedInputManager.suppressNextPowerConfirmRelease();
       break;
     case HalGPIO::WakeupReason::AfterUSBPower:
       // TEMP: continue booting while diagnosing post-flash/reset behavior.

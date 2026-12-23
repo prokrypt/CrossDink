@@ -24,9 +24,12 @@ constexpr bool shouldInitializeSeamlessly(const Resume resume, const bool isUc82
 
 // Power while the device works behind the sleep screen: the rule of a deep-sleep
 // wake (any press, or the long hold). The press that put it to sleep, still held
-// when the work starts, does not count.
+// when the work starts, does not count: heldAtStart is the button at the sleep
+// entry's last key check, so a press begun after that does.
 class PowerWakeWatch {
  public:
+  constexpr explicit PowerWakeWatch(const bool heldAtStart) : released(!heldAtStart) {}
+
   constexpr bool wakes(const bool pressed, const unsigned long heldMs, const bool shortPressWakes,
                        const unsigned long longPressMs) {
     if (!pressed) {
@@ -37,7 +40,7 @@ class PowerWakeWatch {
   }
 
  private:
-  bool released = false;
+  bool released;
 };
 
 }  // namespace SleepWakePolicy

@@ -51,7 +51,8 @@ Every counter column is cumulative. Subtract two rows of the same `gen` to get t
 - `chargeWake` (Power, default 1): the charger status line wakes the device from deep sleep so the battery log
   can record charging. Arming that wake (ext0) keeps the RTC peripherals powered through sleep, which may cost
   sleep current. Set it to 0 for a few nights: sleep time then lands in `asleep_s` instead of `asleep_cw_s`, and
-  the fit gives both costs. With 0, charging while asleep is no longer logged.
+  the fit gives both costs. With 0, charging while asleep is no longer logged, and plugging in a sleeping
+  reader does not start Prepare Books While Charging.
 - `powerTickMin` (Power, default 10): minutes between periodic rows while awake.
 - `powerTestMin` (Power, default 5): Power Test run length. Short runs of the same load add up in the script.
 - `powerTestRefreshS` (Power, default 10): seconds between refreshes in the refresh loop tests.

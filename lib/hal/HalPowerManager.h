@@ -133,6 +133,9 @@ class HalPowerManager {
   // Also wake from deep sleep when the charger STAT pin changes (charge start or
   // stop), so the battery log can record it. Off unless set.
   bool wakeOnChargeChange = false;
+  // X4 Pro: Up and Down are held for the sleep clock while the device looks asleep.
+  // The next deep sleep does not wait for their release, so they wake it at once.
+  bool wakeOnHeldPageKeys = false;
 
   // Get battery percentage (range 0-100)
   uint16_t getBatteryPercentage() const;

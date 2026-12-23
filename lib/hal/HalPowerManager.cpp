@@ -387,7 +387,8 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool fullWake, bool powerOff
   const auto& in = BoardConfig::ACTIVE.input;
   if (BoardConfig::isX4Pro() && in.power >= 0 && !in.powerActiveHigh && in.up >= 0 && in.down >= 0) {
     const unsigned long releaseStart = millis();
-    while ((digitalRead(in.up) == LOW || digitalRead(in.down) == LOW) && millis() - releaseStart < 2000) {
+    while (!wakeOnHeldPageKeys && (digitalRead(in.up) == LOW || digitalRead(in.down) == LOW) &&
+           millis() - releaseStart < 2000) {
       delay(10);
     }
     // RTC_DATA_ATTR survives deep sleep and resets on a full boot. Charger and stray-key wakes sleep again
@@ -395,7 +396,7 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool fullWake, bool powerOff
     static RTC_DATA_ATTR bool pageKeysLockedOut = false;
     if (fullWake) pageKeysLockedOut = false;
     uint64_t mask = 1ULL << in.power;
-    if (digitalRead(in.up) == LOW || digitalRead(in.down) == LOW) {
+    if (!wakeOnHeldPageKeys && (digitalRead(in.up) == LOW || digitalRead(in.down) == LOW)) {
       pageKeysLockedOut = true;
       LOG_INF("PWR", "Up/Down held at sleep: page-key wake locked out until the next full wake");
     }
