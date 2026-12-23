@@ -1,0 +1,2 @@
+Fixed:
+**Prepare Books While Charging**: the Power press that wakes the reader no longer also runs its short-press action (Quick Lock or a page turn) when held a little long, and a press made just as the reader goes to sleep is no longer missed. A book that crashes or hangs the reader is passed over instead of being tried again at every sleep, and one that hangs no longer keeps an unplugged reader awake until the battery is empty. A short dropout of the charge signal no longer ends the preparation, and on the X4 Pro holding Up and Down shows the clock meanwhile.

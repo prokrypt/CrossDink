@@ -50,9 +50,13 @@ are skipped. It starts when the reader goes to sleep plugged in, or when you
 plug it in while it sleeps (on readers that can sense the charger in sleep).
 
 The Power button wakes the reader as usual and stops the indexing; unplugging
-also stops it. Finished chapters and pages are kept, and the next charge goes
-on from there. With a wall charger it also stops when the battery is full. It
-stops when the card has less than 32 MB free.
+also stops it, after a few seconds. Finished chapters and pages are kept, and
+the next charge goes on from there. With a wall charger it also stops when the
+battery is full. It stops when the card has less than 32 MB free. On the X4 Pro
+holding Up and Down still shows the clock, and the indexing goes on afterwards.
+
+A book that crashed or hung the reader while being indexed this way is passed
+over until the reader loses power. It still opens normally.
 
 Books are indexed with your current reader settings (or their own, when a book
 has custom ones). After changing the font, size, or margins, the next charge
