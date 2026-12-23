@@ -3505,3 +3505,131 @@ TEST_F(ChapterHtmlSlimParserTest, AutoFitLineSpacingPreservesBlockAndInlineImage
     }
   }
 }
+
+struct LaidOutPage {
+  uint32_t offset;
+  std::string content;
+  bool operator==(const LaidOutPage&) const = default;
+};
+
+bool locatorHides(const void* context, const char* tag, const char* classes, const char* style) {
+  const auto& css = *static_cast<const CssParser*>(context);
+  return css.resolveStyle(tag, classes).display == CssDisplay::None ||
+         CssParser::parseInlineStyle(style).display == CssDisplay::None;
+}
+
+// The passage shown while a long chapter is laid out must look like the pages it is replaced by.
+TEST_F(ChapterHtmlSlimParserTest, PassageMatchesFullLayoutWithTheSamePageBreak) {
+  cssParser.rulesBySelector_["p"] = CssParser::parseInlineStyle("margin-top: 6px; margin-bottom: 9px");
+  cssParser.rulesBySelector_[".quote"] = CssParser::parseInlineStyle("margin: 20px 30px; text-align: right");
+  cssParser.rulesBySelector_[".box"] = CssParser::parseInlineStyle("border: 2px solid; padding: 8px");
+  cssParser.rulesBySelector_[".gone"] = CssParser::parseInlineStyle("display: none");
+  renderer.textAdvancePerChar = 10;
+  const auto words = [](const int seed, const int count) {
+    std::string text;
+    for (int i = 0; i < count; ++i) text += (i ? " w" : "w") + std::to_string(seed * 1000 + i);
+    return text;
+  };
+  std::string html =
+      "<?xml version=\"1.0\"?>\n<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" "
+      "\"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">\n"
+      "<html><head><title>Not counted</title></head>\n<body class=\"b\">\n";
+  for (int i = 0; i < 160; ++i) {
+    const std::string plain = "<p>" + words(i, 20 + i * 7 % 60);
+    switch (i % 11) {
+      case 1:
+        html += plain + " &nbsp;&mdash;caf\u00e9 <i>slanted</i></p>\n";
+        break;
+      case 2:
+        html += "<div class=\"quote\">\n" + plain + "</p>\n" + plain + "</p></div>\n";
+        break;
+      case 3:
+        html += "<h2>Title " + std::to_string(i) + "</h2>\n" + plain + "</p>\n";
+        break;
+      case 4:
+        html += "<div class=\"box\"><div>" + plain + "</p>\n" + plain + "</p></div></div>\n";
+        break;
+      case 5:
+        html += "<p class=\"gone\">hidden text</p><p hidden=\"\">hidden too</p><div>" + words(i, 5) + "</div>\n";
+        break;
+      case 6:
+        html += "<ul><li>" + plain + "</p></li><li>two</li></ul>\n";
+        break;
+      default:
+        html += plain + "</p>\n";
+    }
+  }
+  html += "</body></html>";
+  Storage.files[filepath] = html;
+
+  const auto layout = [&](const PassageStart* passage, const uint32_t breakAt) {
+    std::vector<LaidOutPage> pages;
+    const std::function<void(std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t, uint32_t)> collect =
+        [&](std::unique_ptr<Page> page, uint16_t, uint16_t, const uint32_t offset, uint32_t) {
+          LaidOutPage& out = pages.emplace_back(LaidOutPage{offset, ""});
+          for (const auto& element : page->elements) {
+            out.content += std::to_string(element->getTag()) + "@" + std::to_string(element->xPos) + "," +
+                           std::to_string(element->yPos);
+            if (element->getTag() == TAG_PageLine) {
+              const auto& block = static_cast<const PageLine&>(*element).getBlock();
+              for (int w = 0; w < static_cast<int>(block->wordCount()); ++w) {
+                out.content += std::string(" ") + block->visibleWordText(w);
+              }
+            }
+            out.content += "\n";
+          }
+        };
+    ChapterHtmlSlimParser session{epub,  filepath, renderer, 0,       1.0f, false, false, 0, 480, 800,     false,
+                                  false, false,    0,        collect, true, "",    "",    0, {},  nullptr, &cssParser};
+    if (passage) session.setPassage(*passage);
+    session.setPageBreakAt(breakAt);
+    EXPECT_TRUE(session.parseAndBuildPages());
+    return pages;
+  };
+
+  const auto plain = layout(nullptr, 0);
+  ASSERT_GT(plain.size(), 10u);
+  size_t found = 0;
+  for (uint32_t target = 100; target < plain.back().offset; target += 997) {
+    SCOPED_TRACE(target);
+    PassageLocator locator(target, locatorHides, &cssParser);
+    for (size_t at = 0; at < html.size() && !locator.done(); at += 100) {
+      const size_t len = std::min<size_t>(100, html.size() - at);
+      ASSERT_TRUE(locator.feed(html.data() + at, static_cast<int>(len), at + len == html.size()));
+    }
+    const PassageStart& start = locator.start();
+    ASSERT_NE(start.paragraphByte, 0u);
+    ASSERT_LE(start.visibleOffset, target);
+    ASSERT_EQ(html.compare(start.paragraphByte, 2, "<p"), 0);
+
+    const auto exact = layout(nullptr, start.paragraphByte);
+    const auto passage = layout(&start, 0);
+    const auto first = std::find_if(exact.begin(), exact.end(),
+                                    [&](const LaidOutPage& page) { return page.offset >= start.visibleOffset; });
+    ASSERT_EQ(static_cast<size_t>(exact.end() - first), passage.size());
+    for (size_t i = 0; i < passage.size(); ++i) {
+      ASSERT_EQ(first[i].offset, passage[i].offset) << "page " << i << "\nexact:\n"
+                                                    << first[i].content << "passage:\n"
+                                                    << passage[i].content;
+      ASSERT_EQ(first[i].content, passage[i].content) << "page " << i;
+    }
+    ++found;
+  }
+  EXPECT_GT(found, 30u);
+}
+
+TEST(PassageLocatorTest, SkipsParagraphsThatDependOnTheirSurroundings) {
+  const auto locate = [](const std::string& body, const uint32_t offset) {
+    PassageLocator locator(offset);
+    const std::string html = "<html><body>" + body + "</body></html>";
+    EXPECT_TRUE(locator.feed(html.data(), static_cast<int>(html.size()), true));
+    const uint32_t at = locator.start().paragraphByte;
+    return at == 0 ? std::string() : html.substr(at, html.find('<', at + 1) - at);
+  };
+  EXPECT_EQ(locate("<p>one</p><p>two</p><p>three</p>", 3), "<p>two");
+  EXPECT_EQ(locate("<p>one</p><p>two</p><p>three</p>", 5), "<p>two");
+  EXPECT_EQ(locate("<p>one</p><h2>t</h2><p>two</p>", 99), "<p>one");
+  EXPECT_EQ(locate("<p>one</p><ul><li><p>two</p></li></ul>", 99), "<p>one");
+  EXPECT_EQ(locate("<p>one</p><table><tr><td><p>two</p></td></tr></table>", 99), "<p>one");
+  EXPECT_EQ(locate("<div>no paragraphs</div>", 99), "");
+}

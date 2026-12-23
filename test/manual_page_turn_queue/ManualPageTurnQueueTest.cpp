@@ -157,3 +157,14 @@ TEST(ManualPageTurnQueue, ClearDiscardsPendingAndDispatchedTurns) {
   EXPECT_FALSE(queue.hasPending());
   EXPECT_FALSE(queue.hasDispatched());
 }
+
+TEST(ManualPageTurnQueue, ReportsWhereQueuedTurnsLead) {
+  ManualPageTurnQueue queue;
+  EXPECT_EQ(queue.pendingOffset(), 0);
+  queue.enqueue(next());
+  queue.enqueue(next());
+  EXPECT_EQ(queue.pendingOffset(), 2);
+  queue.clear();
+  queue.enqueue(previous());
+  EXPECT_EQ(queue.pendingOffset(), -1);
+}

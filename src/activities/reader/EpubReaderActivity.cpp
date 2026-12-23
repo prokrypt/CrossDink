@@ -1602,6 +1602,30 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
                                        !SETTINGS.removeReadBooksFromRecents);
 }
 
+// Draws a page of the passage shown while its chapter is laid out. No status bar: the page
+// number is not known yet. The panel runs the waveform while the layout goes on.
+void showPassagePage(GfxRenderer& renderer, const Page& page, const int fontId, const ReaderViewportLayout& layout) {
+  const GfxRenderer::TextDarknessScope darkness(renderer, SETTINGS.textDarkness);
+  std::optional<FontCacheManager::PrewarmScope> scope;
+  if (auto* fontCache = renderer.getFontCacheManager()) {
+    scope.emplace(*fontCache, FontCacheManager::PreparationPolicy::Normal);
+    page.renderText(renderer, fontId, layout.marginLeft, layout.marginTop);
+    scope->endScanAndPrewarm();
+  }
+  const bool foregroundBlack = ReaderUtils::readerForegroundBlack();
+  const int contentBottom = renderer.getScreenHeight() - layout.marginBottom;
+  renderer.clearScreen(ReaderUtils::readerBackgroundColor());
+  page.renderText(renderer, fontId, layout.marginLeft, layout.marginTop, foregroundBlack);
+  ReaderRuling{SETTINGS.ruledLines, layout.marginLeft, layout.viewportWidth, contentBottom, SETTINGS.lineHeightPercent}
+      .drawPage(renderer, page, fontId, layout.marginTop);
+  page.renderImagesWithPlaceholders(renderer, fontId, layout.marginLeft, layout.marginTop, foregroundBlack,
+                                    /*renderCachedImages=*/false);
+  drawPublisherPageMarkers(renderer, page, layout.marginTop, contentBottom, foregroundBlack);
+  renderer.setDeferFastRefresh(true);
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  renderer.setDeferFastRefresh(false);
+}
+
 }  // namespace
 
 EpubReaderActivity::BookReaderSettingsData EpubReaderActivity::readBookReaderSettings(const Epub& epub) {
@@ -7616,7 +7640,44 @@ void EpubReaderActivity::render(RenderLock&& lock) {
                                                           : ((spineBytes > BUILD_POPUP_BYTE_THRESHOLD && willInflate) ||
                                                              target > BUILD_POPUP_PAGE_THRESHOLD));
           }
-          if (showPopup) {
+          // A relayout deep in a chapter shows the text at the reading position first.
+          // shortcut: a partial keeps its own page breaks, so extending one still shows the popup.
+          SectionPassage passage;
+          bool passageReady = false;
+          int passagePage = -1;
+          const auto showPassage = [&]() {
+            // Turns made meanwhile stay queued and run after the layout; show where they lead.
+            const int page = std::clamp(passage.landing + pendingManualPageTurns.pendingOffset(), 0, passage.count - 1);
+            if (page == passagePage) return;
+            passagePage = page;
+            showPassagePage(renderer, *passage.pages[page], fontId, layout);
+            if (!renderer.fastTracksPanel()) pagesUntilFullRefresh = 1;  // see showIndexingPopup
+          };
+          if (showPopup && target > BUILD_POPUP_PAGE_THRESHOLD && !anchorJump && !willInflate && !reuseLoadedPartial &&
+              !pendingPageJump && !pendingReferenceUnitOffset && pendingRelayoutReposition && cachedVisibleTextOffset &&
+              cachedSpineIndex == currentSpineIndex) {
+            [[maybe_unused]] const unsigned long passageStartMs = millis();
+            SectionBuildOptions passageOptions;
+            passageOptions.cancelContext = this;
+            passageOptions.shouldCancel = [](void* self) {
+              return static_cast<EpubReaderActivity*>(self)->sectionBuildCancelRequested.load(
+                  std::memory_order_relaxed);
+            };
+            const auto passageSection =
+                makeUniqueNoThrow<Section>(epub, currentSpineIndex, renderer, (cacheSuffix + ".passage").c_str());
+            if (passageSection) {
+              GfxRenderer::FrameBufferLoan loan(renderer);
+              passageReady = passageSection->layoutPassage(spec, *cachedVisibleTextOffset, passageOptions, passage);
+            }
+            if (passageReady) {
+              openingFeedback.finish();
+              showPassage();
+              buildOptions.pageBreakAt = passage.startByte;
+              LOG_DBG("ERS", "Passage at offset %lu shown after %lums",
+                      static_cast<unsigned long>(*cachedVisibleTextOffset), millis() - passageStartMs);
+            }
+          }
+          if (showPopup && !passageReady && !sectionBuildCancelRequested.load(std::memory_order_relaxed)) {
             showIndexingPopup();
           }
           buildPopupPending = !showPopup;
@@ -7646,6 +7707,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
               if (buildPopupPending && millis() - buildStartMs >= BUILD_POPUP_DEADLINE_MS) {
                 showBuildPopup();
               }
+              if (passageReady) showPassage();
               if (!section->buildSomeMore(INTERACTIVE_BUILD_PAGES_PER_CHUNK)) {
                 LOG_ERR("ERS", "Failed during incremental section build");
                 buildFailed = true;

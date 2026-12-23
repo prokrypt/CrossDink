@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,6 +26,7 @@
 #include "Epub/css/CssParser.h"
 #include "Epub/css/CssStyle.h"
 #include "Epub/tables/CompactTableLayout.h"
+#include "PassageLocator.h"
 
 class HtmlInflateStream;
 
@@ -145,6 +147,12 @@ class ChapterHtmlSlimParser {
   // block enclosing the anchor rather than at the anchor itself. 0 means "no block located".
   uint32_t previewStartOrdinal = 0;
   uint32_t previewElementOrdinal = 0;
+  // Lay out from this paragraph on instead of the chapter start (see setPassage()).
+  std::optional<PassageStart> passage_;
+  bool feedPassagePrefix();
+  // File position minus expat's byte index; they differ only in a passage.
+  int32_t inputByteShift_ = 0;
+  uint32_t pageBreakAt_ = 0;
   bool malformedMarkupTruncated = false;
   bool htmlEnded_ = false;
   bool syntheticCharacterData = false;
@@ -488,6 +496,11 @@ class ChapterHtmlSlimParser {
   // One bounded slice of a deferred prewarm; false when none is pending.
   bool prewarmSectionAdvanceStep();
   void setPublisherFonts(PublisherFonts mode) { publisherFonts = mode; }
+  // Lay out only from `start` on, as if a page began there. Set before beginParse().
+  void setPassage(const PassageStart& start) { passage_ = start; }
+  // File position of a paragraph tag that must start a page, so a full layout matches a
+  // passage already shown; 0 for none.
+  void setPageBreakAt(uint32_t position) { pageBreakAt_ = position; }
   bool beginParse();
   ParseStatus parseStep();
   bool finishParse();  // flush the trailing page and tear down; returns true

@@ -83,6 +83,12 @@ class ManualPageTurnQueue {
     return hasDispatchedTurn && dispatchedTurn.isForward != isForward;
   }
 
+  // Pages the queued turns will move by: forward is positive.
+  int pendingOffset() const {
+    const int pendingCount = count.load(std::memory_order_acquire);
+    return turns[0].isForward ? pendingCount : -pendingCount;
+  }
+
   size_t size() const { return count.load(std::memory_order_acquire); }
 
  private:

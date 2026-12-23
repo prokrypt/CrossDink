@@ -2,6 +2,8 @@ add_executable(SectionPersistenceTest
   SectionPersistenceTest.cpp
   SectionPersistenceLinkStubs.cpp
   ${REPO_ROOT}/lib/Epub/Epub/Section.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/PassageLocator.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/htmlEntities.cpp
 )
 
 target_include_directories(SectionPersistenceTest PRIVATE
