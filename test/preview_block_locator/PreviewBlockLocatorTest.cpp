@@ -58,6 +58,45 @@ TEST(PreviewBlockLocatorTest, InlineAnchorResolvesToEnclosingParagraph) {
   EXPECT_EQ(locate(kLotrNote, "aEU6"), kLotrParagraphOrdinal);
 }
 
+TEST(PreviewBlockLocatorTest, LegacyNamedEndnoteResolvesToItsOwnParagraph) {
+  const std::string xml =
+      R"(<html><body><div id="edn1"><p><a name="_edn1" href="chapter.xhtml#ref1">1</a>First</p></div>)"
+      R"(<div id="edn2"><p><a href="chapter.xhtml#ref2" name="_edn2">2</a>Second</p></div></body></html>)";
+  EXPECT_EQ(locate(xml, "_edn1"), 4u);
+  EXPECT_EQ(locate(xml, "_edn2"), 7u);
+  EXPECT_EQ(locate(xml, "edn2"), 6u);
+}
+
+TEST(PreviewBlockLocatorTest, LegacyNameCountsBesideAnIdAndOnlyOnAnchors) {
+  const std::string xml = R"(<html><body><p name="note"><a id="modern" name="legacy">note</a></p></body></html>)";
+  EXPECT_EQ(locate(xml, "modern"), 3u);
+  EXPECT_EQ(locate(xml, "legacy"), 3u);
+  EXPECT_EQ(locate(xml, "note"), 0u);
+}
+
+TEST(PreviewBlockLocatorTest, LaterEndnotesStartAtTheirOwnAside) {
+  std::string xml = R"(<html xmlns:epub="http://www.idpf.org/2007/ops"><body><section epub:type="endnotes"><div>)";
+  for (int i = 1; i <= 120; ++i) {
+    xml +=
+        "<aside epub:type=\"endnote\" id=\"fn" + std::to_string(i) + "\"><p>Note " + std::to_string(i) + "</p></aside>";
+  }
+  xml += "</div></section></body></html>";
+  // There are four wrappers, then two elements per note.
+  for (const unsigned note : {4u, 50u, 120u}) {
+    const std::string id = "fn" + std::to_string(note);
+    EXPECT_EQ(locate(xml, id.c_str()), 5u + (note - 1) * 2);
+  }
+}
+
+TEST(PreviewBlockLocatorTest, InlineAnchorKeepsItsParagraphOrAsideLeadIn) {
+  const std::string xml =
+      R"(<html><body><div><aside>Leading text <span id="direct"/><p>Paragraph lead <span id="inline"/></p></aside>)"
+      R"(<span id="after"/></div></body></html>)";
+  EXPECT_EQ(locate(xml, "direct"), 4u);
+  EXPECT_EQ(locate(xml, "inline"), 6u);
+  EXPECT_EQ(locate(xml, "after"), 3u);
+}
+
 TEST(PreviewBlockLocatorTest, BlockAnchorResolvesToItself) {
   // A note whose id is already on the block must not widen outwards to the enclosing <div>.
   const std::string xml = R"(<html><body><div><p>before</p><p id="note">target</p></div></body></html>)";

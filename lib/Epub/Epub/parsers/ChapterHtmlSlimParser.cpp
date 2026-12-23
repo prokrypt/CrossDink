@@ -37,6 +37,7 @@
 #include "Epub/converters/ImageToFramebufferDecoder.h"
 #include "Epub/htmlEntities.h"
 #include "Epub/tables/TableColumnLayout.h"
+#include "NavigationAnchorAttributes.h"
 #include "PreviewBlockLocator.h"
 
 // Minimum file size (in bytes) to show indexing popup - smaller chapters don't benefit from it
@@ -1294,7 +1295,7 @@ void ChapterHtmlSlimParser::locatePreviewBlockStart() {
           previewStartOrdinal);
 }
 
-bool ChapterHtmlSlimParser::handlePreviewScanStart(const XML_Char** atts) {
+bool ChapterHtmlSlimParser::handlePreviewScanStart(const XML_Char* name, const XML_Char** atts) {
   previewElementOrdinal += 1;
   if (previewStartOrdinal != 0 && previewElementOrdinal == previewStartOrdinal) {
     startPreviewAtAnchor();
@@ -1303,8 +1304,7 @@ bool ChapterHtmlSlimParser::handlePreviewScanStart(const XML_Char** atts) {
 
   // Fallback for when no block was located, and a safety net in case the two passes disagree on
   // element ordinals: starting at the anchor is the pre-existing behaviour.
-  const char* idValue = getAttribute(atts, "id");
-  if (!idValue || strcmp(idValue, previewAnchor.c_str()) != 0) {
+  if (!navigationAnchorAttributes(name, atts).matches(previewAnchor.c_str())) {
     depth += 1;
     return true;
   }
@@ -2713,7 +2713,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
   }
 
   if (self->isScanningForPreviewAnchor()) {
-    if (self->handlePreviewScanStart(atts)) {
+    if (self->handlePreviewScanStart(name, atts)) {
       return;
     }
   }
@@ -2752,7 +2752,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
 
   // Borrow parser-owned attribute bytes during this callback; copy only when
   // storing an ancestor/id beyond the current element start.
-  const char* rawId = getAttribute(atts, "id");
+  const auto navigationAnchors = navigationAnchorAttributes(name, atts);
+  const char* rawId = navigationAnchors.id;
+  const char* rawAnchor = navigationAnchors.primary();
   const std::string_view idAttr = rawId ? rawId : "";
   std::string_view classAttr;
   std::string_view styleAttr;
@@ -2841,9 +2843,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
   }
 
   const bool isTocAnchor =
-      rawId && std::find(self->tocAnchors.begin(), self->tocAnchors.end(), rawId) != self->tocAnchors.end();
-  if (rawId &&
-      !(self->isPreviewBuild() && self->previewAnchorFound && strcmp(rawId, self->previewAnchor.c_str()) == 0)) {
+      rawAnchor && std::find(self->tocAnchors.begin(), self->tocAnchors.end(), rawAnchor) != self->tocAnchors.end();
+  if (rawAnchor &&
+      !(self->isPreviewBuild() && self->previewAnchorFound && strcmp(rawAnchor, self->previewAnchor.c_str()) == 0)) {
     // Defer both anchor recording and TOC page breaks until startNewTextBlock,
     // after the previous block is flushed to pages via makePages().
     if (isTocAnchor || (!isNonNavigableInlineElement(name) && self->anchorData.size() < MAX_ANCHORS_PER_CHAPTER)) {
@@ -2853,7 +2855,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       if (previousAnchorShouldBeRecorded && !self->pendingAnchorId.empty()) {
         self->flushPendingAnchor();
       }
-      self->pendingAnchorId = rawId;
+      self->pendingAnchorId = rawAnchor;
       self->pendingAnchorFromInlineA = !isTocAnchor && strcmp(name, "a") == 0;
 
       // A chapter's TOC target is sometimes an empty inline <a id> tucked *inside* an

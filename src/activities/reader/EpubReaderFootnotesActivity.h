@@ -26,7 +26,7 @@ class EpubReaderFootnotesActivity final : public Activity {
   bool allowPowerAsConfirmInReaderMode() const override { return true; }
 
  private:
-  const std::vector<FootnoteEntry>& footnotes;
+  const std::vector<FootnoteEntry> footnotes;
   int selectedIndex = 0;
   ButtonNavigator buttonNavigator;
   using UiApp = UiAppList;
