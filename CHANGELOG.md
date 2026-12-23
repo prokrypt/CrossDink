@@ -409,6 +409,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Each EPUB chapter uses only the stylesheets it links, so styles no longer leak from one chapter into another. Chapters lay out again on first open.
 - Long labels in the reader menu no longer run under their ON/OFF switch at large UI sizes.
 - Ruled Lines keep their room for accents and descenders when a chapter is laid out page by page on first open.
+- SD fonts converted with the `cjk` preset include enclosed characters such as ㈱, ㉑ and ㋐ when the source font has them.
+- Small caps in EPUBs have smooth edges when text anti-aliasing is on.
 
 ### Added
 
