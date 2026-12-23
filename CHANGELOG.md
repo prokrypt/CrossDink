@@ -412,6 +412,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Ruled Lines keep their room for accents and descenders when a chapter is laid out page by page on first open.
 - SD fonts converted with the `cjk` preset include enclosed characters such as ㈱, ㉑ and ㋐ when the source font has them.
 - Small caps in EPUBs have smooth edges when text anti-aliasing is on.
+- EPUB footnotes open at the selected note, also when many notes share one section, when the note's mark is missing from the page index, and in books converted from older HTML. Links to a chapter are no longer listed as footnotes, and a heading that links back to the book's contents opens it with a way back to your page. On touch readers the Footnotes picker outlines every note you can tap.
 
 ### Added
 
