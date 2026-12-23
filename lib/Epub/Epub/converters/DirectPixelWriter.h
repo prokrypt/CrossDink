@@ -5,6 +5,8 @@
 #include <HalDisplay.h>
 #include <stdint.h>
 
+#include <algorithm>
+
 // Direct framebuffer writer that eliminates per-pixel overhead from the image
 // rendering hot path.  Pre-computes orientation transform as linear coefficients
 // and caches render-mode state so the inner loop is: one multiply, one add,
@@ -165,6 +167,68 @@ struct DirectPixelWriter {
     } else {
       fb[byteIndex] |= bitMask;  // Set bit (draw white)
     }
+  }
+
+  // Draws packed rows (2-bit levels, 4 per byte, MSB first) with the same rules
+  // as writePixel(): columns [x0, x1) of `rowCount` rows, where column 0 is at
+  // logicalX0 and the first row at logicalY. Portrait only: eight rows there
+  // share one framebuffer byte per column, so it is written once instead of
+  // eight times. Returns false, drawing nothing, when writePixel() must be used.
+  bool writePackedRows(const uint8_t* rows, const int bytesPerRow, const int rowCount, const int x0, const int x1,
+                       const int logicalX0, const int logicalY) const {
+    if (phyXStepX != 0 || levelLsb ||
+        (mode != GfxRenderer::BW && mode != GfxRenderer::GRAYSCALE_LSB && mode != GfxRenderer::GRAYSCALE_MSB))
+      return false;
+    constexpr uint32_t PIXELS = 0x55555555;  // one bit per 2-bit pixel
+    const bool bw = mode == GfxRenderer::BW;
+    const bool replace = !bw && absoluteGray;  // absolute gray planes also write black
+    for (int row = 0; row < rowCount;) {
+      const int phyX = phyXBase + (logicalY + row) * phyXStepY;
+      const int firstBit = 7 - (phyX & 7);
+      const int count = std::min(rowCount - row, phyXStepY > 0 ? firstBit + 1 : 8 - firstBit);
+      uint8_t written = 0;
+      for (int i = 0; i < count; ++i) written |= 1u << (firstBit - i * phyXStepY);
+
+      for (int x = x0; x < x1;) {
+        // Four pixels of up to eight rows; the byte of the row drawn at bit b
+        // goes to byte b of tile[1]:tile[0].
+        uint32_t tile[2] = {0, 0};
+        const uint8_t* source = rows + static_cast<size_t>(row) * bytesPerRow + (x >> 2);
+        for (int i = 0; i < count; ++i, source += bytesPerRow) {
+          const int bit = firstBit - i * phyXStepY;
+          tile[bit >> 2] |= static_cast<uint32_t>(*source) << ((bit & 3) * 8);
+        }
+        for (uint32_t& levels : tile) {
+          const uint32_t low = levels & PIXELS;
+          const uint32_t high = (levels >> 1) & PIXELS;
+          if (bw)
+            levels = (bwImages == BW_IMAGES_BW ? high : low & high) ^ PIXELS;  // black pixels
+          else if (absoluteGray)
+            levels = mode == GfxRenderer::GRAYSCALE_MSB ? high : low;  // white pixels
+          else
+            levels = mode == GfxRenderer::GRAYSCALE_MSB ? low ^ high : low & ~high;  // overlay pixels
+        }
+        const int end = std::min(x1, (x | 3) + 1);
+        for (; x < end; ++x) {
+          const int shift = 6 - (x & 3) * 2;
+          // Gathers bits 0, 8, 16 and 24 of each word into one nibble.
+          const auto nibble = [shift](const uint32_t word) {
+            return (((word >> shift) & 0x01010101U) * 0x10204080U) >> 28;
+          };
+          const uint8_t bits = static_cast<uint8_t>(nibble(tile[1]) << 4 | nibble(tile[0])) & written;
+          if (!replace && !bits) continue;
+          const int sy = phyYBase + (logicalX0 + x) * phyYStepX - originY;
+          if (static_cast<unsigned>(sy) >= static_cast<unsigned>(clipRows)) continue;
+          uint8_t& target = fb[sy * displayWidthBytes + (phyX >> 3)];
+          if (bw)
+            target &= ~bits;
+          else
+            target = (replace ? target & ~written : target) | bits;
+        }
+      }
+      row += count;
+    }
+    return true;
   }
 
  private:

@@ -314,6 +314,10 @@ bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint
   BwDiffuser bw(renderer, cachedWidth);
   DirectPixelWriter pw;
   pw.init(renderer);
+  if (!bw.on && pw.writePackedRows(pixels + static_cast<size_t>(clip.y0) * bytesPerRow, bytesPerRow, clip.y1 - clip.y0,
+                                   clip.x0, clip.x1, x, y + clip.y0)) {
+    return true;
+  }
   for (int row = clip.y0; row < clip.y1; ++row) {
     const uint8_t* rowBuffer = pixels + static_cast<size_t>(row) * bytesPerRow;
     pw.beginRow(y + row);
@@ -431,6 +435,11 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
       }
       rowsInBuffer = toRead;
       bufferRow = 0;
+      if (!bw.on && pw.writePackedRows(readBuffer, bytesPerRowInt, toRead, clip.x0, clip.x1, x, y + row)) {
+        row += toRead - 1;
+        bufferRow = rowsInBuffer;
+        continue;
+      }
     }
 
     const uint8_t* rowBuffer = readBuffer + (size_t)bufferRow * bytesPerRowInt;
