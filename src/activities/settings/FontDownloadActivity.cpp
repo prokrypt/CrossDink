@@ -1090,7 +1090,7 @@ void FontDownloadActivity::buildListScreen(UiApp::ScreenType& screen) {
   }
 
   const int listSize = listItemCount();
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.rowProvider = &FontDownloadActivity::provideRow;
   props.rowProviderCtx = this;
   props.count = static_cast<uint16_t>(listSize);

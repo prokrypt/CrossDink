@@ -1198,7 +1198,7 @@ void GoodiesActivity::buildListScreen(UiApp::ScreenType& screen) {
   }
 
   const int count = static_cast<int>(rowItems.size());
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = rowItems.data();
   props.count = static_cast<uint16_t>(count);
   props.selectedIndex = static_cast<int16_t>(selectedIndex);

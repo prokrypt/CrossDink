@@ -351,7 +351,7 @@ void OpdsServerListActivity::buildListScreen(UiApp::ScreenType& screen) {
     items.push_back(folder);
   }
 
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.items = items.data();
   props.count = static_cast<uint16_t>(items.size());
   props.selectedIndex = static_cast<int16_t>(selectedIndex);

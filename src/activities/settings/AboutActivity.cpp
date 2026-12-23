@@ -266,7 +266,7 @@ void AboutActivity::aboutScreen(UiApp::ScreenType& screen, void* user) {
                                       static_cast<int16_t>(std::max<int>(0, safe.bottom() - (hints.y + hints.height))),
                                       static_cast<int16_t>(std::max<int>(0, hints.x - safe.x))});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
-  fui::ListProps props;
+  auto props = makeUiListProps();
   props.count = RowCount;
   props.rowProvider = &AboutActivity::provideRow;
   props.rowProviderCtx = &self;
