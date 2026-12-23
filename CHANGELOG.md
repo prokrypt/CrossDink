@@ -396,6 +396,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Per-book reader settings survive going back to an older build. The Dark Mode schedule no longer flips back for the hour that repeats when daylight saving ends, a dictionary folder that cannot be read no longer hides the others, leftover dictionary files are cleaned up, resized sleep images are kept on the Sticky instead of being resized at every sleep, and listing books over USB no longer copies CrossInk data.
 - Cover Grid Home and theme pack Homes show the covers of TXT and Markdown books again.
 - When a firmware update does not start and the previous firmware comes back, the device says so once. The crash report names the firmware that crashed and what the other firmware slot holds, and marks log lines left from an earlier crash. Pressing a key while a new firmware goes to sleep for the first time no longer brings the old one back.
+- Page Overlay sleep screens in Night Mode show PNG pictures in their own colors and with gray levels, not as a negative. Page Overlay without a picture goes to sleep sooner in Night Mode. Pages prepared ahead use the current font after a font change from the reader menu. Sync no longer sends book details to a custom server unless you turn that on.
 
 ### Added
 
