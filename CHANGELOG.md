@@ -110,6 +110,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - UI languages Azerbaijani, Bosnian, Bulgarian, Estonian, Indonesian, Norwegian and Persian. Persian uses the right-to-left layout.
 - Sync reading positions through a USB-connected computer, with no Wi-Fi on the reader. Works from Home and from an open EPUB, which is saved, closed and reopened. The computer needs an app that supports it, such as Inky.
 - Auto-fit Line Spacing (off by default) spreads the small gap at the bottom of a full EPUB or TXT page over its lines, with the same page breaks. It can be set globally and per book.
+- Status bars that are not centered can draw a separator (bullet, dash, pipe or middle dot) between neighboring items, set per bar on the device and in web settings.
+- The frontlight drawer shows the part name in front of a nested chapter title.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
@@ -413,6 +415,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - SD fonts converted with the `cjk` preset include enclosed characters such as ㈱, ㉑ and ㋐ when the source font has them.
 - Small caps in EPUBs have smooth edges when text anti-aliasing is on.
 - EPUB footnotes open at the selected note, also when many notes share one section, when the note's mark is missing from the page index, and in books converted from older HTML. Links to a chapter are no longer listed as footnotes, and a heading that links back to the book's contents opens it with a way back to your page. On touch readers the Footnotes picker outlines every note you can tap.
+- Book progress shows 100% only on the last page of an EPUB, and the reader, Home and the statistics count the shown page the same way.
+- Books moved to the Read folder from the End of Book screen are also marked as finished.
 
 ### Added
 
