@@ -106,10 +106,12 @@ void HomeCoverSlots::refreshPaths() {
 void HomeCoverSlots::refreshPath(const size_t index) {
   if (index >= books->size() || index >= paths.size()) return;
   cache.invalidate(index);
-  paths[index] = widths[index] > 0 && heights[index] > 0
-                     ? coverGridThumbnailPath(UITheme::getCoverThumbPath((*books)[index].coverBmpPath, widths[index],
-                                                                         heights[index], false))
-                     : std::string();
+  paths[index].clear();
+  if (widths[index] <= 0 || heights[index] <= 0) return;
+  const std::string& stored = (*books)[index].coverBmpPath;
+  paths[index] = UITheme::getCoverThumbPath(stored, widths[index], heights[index], false);
+  // TXT and Markdown books store one cover file instead of a thumb per size; it has no grid version.
+  if (paths[index] != stored) paths[index] = coverGridThumbnailPath(std::move(paths[index]));
 }
 
 int HomeCoverSlots::widthFor(const size_t index) const {
