@@ -32,7 +32,6 @@
 #include "RecentBooksStore.h"
 #include "XtcReaderChapterSelectionActivity.h"
 #include "XtcReaderNavigation.h"
-#include "activities/boot_sleep/SleepCoverAssets.h"
 #include "activities/home/FileBrowserActionActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/HomeCoverThumbs.h"
@@ -129,7 +128,7 @@ void XtcReaderActivity::onEnter() {
   // Load saved progress
   loadProgress();
 
-  ReaderExitSave::flushStats();  // held exit stats land first, so this session's saves supersede them
+  // Held exit stats are read from RAM here and written by finishOpenTail().
   stats = BookReadingStats::load(xtc->getCachePath());
   globalStats = GlobalReadingStats::load();
   bookStatsEnabled = BookStatsTracking::isBookEnabled(xtc->getCachePath());
@@ -140,21 +139,26 @@ void XtcReaderActivity::onEnter() {
   dailyReadingSession.reset();
   readingSessionDates.reset();
 
-  // Save current XTC as last opened book and add to recent books
+  // Save current XTC as last opened book; recent books and covers wait for the first page.
   APP_STATE.openEpubPath = xtc->getPath();
   APP_STATE.saveToFile();
-  if (!skipRecentBookUpdateOnEntry) {
-    RECENT_BOOKS.addOrUpdateBook(xtc->getPath(), xtc->getTitle(), xtc->getAuthor(), xtc->getThumbBmpPath());
-  }
-  showOpeningFeedback();
-  SleepCoverAssets::prepareXtc(*xtc);
-
   showOpeningFeedback();
   // Trigger first update
   requestUpdate();
 }
 
+void XtcReaderActivity::finishOpenTail() {
+  if (!openTailPending || !xtc) return;
+  openTailPending = false;
+  ReaderExitSave::flushStats();  // before this session's saves, which supersede them
+  if (!skipRecentBookUpdateOnEntry) {
+    RECENT_BOOKS.addOrUpdateBook(xtc->getPath(), xtc->getTitle(), xtc->getAuthor(), xtc->getThumbBmpPath());
+  }
+}
+
 void XtcReaderActivity::onExit() {
+  finishOpenTail();      // closed before the first loop()
+  sleepCovers.finish();  // it may be writing a thumbnail made below
   mappedInput.setReaderTouchscreenOverride(false);
   Activity::onExit();
 
@@ -238,6 +242,10 @@ void XtcReaderActivity::loop() {
   pluginEvents.pollWhenIdle(getCurrentBookPath());
   if (!xtc) {
     return;
+  }
+  if (firstPageShown || currentPage >= xtc->getPageCount()) {  // or opened on the end screen
+    finishOpenTail();
+    sleepCovers.poll(xtc->getPath(), pageShownAtMs);
   }
   syncStatsTrackingState();
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
@@ -832,6 +840,7 @@ void XtcReaderActivity::setBookCompleted(const bool isCompleted) {
     return;
   }
 
+  ReaderExitSave::flushStats();  // held stats from the last close land first
   stats.setCompleted(isCompleted);
 
   const bool saved = stats.save(xtc->getCachePath());
@@ -1007,6 +1016,7 @@ void XtcReaderActivity::deleteBookStats() {
           bool statsDeleted = false;
           {
             RenderLock lock(*this);
+            ReaderExitSave::flushStats();  // held stats from the last close land first
             statsDeleted = BookReadingStats::remove(xtc->getCachePath());
             if (statsDeleted) {
               resetCurrentBookStatsAfterDelete();
@@ -1032,6 +1042,7 @@ void XtcReaderActivity::deleteBookCache() {
           bool cacheDeleted = false;
           {
             RenderLock lock(*this);
+            sleepCovers.finish();
             stats.save(xtc->getCachePath());
             cacheDeleted = clearBookCachePreservingUserState(xtc->getPath());
             xtc->setupCacheDir();

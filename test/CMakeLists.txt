@@ -198,3 +198,4 @@ add_test(NAME SharedBuiltinFontTables
 add_subdirectory(clipping_sync)
 add_subdirectory(xtc_parser)
 add_subdirectory(book_metadata_build)
+add_subdirectory(txt_page_index)

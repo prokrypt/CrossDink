@@ -9,7 +9,9 @@
 #include "PluginReaderEvents.h"
 #include "ReaderButtonShortcuts.h"
 #include "ReaderProgressSaveDebouncer.h"
+#include "TxtPageIndex.h"
 #include "activities/Activity.h"
+#include "activities/boot_sleep/SleepCoverAssets.h"
 #include "components/OptionPopup.h"
 #if CROSSDINK_APP_CAP_TOUCH
 #include "activities/reader/ReaderPinchGesture.h"
@@ -37,7 +39,7 @@ class TxtReaderActivity final : public Activity {
 #endif
 
   // Streaming text reader - stores file offsets for each page
-  std::vector<size_t> pageOffsets;  // File offset for start of each page
+  TxtPageIndex pageIndex;
   struct PageLine {
     std::string text;
     RuledLineLayout row;
@@ -46,6 +48,14 @@ class TxtReaderActivity final : public Activity {
   int linesPerPage = 0;
   int viewportWidth = 0;
   bool initialized = false;
+  // Pages past the shown one are measured one at a time while the loop is idle.
+  std::unique_ptr<uint8_t[]> indexScratch;
+  size_t nextPartialSavePages = 0;
+  bool indexPaused = false;       // a read failed; the next page drawn at the end of the index resumes it
+  bool indexSavePending = false;  // written by the idle loop, not by the draw that finished it
+  bool staleIndexFile = false;    // index.bin is missing or of another layout
+  bool resumeFailed = false;      // the saved position could not be read: it must not be overwritten
+  bool pageReadFailed = false;
 
   // Cached settings for cache validation (different fonts/margins require re-indexing)
   int8_t cachedCharacterSpacing = 0;
@@ -72,8 +82,17 @@ class TxtReaderActivity final : public Activity {
                                   std::vector<PageLine>* outLines, int8_t characterSpacing, int ruledViewportHeight,
                                   int requestedHeight);
   bool loadPageAtOffset(size_t offset, std::vector<PageLine>* outLines, size_t& nextOffset, uint8_t* scratch = nullptr);
-  void buildPageIndex();
-  bool loadPageIndexCache();
+  void addPageBoundary(size_t next);
+  // Measures pages until throughOffset is covered, at most maxPages. RenderLock held.
+  void extendIndex(size_t throughOffset, size_t maxPages);
+  bool hasIndexWork() const {
+    return initialized && (staleIndexFile || indexSavePending || (!pageIndex.complete && !indexPaused));
+  }
+  void indexWhenIdle();
+  void turnPage(bool forward);
+  void discardLayout();
+  void updateRecentBookEntry();
+  bool loadPageIndexCache(const char* name);
   void savePageIndexCache() const;
   uint32_t pageFileOffset(int page) const;
   bool saveProgress(int page, bool hold = false);
@@ -101,6 +120,9 @@ class TxtReaderActivity final : public Activity {
 
   BookLoadingFeedback openingFeedback;
   bool firstPageShown = false;  // Ghost Busters run on the first one after opening
+  bool recentsPending = true;   // recent books wait for the first page
+  uint32_t pageShownAtMs = 0;
+  SleepCoverAssets::BackgroundPreparation sleepCovers;
   bool showOpeningFeedback() {
     if (!openingFeedback.showIfDue(renderer)) return false;
     pagesUntilFullRefresh = 0;
@@ -119,6 +141,7 @@ class TxtReaderActivity final : public Activity {
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override {
+    sleepCovers.finish();
     if (!flushQueuedProgress()) LOG_ERR("PEVT", "Reader progress save failed before sleep");
     pluginEvents.poll(getCurrentBookPath());
     pluginEvents.flush(getCurrentBookPath());
@@ -129,6 +152,7 @@ class TxtReaderActivity final : public Activity {
     renderer.setSmoothGray(SETTINGS.textAntiAliasing == CrossPointSettings::TEXT_AA_SMOOTH);  // see EpubReaderActivity
   }
   void loop() override;
+  bool skipLoopDelay() override { return firstPageShown && hasIndexWork() && !quickActionsPopup.isActive(); }
   void render(RenderLock&&) override;
   bool handleTwoFingerSwipeAction(CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) override;
   bool handleTwoFingerRotation(bool clockwise) override;

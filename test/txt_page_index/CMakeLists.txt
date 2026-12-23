@@ -1,0 +1,4 @@
+add_executable(TxtPageIndexTest TxtPageIndexTest.cpp)
+target_link_libraries(TxtPageIndexTest PRIVATE crosspoint_test_common GTest::gtest_main)
+target_include_directories(TxtPageIndexTest PRIVATE ${REPO_ROOT}/src/activities/reader)
+gtest_discover_tests(TxtPageIndexTest)

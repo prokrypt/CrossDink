@@ -1,8 +1,12 @@
 #include "SleepCoverAssets.h"
 
+#include <Arduino.h>
 #include <Epub.h>
 #include <FsHelpers.h>
+#include <HalPowerManager.h>
 #include <HalStorage.h>
+#include <Knobs.h>
+#include <Logging.h>
 #include <Txt.h>
 #include <Xtc.h>
 
@@ -14,6 +18,8 @@
 #include "components/themes/minimal/MinimalTheme.h"
 
 namespace {
+
+KNOB_ALIAS(START_IDLE_MS, homeThumbIdleMs);  // as the EPUB reader's Home cover thumb
 
 constexpr int kMinimalSleepCoverHeight = MinimalMetrics::homeCoverImageHeight;
 constexpr int kMinimalSleepCoverWidth = MinimalMetrics::homeCoverImageWidth;
@@ -38,10 +44,6 @@ bool fileExists(const std::string& path) { return !path.empty() && Storage.exist
 
 int readerFontIdForRenderer(const GfxRenderer* renderer) { return renderer ? SETTINGS.getReaderFontId() : 0; }
 
-}  // namespace
-
-namespace SleepCoverAssets {
-
 bool prepareXtc(const Xtc& xtc) {
   bool success = true;
   if (shouldPrepareFullCover()) {
@@ -65,6 +67,45 @@ bool prepareTxt(const Txt& txt) {
     return true;
   }
   return txt.generateCoverBmp();
+}
+
+}  // namespace
+
+namespace SleepCoverAssets {
+
+bool BackgroundPreparation::poll(const std::string& path, const uint32_t pageShownAtMs) {
+  if (!attempted && pageShownAtMs != 0 && millis() - pageShownAtMs >= START_IDLE_MS) {
+    attempted = true;
+    if (shouldPrepareFullCover() || shouldPrepareMinimalCover() || shouldPrepareDashboardCover()) {
+      bookPath = path;
+      powerManager.beginBackgroundWork();
+      // The stack goes to PSRAM (SD only, no flash). Without a worker the sleep screen makes the cover.
+      uncollected = task.start(run, this, 12288, "SleepCovers", /*uiCore=*/false, WorkerTask::Stack::Psram);
+      if (!uncollected) {
+        powerManager.endBackgroundWork();
+        LOG_ERR("SLP", "Cannot start sleep cover worker");
+      }
+    }
+  }
+  return uncollected && !task.running() && finish();
+}
+
+bool BackgroundPreparation::finish() {
+  if (!uncollected) return false;
+  uncollected = false;
+  task.join();
+  return true;
+}
+
+void BackgroundPreparation::run(void* self) {
+  const std::string& path = static_cast<BackgroundPreparation*>(self)->bookPath;
+  if (FsHelpers::hasXtcExtension(path)) {
+    Xtc xtc(path, "/.crossdink");
+    if (xtc.load()) prepareXtc(xtc);
+  } else {
+    prepareTxt(Txt(path, "/.crossdink"));
+  }
+  powerManager.endBackgroundWork();
 }
 
 bool prepareFullCoverForPath(const std::string& bookPath, const bool cropped, const GfxRenderer* renderer,

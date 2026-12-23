@@ -24,6 +24,7 @@
 #include "ReadingSessionJournal.h"
 #include "ReadingSessionStats.h"
 #include "activities/Activity.h"
+#include "activities/boot_sleep/SleepCoverAssets.h"
 #include "components/OptionPopup.h"
 #include "util/ReaderBookProgress.h"
 
@@ -113,6 +114,9 @@ class XtcReaderActivity final : public Activity {
 
   BookLoadingFeedback openingFeedback;
   bool firstPageShown = false;  // Ghost Busters run on the first one after opening
+  bool openTailPending = true;  // work that waits for the first page
+  void finishOpenTail();
+  SleepCoverAssets::BackgroundPreparation sleepCovers;
   bool showOpeningFeedback() {
     if (!openingFeedback.showIfDue(renderer)) return false;
     pagesUntilFullRefresh = 0;
@@ -131,6 +135,7 @@ class XtcReaderActivity final : public Activity {
   void onEnter() override;
   void onExit() override;
   void prepareForSleep() override {
+    sleepCovers.finish();
     if (!flushQueuedProgress()) LOG_ERR("PEVT", "Reader progress save failed before sleep");
     pluginEvents.poll(getCurrentBookPath());
     pluginEvents.flush(getCurrentBookPath());

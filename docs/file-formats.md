@@ -45,6 +45,11 @@ versions 5 and 6.
 
 Version 5 adds signed `characterSpacing` (-5..5) after the source file size in
 the index header. A changed spacing value or older version rebuilds pagination.
+
+While a book is still being paginated, `index.part` holds the pages measured so far in the same format; its last
+offset starts the next page to measure. Only the TXT reader reads it, and it is removed once `index.bin` is complete.
+Without `index.bin` Home takes the percentage from the byte offset in `progress.bin`.
+
 ## `/.crossdink/home_carousel_cache_<index>.bin`
 
 ### Version 10

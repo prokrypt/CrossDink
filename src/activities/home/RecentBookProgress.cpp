@@ -225,21 +225,23 @@ float loadTxtProgressPercent(const RecentBook& book) {
     return -1.0f;
   }
 
-  // TXT progress starts with a 16-bit page number; the remaining bytes are a
-  // file offset used only to restore the reader page.
-  // Read the reader's four-byte minimum so an interrupted write is rejected,
-  // then decode only its two-byte page field.
-  uint8_t progressData[4];
-  if (HeldWrites::readFile("RBPR", txt.getCachePath() + "/progress.bin", progressData, sizeof(progressData)) !=
-      static_cast<int>(sizeof(progressData))) {
-    return -1.0f;
-  }
+  // A 16-bit page number, then a 32-bit file offset: the only position known
+  // while the book is still being paginated. Four bytes are the reader's
+  // minimum, so an interrupted write is rejected.
+  uint8_t progressData[6]{};
+  const int progressBytes =
+      HeldWrites::readFile("RBPR", txt.getCachePath() + "/progress.bin", progressData, sizeof(progressData));
+  if (progressBytes < 4) return -1.0f;
 
   const uint16_t currentPage = static_cast<uint16_t>(progressData[0]) | (static_cast<uint16_t>(progressData[1]) << 8);
 
   FsFile indexFile;
   if (!Storage.openFileForRead("RBPR", txt.getCachePath() + "/index.bin", indexFile)) {
-    return -1.0f;
+    const uint32_t offset = static_cast<uint32_t>(progressData[2]) | (static_cast<uint32_t>(progressData[3]) << 8) |
+                            (static_cast<uint32_t>(progressData[4]) << 16) |
+                            (static_cast<uint32_t>(progressData[5]) << 24);
+    if (progressBytes != 6 || offset >= txt.getFileSize() || (offset == 0 && currentPage != 0)) return -1.0f;
+    return clampProgressPercent(100.0f * static_cast<float>(offset) / static_cast<float>(txt.getFileSize()));
   }
 
   uint32_t magic = 0;
