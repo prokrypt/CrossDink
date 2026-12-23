@@ -32,7 +32,7 @@
  *   - Child/sibling combinators (>, +, ~)
  *   - Pseudo-classes and pseudo-elements
  *   - Media queries (content is skipped)
- *   - @import and other at-rules (except @font-face)
+ *   - At-rules other than @font-face; @import targets are only reported (takeImports)
  */
 
 /**
@@ -65,7 +65,8 @@ class CssParser {
     RuleLimited,
   };
 
-  // Bump when CSS cache format or rules change; section caches are invalidated when this changes
+  // Bump when the CSS cache format or rules change. If the same stylesheet can then lay out
+  // differently, bump SECTION_FILE_VERSION too: chapters laid out earlier are not rebuilt by this alone.
   static constexpr uint32_t CSS_CACHE_MAGIC = 0x435843FF;  // bytes: 0xFF, "CXC"
   static constexpr uint8_t CSS_CACHE_VERSION = 30;
 
@@ -91,6 +92,8 @@ class CssParser {
    * @return true if parsing completed (even if no rules found)
    */
   bool loadFromStream(HalFile& source, std::string_view baseDir = {});
+  // Raw @import targets of the sheets parsed since the last call; their rules are not loaded.
+  std::vector<std::string> takeImports() { return std::exchange(imports_, {}); }
   static uint32_t hashFontFamily(std::string_view name);
   static bool loadFontFaces(const std::string& cachePath, std::vector<CssFontFace>& out);
 
@@ -131,6 +134,7 @@ class CssParser {
    */
   void clear() {
     decltype(fontFaces_){}.swap(fontFaces_);
+    decltype(imports_){}.swap(imports_);
     // These buffers can grow large during chapter indexing. Swap with empty
     // vectors so the capacity is released back to the heap, matching the old
     // post-index cleanup behavior callers relied on.
@@ -202,6 +206,8 @@ class CssParser {
 
  private:
   std::vector<CssFontFace> fontFaces_;
+  std::vector<std::string> imports_;
+  void addImport(std::string_view prelude);
   bool parseFontFace(std::string_view declarations, std::string_view baseDir);
   static constexpr uint8_t CSS_CACHE_FLAG_PARTIAL = 1 << 0;
   static constexpr uint8_t CSS_CACHE_FLAG_RULE_LIMIT = 1 << 1;

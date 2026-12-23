@@ -29,6 +29,10 @@ TEST(NormalisePath, CollapsesParentReferenceWithinPath) {
   EXPECT_EQ(FsHelpers::normalisePath("/Books/../.crossdink/x"), ".crossdink/x");
 }
 
+TEST(NormalisePath, DropsCurrentFolderReferences) {
+  EXPECT_EQ(FsHelpers::normalisePath("./OPS/./css/.a.css"), "OPS/css/.a.css");
+}
+
 TEST(NormalisePath, DropsLeadingParentReferencesPastRoot) { EXPECT_EQ(FsHelpers::normalisePath("/../../etc"), "etc"); }
 
 // Sanitizes into a buffer of `size` bytes (at most 64, the size ScreenshotUtil uses).

@@ -411,8 +411,20 @@ ReaderRenderSpec readerRenderSpecForProfile(const int fontId, const uint16_t vie
   return spec;
 }
 
+// Chapters load the stylesheets they link by themselves. The book-wide rules only tell which fonts and
+// sizes the book uses.
+bool needsBookCss(const bool embeddedStyle, const EpubRenderMode mode, const uint8_t publisherFonts,
+                  const char* sdFontFamily) {
+  return embeddedStyle && mode != EpubRenderMode::Light && (publisherFonts != 0 || sdFontFamily[0]);
+}
+
+bool needsBookCss() {
+  return needsBookCss(SETTINGS.embeddedStyle, normalizeRenderMode(SETTINGS.epubRenderMode), SETTINGS.publisherFonts,
+                      SETTINGS.sdFontFamilyName);
+}
+
 void ensureReaderSdFontLoaded(GfxRenderer& renderer, Epub* epub) {
-  if (epub && SETTINGS.embeddedStyle && !epub->ensureCssCache()) {
+  if (epub && needsBookCss() && !epub->ensureCssCache()) {
     LOG_ERR("READER", "Could not prepare requested embedded styles");
   }
   const auto* css = epub ? epub->getCssParser() : nullptr;
@@ -10068,10 +10080,9 @@ class DetachedBook {
                                   ? normalizeRenderModeRaw(readerSettings.renderMode)
                                   : static_cast<uint8_t>(EpubRenderMode::CrossDinkDefault);
 
-    // Load CSS when embeddedStyle is enabled, as createSectionFile may need it to rebuild the cache.
     {
       GfxRenderer::FrameBufferLoan loan(renderer);
-      if (!epub->load(true, SETTINGS.embeddedStyle == 0, Epub::XLocationLoadMode::Skip)) {
+      if (!epub->load(true, !needsBookCss(), Epub::XLocationLoadMode::Skip)) {
         LOG_DBG(tag, "EPUB: failed to load %s", filePath.c_str());
         return false;
       }
@@ -10093,6 +10104,15 @@ class DetachedBook {
   ScopedReaderSettingsRestore restoreReaderSettings;
 };
 }  // namespace
+
+bool EpubReaderActivity::needsBookCssAtOpen(const BookReaderSettingsData& settings) {
+  const auto& reader = settings.readerSettings;
+  return !settings.hasSafeModeOverride &&
+         needsBookCss(reader.embeddedStyle,
+                      settings.hasRenderModeOverride ? normalizeRenderMode(settings.renderMode)
+                                                     : EpubRenderMode::CrossDinkDefault,
+                      reader.publisherFonts, reader.sdFontFamilyName);
+}
 
 int EpubReaderActivity::prepareChapters(const std::string& filePath, GfxRenderer& renderer,
                                         const std::atomic<bool>& stop) {

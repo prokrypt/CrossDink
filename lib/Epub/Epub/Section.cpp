@@ -65,15 +65,16 @@ constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 //       ornaments/drop caps, Greek final sigma and positive SD-font kerning change layout.
 // v113: Text blocks store the ruled-line text offset and the header its Ruled Lines flag;
 //       19 more hyphenation languages; CSS applies even while internal heap is low.
-constexpr uint8_t SECTION_FILE_VERSION = 113;
+// v114: Chapters use only the stylesheets they link; joined Arabic AE takes its final form.
+constexpr uint8_t SECTION_FILE_VERSION = 114;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract. Never reuse a retired sentinel: an old
 // partial on SD would resume with stale page positions. Pick below the lowest.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xDF;
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xDE;
 constexpr uint8_t RETIRED_SECTION_PARTIAL_VERSIONS[] = {
-    0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEE, 0xEF,
-    0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE};
+    0xDF, 0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEE,
+    0xEF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE};
 constexpr bool isRetiredSectionPartialVersion(const uint8_t v) {
   for (const uint8_t retired : RETIRED_SECTION_PARTIAL_VERSIONS) {
     if (retired == v) return true;
@@ -292,20 +293,12 @@ uint32_t Section::publisherBodyFontFamily() {
   // The incremental parser may own this HTML reader. Release it before probing;
   // it resumes from its saved offset on the next build step.
   releaseBuildFile();
-  auto* css = epub->getCssParser();
-  if (!css) return 0;
-  const bool ownsCss = !build_ || !build_->cssParser;
-  if (ownsCss && !css->loadFromCache()) {
-    LOG_ERR("SCT", "Cannot load CSS for publisher body font");
-    css->clear();
-    return 0;
+  if (build_ && build_->cssParser) {
+    return ChapterHtmlSlimParser::publisherBodyFontFamily(build_->parsePath, *build_->cssParser);
   }
-  const std::string path =
-      build_ ? build_->parsePath
-             : chapterDirectory(*epub, "/content", spineIndex) + "/" + std::to_string(spineIndex) + ".html";
-  const auto family = ChapterHtmlSlimParser::publisherBodyFontFamily(path, *css);
-  if (ownsCss) css->clear();
-  return family;
+  const std::string path = chapterDirectory(*epub, "/content", spineIndex) + "/" + std::to_string(spineIndex) + ".html";
+  const auto css = epub->loadChapterCss(path, epub->getSpineItem(spineIndex).href);
+  return css ? ChapterHtmlSlimParser::publisherBodyFontFamily(path, *css) : 0;
 }
 #endif
 
@@ -808,35 +801,16 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   std::string contentBase = (lastSlash != std::string::npos) ? localPath.substr(0, lastSlash + 1) : "";
   std::string imageBasePath = epub->getCachePath() + "/img_" + std::to_string(spineIndex) + "_";
 
-  CssParser* cssParser = nullptr;
+  std::unique_ptr<CssParser> cssParser;
   if (embeddedStyle) {
-    cssParser = epub->getCssParser();
-    if (cssParser) {
-      const bool cssCacheExisted = cssParser->hasCache();
-      const auto cssHeapBefore = MemoryBudget::snapshot();
-      const bool cssLoaded = cssParser->loadFromCache();
-      const auto cssHeapAfter = MemoryBudget::snapshot();
-      LOG_DBG("SCT",
-              "CSS cache load: ok=%u partial=%u rules=%u free=%lu->%lu delta=%" PRId32
-              " maxAlloc=%lu->%lu delta=%" PRId32,
-              cssLoaded ? 1U : 0U, cssParser->isCachePartial() ? 1U : 0U, static_cast<unsigned>(cssParser->ruleCount()),
-              cssHeapBefore.freeHeap, cssHeapAfter.freeHeap,
-              static_cast<int32_t>(cssHeapAfter.freeHeap) - static_cast<int32_t>(cssHeapBefore.freeHeap),
-              cssHeapBefore.maxAllocHeap, cssHeapAfter.maxAllocHeap,
-              static_cast<int32_t>(cssHeapAfter.maxAllocHeap) - static_cast<int32_t>(cssHeapBefore.maxAllocHeap));
-      if (!cssLoaded && !cssCacheExisted) {
-        // No stylesheet cache to read (e.g. CSS parse failed): lay out unstyled as before.
-        LOG_ERR("SCT", "Failed to load CSS from cache");
-      } else if (!cssLoaded) {
-        // A cache that exists but cannot be read is a storage/heap fault; an unstyled
-        // layout would be persisted as styled, so keep the previous section instead.
-        LOG_ERR("SCT", "Could not hydrate CSS cache; preserving the previous section cache");
-        cssParser->clear();
-        file.close();
-        Storage.remove(tmpSectionPath.c_str());
-        cleanupTempHtml();
-        return false;
-      }
+    cssParser = epub->loadChapterCss(parsePath, localPath, inflateOverlapped ? &overlappedInflate : nullptr);
+    if (!cssParser) {
+      // An unstyled layout would be kept as the styled one.
+      LOG_ERR("SCT", "Could not load chapter CSS; preserving the previous section cache");
+      file.close();
+      Storage.remove(tmpSectionPath.c_str());
+      cleanupTempHtml();
+      return false;
     }
   }
 
@@ -892,9 +866,9 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
         }
         pageIndex.appendPrepared({fileOffset, paragraphIndex, listItemIndex, visibleTextOffset, referenceTextOffset});
       },
-      embeddedStyle, contentBase, imageBasePath, imageRendering, std::move(tocAnchors), popupFn, cssParser, renderMode,
-      buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{}, buildOptions.previewMaxPages,
-      true, spec.characterSpacing);
+      embeddedStyle, contentBase, imageBasePath, imageRendering, std::move(tocAnchors), popupFn, cssParser.get(),
+      renderMode, buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{},
+      buildOptions.previewMaxPages, true, spec.characterSpacing);
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   if (inflateOverlapped) visitor.setStreamInput(&overlappedInflate);
   bool cancelled = false;
@@ -970,9 +944,6 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
     // Explicitly close() file before calling Storage.remove()
     file.close();
     Storage.remove(tmpSectionPath.c_str());
-    if (cssParser) {
-      cssParser->clear();
-    }
     return false;
   }
 
@@ -1012,9 +983,6 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
     LOG_ERR("SCT", "Failed to finalize section cache");
     file.close();
     Storage.remove(tmpSectionPath.c_str());
-    if (cssParser) {
-      cssParser->clear();
-    }
     return false;
   }
   [[maybe_unused]] const uint32_t sectionBytes = static_cast<uint32_t>(file.size());
@@ -1022,19 +990,12 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   if (!file.close()) {
     LOG_ERR("SCT", "Failed to close finalized temporary section cache");
     Storage.remove(tmpSectionPath.c_str());
-    if (cssParser) cssParser->clear();
     return false;
   }
   if (!promoteSectionCache(tmpSectionPath, filePath)) {
     LOG_ERR("SCT", "Failed to promote temp section cache into place");
     Storage.remove(tmpSectionPath.c_str());
-    if (cssParser) {
-      cssParser->clear();
-    }
     return false;
-  }
-  if (cssParser) {
-    cssParser->clear();
   }
   partial_ = false;
   partialPageCount_ = 0;
@@ -1234,33 +1195,14 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   ctx->imageBasePath = epub->getCachePath() + "/img_" + std::to_string(spineIndex) + "_";
 
   if (embeddedStyle) {
-    ctx->cssParser = epub->getCssParser();
-    if (ctx->cssParser) {
-      const bool cssCacheExisted = ctx->cssParser->hasCache();
-      const auto cssHeapBefore = MemoryBudget::snapshot();
-      const bool cssLoaded = ctx->cssParser->loadFromCache();
-      const auto cssHeapAfter = MemoryBudget::snapshot();
-      LOG_DBG("SCT",
-              "CSS cache load: ok=%u partial=%u rules=%u free=%lu->%lu delta=%" PRId32
-              " maxAlloc=%lu->%lu delta=%" PRId32,
-              cssLoaded ? 1U : 0U, ctx->cssParser->isCachePartial() ? 1U : 0U,
-              static_cast<unsigned>(ctx->cssParser->ruleCount()), cssHeapBefore.freeHeap, cssHeapAfter.freeHeap,
-              static_cast<int32_t>(cssHeapAfter.freeHeap) - static_cast<int32_t>(cssHeapBefore.freeHeap),
-              cssHeapBefore.maxAllocHeap, cssHeapAfter.maxAllocHeap,
-              static_cast<int32_t>(cssHeapAfter.maxAllocHeap) - static_cast<int32_t>(cssHeapBefore.maxAllocHeap));
-      if (!cssLoaded && !cssCacheExisted) {
-        // No stylesheet cache to read (e.g. CSS parse failed): lay out unstyled as before.
-        LOG_ERR("SCT", "Failed to load CSS from cache");
-      } else if (!cssLoaded) {
-        // A cache that exists but cannot be read is a storage/heap fault; an unstyled
-        // layout would be persisted as styled, so keep the previous section instead.
-        LOG_ERR("SCT", "Could not hydrate CSS cache; preserving the previous section cache");
-        ctx->cssParser->clear();
-        file.close();
-        Storage.remove(tmpSectionPath.c_str());
-        cleanupTempHtml();
-        return false;
-      }
+    ctx->cssParser = epub->loadChapterCss(ctx->parsePath, localPath);
+    if (!ctx->cssParser) {
+      // An unstyled layout would be kept as the styled one.
+      LOG_ERR("SCT", "Could not load chapter CSS; preserving the previous section cache");
+      file.close();
+      Storage.remove(tmpSectionPath.c_str());
+      cleanupTempHtml();
+      return false;
     }
   }
 
@@ -1308,12 +1250,12 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
             {fileOffset, paragraphIndex, listItemIndex, visibleTextOffset, referenceTextOffset});
       },
       embeddedStyle, ctxPtr->contentBase, ctxPtr->imageBasePath, imageRendering, std::move(tocAnchors), popupFn,
-      ctxPtr->cssParser, renderMode, buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{},
-      buildOptions.previewMaxPages, true, spec.characterSpacing);
+      ctxPtr->cssParser.get(), renderMode,
+      buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{}, buildOptions.previewMaxPages,
+      true, spec.characterSpacing);
   if (!ctx->parser) {
     LOG_ERR("SCT", "Failed to allocate section parser");
     lastLayoutAbortedForLowMemory_ = true;
-    if (ctx->cssParser) ctx->cssParser->clear();
     file.close();
     Storage.remove(tmpSectionPath.c_str());
     cleanupTempHtml();
@@ -1671,7 +1613,6 @@ bool Section::finalizeBuild() {
 
   const bool committed = commitBuildFile(SECTION_FILE_VERSION, 0, 0);
   if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdLayoutKerning();
-  if (build_->cssParser) build_->cssParser->clear();
   if (!build_->reusedHtml && Storage.exists(build_->tmpHtmlPath.c_str())) {
     Storage.remove(build_->tmpHtmlPath.c_str());
   }
@@ -1718,7 +1659,6 @@ void Section::suspendBuild() {
   }
 
   if (build_->parser) build_->parser->abortParse();
-  if (build_->cssParser) build_->cssParser->clear();
   if (!committed && file) {
     // Explicit close() required before remove (member variable, O_RDWR handle).
     file.close();
@@ -1763,9 +1703,6 @@ void Section::abandonBuild() {
   if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdLayoutKerning();
   if (build_->parser) {
     build_->parser->abortParse();
-  }
-  if (build_->cssParser) {
-    build_->cssParser->clear();
   }
   if (file) {
     file.close();

@@ -46,6 +46,7 @@ class Section {
   HalFile file;
 
   struct BuildContext {
+    std::unique_ptr<CssParser> cssParser;  // outlives parser, which reads it
     std::unique_ptr<ChapterHtmlSlimParser> parser;
     SectionPageIndex pageIndex;
     std::string parsePath;
@@ -66,7 +67,6 @@ class Section {
     uint32_t previousPublisherFontFaces = 0;
     uint32_t previousPublisherFaceSignature = 0;
     uint32_t previousPublisherLoadedFaces = 0;
-    CssParser* cssParser = nullptr;
     // HTML byte progress, for estimating the section's total page count while it's still building.
     uint32_t bytesConsumed = 0;
     uint32_t totalBytes = 0;

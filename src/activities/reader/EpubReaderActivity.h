@@ -883,6 +883,7 @@ class EpubReaderActivity final : public Activity {
   // pages; the pages of an unfinished chapter are kept. Returns the chapters it built.
   static int prepareChapters(const std::string& filePath, GfxRenderer& renderer, const std::atomic<bool>& stop);
   static BookReaderSettingsData readBookReaderSettings(const Epub& epub);
+  static bool needsBookCssAtOpen(const BookReaderSettingsData& settings);
   // Home's tap on the book whose page the reader kept at its last close: inks that page with
   // a deferred Fast refresh before the book loads, so the waveform overlaps the open. The
   // reader's first page skips its own refresh when it composes the same pixels. Main loop,

@@ -51,6 +51,7 @@ constexpr size_t READ_BUFFER_SIZE = 512;
 constexpr size_t MAX_RULES = 1500;
 constexpr size_t MAX_FONT_FACES = 32;
 constexpr size_t MAX_FONT_FACE_HREF = 255;
+constexpr size_t MAX_IMPORTS = 16;
 
 // Maximum number of two-part descendant rules (ancestor subject) to store
 constexpr size_t MAX_DESCENDANT_RULES = CssParser::MAX_DESCENDANT_RULES;
@@ -1239,13 +1240,15 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
           inAtRule = false;
         }
       } else if (c == ';' && atDepth == 0) {
+        if (std::string_view(atKeyword, atKeywordLen) == "import") addImport(declBuffer);
+        declBuffer.clear();
         inAtRule = false;
       } else if (atDepth == 0 && !atKeywordDone) {
         if (!isCssWhitespace(c) && atKeywordLen < sizeof(atKeyword))
           atKeyword[atKeywordLen++] = asciiToLower(c);
         else
           atKeywordDone = true;
-      } else if (inFontFace && atDepth == 1) {
+      } else if (atDepth == (inFontFace ? 1 : 0)) {
         if (declBuffer.size() == StackBuffer::CAPACITY - 1) faceTruncated = true;
         declBuffer.push_back(c);
       }
@@ -2527,6 +2530,24 @@ uint32_t CssParser::hashFontFamily(const std::string_view name) {
   }
   return hash == 0 ? 1 : hash;
 }
+void CssParser::addImport(std::string_view prelude) {
+  // "a.css" or url(a.css), with an optional media list after it.
+  prelude = trimCssWhitespace(prelude);
+  char close = ')';
+  if (prelude.size() > 4 && iequalsAscii(prelude.substr(0, 4), "url(")) {
+    prelude.remove_prefix(4);
+  } else if (!prelude.empty() && (prelude.front() == '"' || prelude.front() == '\'')) {
+    close = prelude.front();
+    prelude.remove_prefix(1);
+  } else {
+    return;
+  }
+  const size_t end = prelude.find(close);
+  if (end == std::string_view::npos || imports_.size() >= MAX_IMPORTS) return;
+  const std::string_view href = unquoteCss(prelude.substr(0, end));
+  if (!href.empty()) imports_.emplace_back(href);
+}
+
 bool CssParser::parseFontFace(const std::string_view declBlock, const std::string_view baseDir) {
   CssFontFace face;
   std::string_view src;
