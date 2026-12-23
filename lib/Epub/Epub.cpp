@@ -2419,10 +2419,29 @@ bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expect
   return ok;
 }
 
+// Most books carry neither optimizer manifest. One directory scan settles both and an empty
+// marker in the content-keyed cache folder remembers it, so reopening needs no ZIP access.
+bool Epub::optionalManifestsAbsent() {
+  if (optimizerManifestAbsent) return true;
+  const std::string marker = cachePath + "/no-manifests";
+  if (Storage.exists(marker.c_str())) return optimizerManifestAbsent = true;
+  const auto target = [](const char* path, const uint16_t index) {
+    const size_t length = strlen(path);
+    return ZipFile::EntryTarget{ZipFile::fnvHash64(path, length), static_cast<uint16_t>(length), index, path};
+  };
+  ZipFile::EntryTarget targets[] = {target(kOptimizerManifestPath, 0), target(kXLocationsPath, 1)};
+  if (targets[1].hash < targets[0].hash) std::swap(targets[0], targets[1]);
+  ZipFile::EntryIdentity identities[2];
+  if (ZipFile(filepath).fillEntryIdentities(targets, 2, identities, 2) != 0) return false;
+  FsFile file;
+  if (Storage.openFileForWrite("EBP", marker, file)) file.close();
+  return optimizerManifestAbsent = true;
+}
+
 bool Epub::ensureOptimizerImageIndex() {
   if (decryptor) return false;
   if (optimizerIndexReady) return true;
-  if (optimizerManifestAbsent) return false;
+  if (optionalManifestsAbsent()) return false;
   taskENTER_CRITICAL(&optimizerHitMux);
   optimizerLastHit = {};
   taskEXIT_CRITICAL(&optimizerHitMux);
@@ -2554,7 +2573,7 @@ bool Epub::loadXLocations() {
   }
 
   size_t manifestSize = 0;
-  if (!getItemSize(kXLocationsPath, &manifestSize)) {
+  if (optionalManifestsAbsent() || !getItemSize(kXLocationsPath, &manifestSize)) {
     return false;
   }
   if (manifestSize == 0 || manifestSize > kXLocationsMaxBytes) {

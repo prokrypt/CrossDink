@@ -1817,6 +1817,9 @@ acceptance checks, not implied by host workspace accounting.
 
 ### COIX version 1
 
+An empty `no-manifests` file in the same folder records that the EPUB carries neither
+an optimizer manifest nor X locations, so reopening it does not search the ZIP again.
+
 The local index is `/.crossdink/epub_<hash>/optimizer-images.idx`. Its header is:
 
 | Offset | Bytes | Field                            |

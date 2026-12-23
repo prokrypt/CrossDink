@@ -141,7 +141,6 @@ add_subdirectory(library_text)
 add_subdirectory(library_format)
 add_subdirectory(library_index_file)
 add_subdirectory(content_opf_parser)
-add_subdirectory(toc_spine_memo)
 add_subdirectory(library_builder)
 
 add_subdirectory(library_recent_order)
@@ -198,3 +197,4 @@ add_test(NAME SharedBuiltinFontTables
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_shared_builtin_font_tables.py)
 add_subdirectory(clipping_sync)
 add_subdirectory(xtc_parser)
+add_subdirectory(book_metadata_build)

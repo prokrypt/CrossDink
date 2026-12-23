@@ -166,25 +166,19 @@ TEST_F(ZipCentralDirectory, LoadAllStatsMatchesIndividualLookups) {
   }
 }
 
-TEST_F(ZipCentralDirectory, BatchSizeAndIdentityLookupsMatchEveryAddressableEntry) {
-  std::vector<ZipFile::SizeTarget> sizeTargets;
+TEST_F(ZipCentralDirectory, BatchIdentityLookupMatchesEveryAddressableEntry) {
   std::vector<ZipFile::EntryTarget> identityTargets;
   for (size_t i = 0; i < entries.size(); ++i) {
     const auto& name = entries[i].name;
     if (name.size() > 255) continue;
     const uint64_t hash = ZipFile::fnvHash64(name.c_str(), name.size());
-    sizeTargets.push_back({hash, static_cast<uint16_t>(name.size()), static_cast<uint16_t>(i)});
     identityTargets.push_back({hash, static_cast<uint16_t>(name.size()), static_cast<uint16_t>(i), name.c_str()});
   }
   const auto byHash = [](const auto& a, const auto& b) {
     return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
   };
-  std::sort(sizeTargets.begin(), sizeTargets.end(), byHash);
   std::sort(identityTargets.begin(), identityTargets.end(), byHash);
 
-  std::vector<uint32_t> sizes(entries.size(), UINT32_MAX);
-  EXPECT_EQ(ZipFile(path).fillUncompressedSizes(sizeTargets.data(), sizeTargets.size(), sizes.data(), sizes.size()),
-            static_cast<int>(sizeTargets.size()));
   std::vector<ZipFile::EntryIdentity> identities(entries.size());
   EXPECT_EQ(ZipFile(path).fillEntryIdentities(identityTargets.data(), identityTargets.size(), identities.data(),
                                               identities.size()),
@@ -192,11 +186,9 @@ TEST_F(ZipCentralDirectory, BatchSizeAndIdentityLookupsMatchEveryAddressableEntr
 
   for (size_t i = 0; i < entries.size(); ++i) {
     if (entries[i].name.size() > 255) {
-      EXPECT_EQ(sizes[i], UINT32_MAX);
       EXPECT_FALSE(identities[i].found);
       continue;
     }
-    EXPECT_EQ(sizes[i], entries[i].data.size()) << entries[i].name;
     EXPECT_TRUE(identities[i].found) << entries[i].name;
     EXPECT_EQ(identities[i].crc32, entries[i].crc);
     EXPECT_EQ(identities[i].compressedSize, entries[i].data.size());
