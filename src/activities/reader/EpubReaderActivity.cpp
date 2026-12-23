@@ -2923,7 +2923,8 @@ void EpubReaderActivity::onExit() {
     // A chapter with little HTML left is committed whole, so the wake opens a finished
     // cache instead of rebuilding a partial. No loans: the sleep screen may be in the buffer.
     GfxRenderer::FrameBufferLoanBlock noLoans;
-    for (Section* s : {section.get(), nextSection.get()}) {
+    // A parked part has lost the shared CSS rules to the chapter opened after it: only its finished pages count.
+    for (Section* s : {section.get(), nextSectionParked ? nullptr : nextSection.get()}) {
       if (s) s->finishBuildIfNearlyDone(SLEEP_FINISH_BUILD_MAX_BYTES);
     }
   }
@@ -3358,12 +3359,28 @@ int EpubReaderActivity::nextSpineToBuild() {
   // once all are laid out its page count is exact.
   const ChapterGroupEstimateCache& group = chapterGroupEstimate;
   const int parts = group.lastSpineIndex - group.firstSpineIndex + 1;
-  if (!group.valid || group.currentSpineIndex != currentSpineIndex || siblingsTried + 1 >= parts ||
-      (group.unknownSiblingCount == 0 && !group.siblingEstimateUsed)) {
+  if (!group.valid || group.currentSpineIndex != currentSpineIndex ||
+      parts > ChapterGroupEstimateCache::MAX_TRACKED_PARTS ||
+      group.knownSiblingBytes + group.unknownSiblingBytes > SPLIT_CHAPTER_BUILD_MAX_BYTES) {
     return -1;
   }
-  ++siblingsTried;
-  return group.firstSpineIndex + (currentSpineIndex - group.firstSpineIndex + siblingsTried) % parts;
+  while (siblingsTried + 1 < parts) {
+    ++siblingsTried;
+    const int spine = group.firstSpineIndex + (currentSpineIndex - group.firstSpineIndex + siblingsTried) % parts;
+    if ((group.unknownParts | group.partialParts) & group.partBit(spine)) return spine;
+  }
+  return -1;
+}
+
+bool EpubReaderActivity::nextSectionWantsTick() const {
+  if (!nextSection) return false;
+  // The chapter the next turns lead into goes on between them. Anything else waits for the page to
+  // sit, so it never holds RenderLock against a turn or the next page's draw-ahead.
+  if (!nextSectionParked && section && nextSectionSpine == currentSpineIndex + 1 &&
+      section->currentPage + NEXT_SECTION_BUILD_PAGES_LEFT >= static_cast<int>(section->pageCount)) {
+    return true;
+  }
+  return millis() - lastRenderCompleteMs >= NEXT_SECTION_BUILD_IDLE_MS;
 }
 
 void EpubReaderActivity::queueNextSectionBuild() {
@@ -3390,6 +3407,11 @@ void EpubReaderActivity::queueNextSectionBuild() {
 
 bool EpubReaderActivity::nextSectionBuildTick() {
   if (!nextSection) return false;
+  if (nextSectionParked) {
+    nextSectionParked = false;
+    nextSection.reset();
+    return false;
+  }
   const int spine = nextSectionSpine;
   if (!nextSection->isBuilding()) {
     if (nextSection->loadSectionFile(nextSectionSpec) && !nextSection->isPartial()) {
@@ -3397,8 +3419,7 @@ bool EpubReaderActivity::nextSectionBuildTick() {
       nextSection.reset();
       return false;
     }
-    nextSectionResumed = nextSection->isPartial();
-    if (!nextSectionResumed) {
+    if (!nextSection->isPartial()) {
       nextSection = makeUniqueNoThrow<Section>(epub, spine, renderer, nextSectionSuffix);
       if (!nextSection) {
         LOG_ERR("ERS", "Failed to allocate next-chapter section builder for spine %d", spine);
@@ -3420,11 +3441,11 @@ bool EpubReaderActivity::nextSectionBuildTick() {
   }
   if (nextSection->isBuildComplete()) {
     LOG_DBG("ERS", "Next chapter built: spine=%d pages=%u", spine, nextSection->pageCount);
-    // shortcut: a resumed partial is already in the estimate, so its exact count waits for the
-    // next part or open; keep each part's units if that ever shows.
-    // Nor count a layout in another font than the estimate's (this chapter fell back to one).
+    // shortcut: a part counted from its partial cache keeps that estimate, so its exact count waits for
+    // the next part or open; keep each part's units if that ever shows.
+    // Do not count a layout in another font than the estimate's (this chapter fell back to one).
     const bool sameFont = activeSectionFontId == 0 || activeSectionFontId == SETTINGS.getReaderFontId();
-    if (sameFont && !nextSectionResumed) chapterGroupEstimate.noteBuilt(spine, spineItemBytes(spine), *nextSection);
+    if (sameFont) chapterGroupEstimate.noteBuilt(spine, spineItemBytes(spine), *nextSection);
     nextSection.reset();
     return false;
   }
@@ -5245,6 +5266,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
                 ReaderExitSave::flushStats();  // held stats from the last close land first
                 stats.save(epub->getCachePath());
                 section.reset();
+                nextSection.reset();  // its open build file is about to be deleted
                 cacheDeleted = clearBookCachePreservingUserState(epub->getPath());
                 epub->setupCacheDir();
                 if (cacheDeleted) {
@@ -7597,8 +7619,14 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   // a rebuild (changed fonts, geometry, ...) follows the text anchor.
   bool resumeUsingMatchingCache = false;
   if (!section) {
-    // Suspends a half-built next chapter so the load below resumes its partial cache.
-    nextSection.reset();
+    // Suspends a half-built next chapter so the load below resumes its partial cache. Saving any other
+    // part would only delay this page: that waits until the page sits, if there is memory to keep both.
+    if (nextSection && nextSectionSpine != currentSpineIndex && psramHeapAvailable()) {
+      nextSectionParked = true;
+    } else {
+      nextSectionParked = false;
+      nextSection.reset();
+    }
     siblingsTried = 0;
     // A freshly loaded section can reuse the old one's address, and relayout-only
     // settings (spacing, alignment, hyphenation) are not in the prerender key, so
@@ -9958,7 +9986,9 @@ void EpubReaderActivity::ChapterGroupEstimateCache::addKnown(const int spineInde
 
 void EpubReaderActivity::ChapterGroupEstimateCache::noteBuilt(const int spineIndex, const uint32_t bytes,
                                                               const Section& part) {
-  if (!valid || unknownSiblingCount == 0 || spineIndex < firstSpineIndex || spineIndex > lastSpineIndex) return;
+  const uint64_t bit = partBit(spineIndex);
+  if (!valid || !(unknownParts & bit)) return;
+  unknownParts &= ~bit;
   unknownSiblingCount--;
   unknownSiblingBytes -= bytes;
   if (spineIndex < currentSpineIndex) {
@@ -10028,10 +10058,14 @@ void EpubReaderActivity::refreshChapterGroupEstimate(const uint16_t viewportWidt
     if (loaded && (!sibling.isPartial() || sibling.estimatedProtectedImageUnits() > 0 ||
                    sibling.estimatedNonImageProjectionUnits() > 0)) {
       refreshed.addKnown(spineIndex, spineBytes, sibling);
-      refreshed.siblingEstimateUsed = refreshed.siblingEstimateUsed || sibling.isPartial() || sibling.isBuilding();
+      if (sibling.isPartial() || sibling.isBuilding()) {
+        refreshed.siblingEstimateUsed = true;
+        refreshed.partialParts |= refreshed.partBit(spineIndex);
+      }
     } else {
       refreshed.unknownSiblingBytes += spineBytes;
       refreshed.unknownSiblingCount++;
+      refreshed.unknownParts |= refreshed.partBit(spineIndex);
       if (spineIndex < currentSpineIndex) {
         refreshed.precedingUnknownBytes += spineBytes;
         refreshed.precedingUnknownCount++;
