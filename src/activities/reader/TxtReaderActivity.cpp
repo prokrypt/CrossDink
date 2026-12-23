@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <numeric>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -24,6 +25,7 @@
 #include "ReaderUtils.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
+#include "TxtLineSpacingFit.h"
 #include "activities/home/FileBrowserActionActivity.h"
 #include "components/Toast.h"
 #include "components/UITheme.h"
@@ -40,6 +42,16 @@ constexpr size_t kWholeLineProbeBytes = 256;  // longer TXT lines practically ne
 constexpr const char* INDEX_FILE = "/index.bin";
 constexpr const char* PARTIAL_INDEX_FILE = "/index.part";  // same format, for an index still being built
 constexpr size_t FIRST_PARTIAL_SAVE_PAGES = 256;           // then at each doubling
+constexpr const char* AUTO_FIT_FILE = "/auto_fit_line_spacing.bin";
+
+uint8_t loadAutoFitOverride(const Txt& txt) {
+  uint8_t value = 0;
+  return HeldWrites::readFile("TRS", txt.getCachePath() + AUTO_FIT_FILE, &value, 1) == 1 && value <= 2 ? value : 0;
+}
+
+bool autoFitEnabled(const uint8_t bookOverride) {
+  return bookOverride == 0 ? SETTINGS.epubAutoFitLineSpacing != 0 : bookOverride == 2;
+}
 
 }  // namespace
 
@@ -48,7 +60,8 @@ constexpr size_t FIRST_PARTIAL_SAVE_PAGES = 256;           // then at each doubl
 size_t TxtReaderActivity::parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOffset, size_t fileSize,
                                             int linesPerPage, const GfxRenderer& renderer, int fontId, int vw,
                                             std::vector<PageLine>* outLines, int8_t characterSpacing,
-                                            int ruledViewportHeight, int requestedHeight) {
+                                            int ruledViewportHeight, int requestedHeight, bool* fullPage) {
+  if (fullPage) *fullPage = false;
   // Indexing only needs the next byte offset. Keep text and geometry for visible pages.
   if (outLines) outLines->reserve(linesPerPage);
   int lineCount = 0;
@@ -56,7 +69,10 @@ size_t TxtReaderActivity::parseAndWrapLines(const uint8_t* buffer, size_t chunkS
     RuledLineLayout row{requestedHeight, 0};
     if (ruledViewportHeight >= 0) {
       row = ReaderRuling::textRow(renderer, fontId, value.c_str(), requestedHeight, characterSpacing);
-      if (lineCount > 0 && row.height > ruledViewportHeight) return false;
+      if (lineCount > 0 && row.height > ruledViewportHeight) {
+        if (fullPage) *fullPage = true;
+        return false;
+      }
       ruledViewportHeight = std::max(0, ruledViewportHeight - row.height);
     }
     if (outLines) outLines->push_back({std::move(value), row});
@@ -134,7 +150,40 @@ size_t TxtReaderActivity::parseAndWrapLines(const uint8_t* buffer, size_t chunkS
   if (pos == 0 && lineCount > 0) {
     pos = 1;
   }
+  if (fullPage && lineCount == linesPerPage) *fullPage = true;
   return pos;
+}
+
+uint16_t TxtReaderActivity::fitPageLineSpacing(std::vector<PageLine>& lines, const GfxRenderer& renderer,
+                                               const int fontId, const int viewportHeight,
+                                               const int8_t characterSpacing) {
+  if (lines.size() < 2) return 0;
+  const int rows = static_cast<int>(lines.size());
+  const int lastHeight = lines.back().row.height;
+  const int bottom = std::accumulate(lines.begin(), lines.end(), 0,
+                                     [](const int sum, const PageLine& line) { return sum + line.row.height; });
+  int inkBottom = bottom;
+  if (!SETTINGS.ruledLines) {  // ruled rows already hold their ink
+    int rowTop = bottom;
+    for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+      rowTop -= it->row.height;
+      if (it != lines.rbegin() && rowTop + renderer.getLineHeight(fontId) < bottom) break;
+      if (it->text.empty()) continue;
+      const auto ink = renderer.getTextVerticalBounds(fontId, it->text.c_str(), EpdFontFamily::REGULAR,
+                                                      BidiUtils::BidiBaseDir::AUTO, characterSpacing);
+      inkBottom = std::max(inkBottom, rowTop + it->row.offset + ink.bottom);
+    }
+  }
+  const int gap = txt_line_spacing::gap(viewportHeight, inkBottom, lastHeight, rows, /*fullPage=*/true);
+  if (gap == 0) return 0;
+  for (int i = 0; i + 1 < rows; ++i) {
+    const int extra = txt_line_spacing::extraAfter(i, rows, gap);
+    lines[i].row.height += extra;
+    if (SETTINGS.ruledLines) lines[i].row.offset += extra / 2;
+  }
+  const int64_t advance = bottom - lastHeight;
+  return static_cast<uint16_t>(
+      std::min<int64_t>(UINT16_MAX, (SETTINGS.lineHeightPercent * 10 * (advance + gap) + advance / 2) / advance));
 }
 
 namespace {
@@ -160,6 +209,7 @@ void TxtReaderActivity::onEnter() {
   mappedInput.setReaderMode(true);
 
   txt->setupCacheDir();
+  autoFitOverride = loadAutoFitOverride(*txt);
   progressSaveDebouncer.setShadowed(ReaderProgressShadow::bind(ReaderProgressShadow::Kind::Txt, txt->getCachePath()));
 
   // Save current txt as last opened file; recent books and covers wait for the first page.
@@ -212,6 +262,7 @@ void TxtReaderActivity::onExit() {
 void TxtReaderActivity::openReaderMenu() {
   if (!txt) return;
   std::vector<FileBrowserActionActivity::MenuItem> items;
+  items.push_back({FileBrowserAction::AutoFitLineSpacing, StrId::STR_EPUB_AUTO_FIT_LINE_SPACING});
   items.push_back({FileBrowserAction::SendNearby, StrId::STR_SEND_NEARBY_BOOK});
   auto menu = makeUniqueNoThrow<FileBrowserActionActivity>(renderer, mappedInput, txt->getTitle(), std::move(items));
   if (!menu) {
@@ -224,10 +275,37 @@ void TxtReaderActivity::openReaderMenu() {
         static_cast<FileBrowserAction>(action->action) == FileBrowserAction::SendNearby) {
       saveProgress(currentPage);
       activityManager.goToNearbyBookSend(txt ? txt->getPath() : std::string{}, true);
+    } else if (!result.isCancelled && action &&
+               static_cast<FileBrowserAction>(action->action) == FileBrowserAction::AutoFitLineSpacing) {
+      showAutoFitLineSpacingOptions();
     } else {
       requestUpdate();
     }
   });
+}
+
+void TxtReaderActivity::showAutoFitLineSpacingOptions() {
+  static constexpr StrId labels[] = {StrId::STR_DICT_USE_GLOBAL, StrId::STR_STATE_OFF, StrId::STR_STATE_ON};
+  OptionPopup::Note note;
+  if (const uint16_t fitted = fittedSpacingTenths) {
+    snprintf(fittedSpacingLabel, sizeof(fittedSpacingLabel), "%u.%u%%", fitted / 10U, fitted % 10U);
+    note = {tr(STR_FITTED_LINE_SPACING), fittedSpacingLabel};
+  }
+  quickActionsPopup.show(
+      StrId::STR_EPUB_AUTO_FIT_LINE_SPACING, labels, 3, autoFitOverride,
+      [this](const int index) {
+        mappedInput.setReaderTouchscreenOverride(false);
+        if (!txt || index == autoFitOverride) return;
+        const auto value = static_cast<uint8_t>(index);
+        autoFitOverride = value;  // the redraw that closes the popup lays the page out again
+        if (!HeldWrites::saveFile((txt->getCachePath() + AUTO_FIT_FILE).c_str(), &value, 1, /*hold=*/true)) {
+          LOG_ERR("TRS", "Failed to save the book's auto-fit line spacing");
+        }
+      },
+      note);
+  mappedInput.setReaderTouchscreenOverride(true);
+  quickActionsPopup.setCancelCallback([this] { mappedInput.setReaderTouchscreenOverride(false); });
+  requestUpdate();
 }
 
 bool TxtReaderActivity::handleFrontlightPanelResult(const FrontlightPanelResult& result) {
@@ -251,6 +329,20 @@ void TxtReaderActivity::loop() {
     return;
   }
   if (handlePinchFontResize()) return;
+  // A still hold in the middle third is the touch way to this book's auto-fit setting.
+  int startX = 0, startY = 0, heldX = 0, heldY = 0;
+  unsigned long heldMs = 0;
+  const int width = renderer.getScreenWidth();
+  const int height = renderer.getScreenHeight();
+  constexpr int STILL_PX = 8;
+  if (mappedInput.isScreenTouchTapCandidate(startX, startY, heldMs) && heldMs >= LONG_PRESS_MENU_MS &&
+      startX >= width / 3 && startX < 2 * width / 3 && startY >= height / 3 && startY < 2 * height / 3 &&
+      mappedInput.isScreenTouchHeld(heldX, heldY) && std::abs(heldX - startX) <= STILL_PX &&
+      std::abs(heldY - startY) <= STILL_PX) {
+    mappedInput.suppressCurrentTouchContact();
+    showAutoFitLineSpacingOptions();
+    return;
+  }
 #endif
   const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput);
   if (SETTINGS.tapToHideStatusBar && touch.tapped &&
@@ -831,11 +923,19 @@ bool TxtReaderActivity::loadPageAtOffset(size_t offset, std::vector<PageLine>* o
     renderer.ensureSdCardFontReady(cachedFontId, reinterpret_cast<const char*>(buffer), /*styleMask=*/0x01);
   }
 
-  size_t pos = parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, cachedFontId,
-                                 viewportWidth, outLines, cachedCharacterSpacing, cachedRuledViewport, cachedRowHeight);
+  bool fullPage = false;
+  size_t pos =
+      parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, cachedFontId, viewportWidth,
+                        outLines, cachedCharacterSpacing, cachedRuledViewport, cachedRowHeight, &fullPage);
   nextOffset = offset + pos;
   if (nextOffset > fileSize) {
     nextOffset = fileSize;
+  }
+  if (outLines) {
+    const int height = renderer.getScreenHeight() - cachedOrientedMarginTop - cachedOrientedMarginBottom;
+    fittedSpacingTenths = fullPage && nextOffset < fileSize && autoFitEnabled(autoFitOverride)
+                              ? fitPageLineSpacing(*outLines, renderer, cachedFontId, height, cachedCharacterSpacing)
+                              : 0;
   }
 
   return pos > 0;
@@ -1405,10 +1505,15 @@ bool TxtReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gfx
   }
   buffer[chunkSize] = '\0';
 
-  parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, fontId, vw, &pageLines,
-                    SETTINGS.characterSpacingLevel(SETTINGS.characterSpacing), SETTINGS.ruledLines ? vh : -1,
-                    lineHeight);
+  const int8_t characterSpacing = SETTINGS.characterSpacingLevel(SETTINGS.characterSpacing);
+  bool fullPage = false;
+  const size_t consumed =
+      parseAndWrapLines(buffer, chunkSize, offset, fileSize, linesPerPage, renderer, fontId, vw, &pageLines,
+                        characterSpacing, SETTINGS.ruledLines ? vh : -1, lineHeight, &fullPage);
   free(buffer);
+  if (fullPage && offset + consumed < fileSize && autoFitEnabled(loadAutoFitOverride(txt))) {
+    fitPageLineSpacing(pageLines, renderer, fontId, vh, characterSpacing);
+  }
 
   if (pageLines.empty()) return false;
 

@@ -323,6 +323,28 @@ TEST_F(SectionPersistenceTest, RuledLayoutInvalidatesCompleteAndSuspendedSection
   }
 }
 
+TEST_F(SectionPersistenceTest, AutoFitLineSpacingDistinguishesCompleteAndSuspendedLayouts) {
+  for (const auto version : {kFullVersion, kPartialVersion}) {
+    for (const bool autoFit : {false, true}) {
+      Storage.reset();
+      SectionHarness harness;
+      harness.spec.autoFitLineSpacing = autoFit;
+      harness.begin();
+      harness.appendPages(1);
+      ASSERT_TRUE(harness.commit(version, version == kPartialVersion ? 100 : 0, 200));
+      harness.finishSuccessfulCommit();
+      {
+        Section same(harness.epub, 0, harness.renderer);
+        EXPECT_TRUE(same.loadSectionFile(harness.spec));
+        EXPECT_EQ(same.pageCount, 1);
+      }
+      harness.spec.autoFitLineSpacing = !autoFit;
+      Section changed(harness.epub, 0, harness.renderer);
+      EXPECT_FALSE(changed.loadSectionFile(harness.spec));
+    }
+  }
+}
+
 TEST_F(SectionPersistenceTest, ParagraphPositionMatchesLegacyWalkAcrossChunks) {
   SectionHarness harness;
   harness.begin();

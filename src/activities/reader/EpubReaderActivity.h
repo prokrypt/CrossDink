@@ -78,6 +78,7 @@ class EpubReaderActivity final : public Activity {
     uint8_t textAntiAliasing = 1;
     uint8_t textDarkness = 0;
     uint8_t ruledLines = 0;
+    uint8_t epubAutoFitLineSpacing = 0;
     uint8_t imageRendering = 0;
     uint8_t extraParagraphSpacing = 1;
     uint8_t forceParagraphIndents = 0;
@@ -396,6 +397,7 @@ class EpubReaderActivity final : public Activity {
 
   // Footnote support
   std::vector<FootnoteEntry> currentPageFootnotes;
+  uint16_t currentPageFittedSpacing = 0;  // Page::fittedLineSpacingTenths, for the drawer
 #if CROSSDINK_APP_CAP_TOUCH
   ReaderPinchGesture pinchFontGesture;
   FootnoteLinkTargets currentPageFootnoteTouchTargets{};

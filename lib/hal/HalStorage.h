@@ -46,7 +46,8 @@ class HalStorage {
     };
     return strcmp(name, "progress.bin") == 0 || strcmp(name, "progress.bin.bak") == 0 ||
            strcmp(name, "progress_percent.bin") == 0 || strcmp(name, "reader_settings.bin") == 0 ||
-           strcmp(name, "dictionary_history.txt") == 0 || strcmp(name, "reading_stats_off") == 0 ||
+           strcmp(name, "auto_fit_line_spacing.bin") == 0 || strcmp(name, "dictionary_history.txt") == 0 ||
+           strcmp(name, "reading_stats_off") == 0 ||
            (strncmp(name, "stats", 5) == 0 && (endsWith(".bin") || endsWith(".bin.bak")));
   }
 

@@ -65,7 +65,8 @@ constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 //       ornaments/drop caps, Greek final sigma and positive SD-font kerning change layout.
 // v113: Text blocks store the ruled-line text offset and the header its Ruled Lines flag;
 //       19 more hyphenation languages; CSS applies even while internal heap is low.
-// v114: Chapters use only the stylesheets they link; joined Arabic AE takes its final form.
+// v114: Chapters use only the stylesheets they link; joined Arabic AE takes its final form;
+//       the header stores Auto-fit Line Spacing and each page its fitted value.
 constexpr uint8_t SECTION_FILE_VERSION = 114;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
@@ -85,7 +86,7 @@ static_assert(!isRetiredSectionPartialVersion(SECTION_FILE_PARTIAL_VERSION),
               "SECTION_FILE_PARTIAL_VERSION reuses a retired partial sentinel");
 static_assert(SECTION_FILE_PARTIAL_VERSION > SECTION_FILE_VERSION, "partial sentinel collides with full versions");
 constexpr uint32_t HEADER_SIZE =
-    sizeof(bool) + 4 * sizeof(uint32_t) + sizeof(PublisherFonts) + sizeof(SECTION_CACHE_MAGIC) + sizeof(uint8_t) +
+    2 * sizeof(bool) + 4 * sizeof(uint32_t) + sizeof(PublisherFonts) + sizeof(SECTION_CACHE_MAGIC) + sizeof(uint8_t) +
     sizeof(int) + sizeof(float) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) +
     sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(int8_t) +
     sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) +
@@ -317,16 +318,17 @@ bool Section::writeSectionFileHeader(const ReaderRenderSpec& spec) {
     LOG_DBG("SCT", "File not open for writing header");
     return false;
   }
-  static_assert(HEADER_SIZE ==
-                    sizeof(spec.ruled) + 4 * sizeof(uint32_t) + sizeof(PublisherFonts) + sizeof(SECTION_CACHE_MAGIC) +
-                        sizeof(SECTION_FILE_VERSION) + sizeof(spec.fontId) + sizeof(spec.lineCompression) +
-                        sizeof(spec.extraParagraphSpacing) + sizeof(spec.forceParagraphIndents) +
-                        sizeof(spec.paragraphAlignment) + sizeof(spec.viewportWidth) + sizeof(spec.viewportHeight) +
-                        sizeof(spec.hyphenationEnabled) + sizeof(spec.embeddedStyle) + sizeof(spec.imageRendering) +
-                        sizeof(spec.focusReadingEnabled) + sizeof(spec.guideReadingEnabled) + sizeof(spec.wordSpacing) +
-                        sizeof(spec.characterSpacing) + sizeof(uint8_t) + sizeof(pageCount) + sizeof(uint32_t) +
-                        sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
-                "Header size mismatch");
+  static_assert(
+      HEADER_SIZE == sizeof(spec.ruled) + sizeof(spec.autoFitLineSpacing) + 4 * sizeof(uint32_t) +
+                         sizeof(PublisherFonts) + sizeof(SECTION_CACHE_MAGIC) + sizeof(SECTION_FILE_VERSION) +
+                         sizeof(spec.fontId) + sizeof(spec.lineCompression) + sizeof(spec.extraParagraphSpacing) +
+                         sizeof(spec.forceParagraphIndents) + sizeof(spec.paragraphAlignment) +
+                         sizeof(spec.viewportWidth) + sizeof(spec.viewportHeight) + sizeof(spec.hyphenationEnabled) +
+                         sizeof(spec.embeddedStyle) + sizeof(spec.imageRendering) + sizeof(spec.focusReadingEnabled) +
+                         sizeof(spec.guideReadingEnabled) + sizeof(spec.wordSpacing) + sizeof(spec.characterSpacing) +
+                         sizeof(uint8_t) + sizeof(pageCount) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) +
+                         sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
+      "Header size mismatch");
   return serialization::tryWritePod(file, SECTION_CACHE_MAGIC) &&
          serialization::tryWritePod(file, SECTION_FILE_VERSION) && serialization::tryWritePod(file, spec.fontId) &&
          serialization::tryWritePod(file, spec.lineCompression) &&
@@ -340,6 +342,7 @@ bool Section::writeSectionFileHeader(const ReaderRenderSpec& spec) {
          serialization::tryWritePod(file, spec.imageRendering) &&
          serialization::tryWritePod(file, spec.focusReadingEnabled) &&
          serialization::tryWritePod(file, spec.guideReadingEnabled) && serialization::tryWritePod(file, spec.ruled) &&
+         serialization::tryWritePod(file, spec.autoFitLineSpacing) &&
          serialization::tryWritePod(file, spec.wordSpacing) &&
          serialization::tryWritePod(file, spec.characterSpacing) &&
          serialization::tryWritePod(file, static_cast<uint8_t>(spec.renderMode)) &&
@@ -412,6 +415,7 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
     bool fileFocusReadingEnabled;
     bool fileGuideReadingEnabled;
     bool fileRuled;
+    bool fileAutoFitLineSpacing;
     uint8_t fileWordSpacing;
     int8_t fileCharacterSpacing;
     uint8_t fileRenderMode;
@@ -426,8 +430,9 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
         !serialization::tryReadPod(file, fileEmbeddedStyle) || !serialization::tryReadPod(file, fileImageRendering) ||
         !serialization::tryReadPod(file, fileFocusReadingEnabled) ||
         !serialization::tryReadPod(file, fileGuideReadingEnabled) || !serialization::tryReadPod(file, fileRuled) ||
-        !serialization::tryReadPod(file, fileWordSpacing) || !serialization::tryReadPod(file, fileCharacterSpacing) ||
-        !serialization::tryReadPod(file, fileRenderMode) || !serialization::tryReadPod(file, filePublisherFonts) ||
+        !serialization::tryReadPod(file, fileAutoFitLineSpacing) || !serialization::tryReadPod(file, fileWordSpacing) ||
+        !serialization::tryReadPod(file, fileCharacterSpacing) || !serialization::tryReadPod(file, fileRenderMode) ||
+        !serialization::tryReadPod(file, filePublisherFonts) ||
         !serialization::tryReadPod(file, filePublisherFontSignature)) {
       file.close();
       LOG_ERR("SCT", "Deserialization failed: truncated section header");
@@ -441,9 +446,9 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
         spec.hyphenationEnabled != fileHyphenationEnabled || spec.embeddedStyle != fileEmbeddedStyle ||
         spec.imageRendering != fileImageRendering || spec.focusReadingEnabled != fileFocusReadingEnabled ||
         spec.guideReadingEnabled != fileGuideReadingEnabled || spec.ruled != fileRuled ||
-        spec.wordSpacing != fileWordSpacing || spec.characterSpacing != fileCharacterSpacing ||
-        static_cast<uint8_t>(spec.renderMode) != fileRenderMode || spec.publisherFonts != filePublisherFonts ||
-        spec.publisherFontSignature != filePublisherFontSignature) {
+        spec.autoFitLineSpacing != fileAutoFitLineSpacing || spec.wordSpacing != fileWordSpacing ||
+        spec.characterSpacing != fileCharacterSpacing || static_cast<uint8_t>(spec.renderMode) != fileRenderMode ||
+        spec.publisherFonts != filePublisherFonts || spec.publisherFontSignature != filePublisherFontSignature) {
       file.close();
       LOG_INF("SCT",
               "Section cache params changed, rebuilding: font %d/%d lc %.3f/%.3f vp %ux%u/%ux%u para %d/%d ind %d/%d "
@@ -877,6 +882,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
     cancelled = true;
   } else {
     visitor.setRuled(spec.ruled);
+    visitor.setAutoFitLineSpacing(spec.autoFitLineSpacing);
     visitor.setPublisherFonts(spec.publisherFonts);
     success = visitor.beginParse();
   }
@@ -1268,6 +1274,8 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   if (auto* cache = renderer.getFontCacheManager()) cache->beginSdLayoutKerning(fontId);
   buildSetupTransferred = true;
   build_->parser->setDeferAdvancePrewarm(buildOptions.deferAdvancePrewarm);
+  build_->parser->setRuled(spec.ruled);
+  build_->parser->setAutoFitLineSpacing(spec.autoFitLineSpacing);
   build_->parser->setPublisherFonts(spec.publisherFonts);
   if (!build_->parser->beginParse()) {
     LOG_ERR("SCT", "Failed to begin incremental section parse");

@@ -440,6 +440,12 @@ if (parsedSize != fileSize) {
 }
 ```
 
+## TXT `auto_fit_line_spacing.bin`
+
+One byte: 0 follows the global setting, 1 turns auto-fit off for the book, 2 turns
+it on. A missing or invalid file follows the global setting. The setting moves
+text rows only; page offsets do not change.
+
 ## `reader_settings.bin`
 
 ### Version 13 with newer fields
@@ -485,7 +491,11 @@ override bit 24. Version 17 appends `u8 wordHoldAction` and is written only when
 the book overrides the global Long-Press Text setting. Older records inherit both
 global settings.
 
-Versions 14-17 are read but no longer written. Older builds reject a version
+Version 18 is CrossInk's: it always includes `wordHoldAction` (3 follows the
+global setting) and appends `u8 autoFitLineSpacing` (0 off, 1 on) with override
+bit 25.
+
+Versions 14-18 are read but not written. Older builds reject a version
 they do not know and would drop all of the book's settings after a rollback, so
 saves use version 13 again and put the newer fields behind it. Older builds stop
 reading before them and keep everything version 13 has; a record they save ends
@@ -537,6 +547,7 @@ struct ReaderSettingsBin {
     u8 textDarkness; // 0 Normal, 1 Dark, 2 Darker; override bit 22
     u8 ruledLines; // 0 Off, 1 Light, 2 Medium, 3 Dark; override bit 24
     u8 wordHoldAction; // 0 Look Up, 1 Clip, 2 Ask, 3 follow the global setting
+    u8 autoFitLineSpacing; // 0 off, 1 on; override bit 25
 };
 ```
 
@@ -1133,7 +1144,10 @@ body-only and built-in font identities stay unchanged. No binary payload changes
 ### Version 114
 
 Complete caches use `114`; suspended partial caches use `0xDE`, and `0xDF` joins
-the retired sentinels. The payload is unchanged from 113. A chapter is styled only
+the retired sentinels. The header stores a `bool` after the Ruled Lines flag for
+Auto-fit Line Spacing, and each page ends with a `u16` line spacing after fitting
+(0.1%; 0 when the page was not fitted). Switching the setting rebuilds the section
+with the same page breaks. A chapter is styled only
 by the stylesheets its `<head>` links, in link order, with their `@import`s ranked
 below them. Arabic AE (U+06D5) takes its final form when joined to the letter before
 it. The compiled rules of each distinct list of stylesheets are in
@@ -1701,6 +1715,7 @@ struct Page {
 
     u8 publisherPageMarkerCount;
     PublisherPageMarker publisherPageMarkers[publisherPageMarkerCount];
+    u16 fittedLineSpacingTenths; // zero if not fitted
 };
 
 struct AnchorEntry {

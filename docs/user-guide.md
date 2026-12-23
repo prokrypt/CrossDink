@@ -312,6 +312,8 @@ saved choices.
 
 - **Hyphenation**: Whether to hyphenate text in Reading Mode; options are "ON" or "OFF". Korean text wraps at spaces when "OFF"; when "ON", a Korean word may also split at a line end without drawing a hyphen.
 
+- **Auto-fit Line Spacing**: Spreads the small gap below the last line of a full EPUB or TXT page over its lines, so the text ends at the bottom margin; options are "ON" or "OFF" (default). Page breaks stay the same. An EPUB can have its own setting in the reader menu under **Font**; for a TXT book, open the book menu with the Confirm button or hold the middle of the screen.
+
 - **Ruled Lines**: Draws notebook-style lines under EPUB and TXT text; options are "Off", "Light", "Medium" and "Dark".
 
 - **Reading Orientation**: Set the screen orientation for reading EPUB files:
