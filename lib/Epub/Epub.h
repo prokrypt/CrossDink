@@ -152,6 +152,9 @@ class Epub {
   // Resolve the cache path and copy an older path-keyed /.crosspoint cache in
   // if needed, without loading the EPUB's metadata/location indexes.
   static std::string resolveCachePathForFilePath(const std::string& filepath, const std::string& cacheDir);
+  // Where the book's saved data is now, for a look without writing: its cache
+  // folder, else the older path-keyed /.crosspoint one when that exists.
+  static std::string existingCachePathForFilePath(const std::string& filepath, const std::string& cacheDir);
 
   // True when a metadata cache already exists for this book, i.e. load() will
   // hit the fast path instead of rebuilding. Cheap: no parsing, just a stat.

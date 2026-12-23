@@ -20,8 +20,11 @@ static constexpr const char* DICT_ROOT_CANDIDATES[] = {
 };
 
 bool DictionaryRegistry::discover() {
-  if (!scan({}) || entries_.empty()) return false;
-  maybeAutoSelectDefaultDictionary();
+  const bool complete = scan({});
+  if (entries_.empty()) return false;
+  // One unreadable folder does not hide the others, but the configured
+  // dictionary may be in it: keep the choice until a scan sees everything.
+  if (complete) maybeAutoSelectDefaultDictionary();
   return true;
 }
 

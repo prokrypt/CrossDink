@@ -122,7 +122,8 @@ void books(JsonVariantConst request, JsonDocument& response) {
     done = result == FolderBookIterator::Result::Done;
     if (result != FolderBookIterator::Result::Book || !validPath(path)) continue;
     EpubReaderUtils::Progress progress;
-    const auto cache = Epub::resolveCachePathForFilePath(path, "/.crossdink");
+    // Only looks: a card from CrossInk is copied book by book as each one is synced or opened.
+    const auto cache = Epub::existingCachePathForFilePath(path, "/.crossdink");
     if (!EpubReaderUtils::loadProgressFromCachePath("USBSync", cache, progress) || !hasUsablePagination(progress))
       continue;
     entries.add(path);

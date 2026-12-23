@@ -29,5 +29,11 @@ constexpr uint32_t latestSwitch(const uint32_t now, const uint16_t onAt, const u
   return sinceOn < sinceOff ? (now - sinceOn) * 2 + 1 : (now - sinceOff) * 2;
 }
 
+// The clock went back across the last switch, at most the hour that repeats when
+// daylight saving ends: that switch still counts and is not undone until its time comes again.
+constexpr bool inRepeatedHour(const uint32_t now, const uint32_t lastSwitch) {
+  return lastSwitch / 2 > now && lastSwitch / 2 - now <= 60;
+}
+
 constexpr bool turnsOn(const uint32_t switchId) { return (switchId & 1) != 0; }
 }  // namespace DarkModeSchedule

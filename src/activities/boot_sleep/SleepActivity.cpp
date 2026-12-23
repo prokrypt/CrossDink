@@ -764,15 +764,27 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
 
   const std::string cachePath = sleepCachePath(renderer, path, file, sleepBitmapHasGray(bitmap));
   if (sleepBitmapNeedsConversion(renderer, bitmap) && !Storage.exists(cachePath.c_str())) {
-    // Runs once per image: the decoded frame is cached after it is shown.
-    constexpr char RESIZED_PATH[] = "/.crossdink/sleep_resized.bmp";
+    // Runs once per image: the decoded frame is cached after it is shown. Gray
+    // frames are only cached with Direct gray and PSRAM (renderBitmapSleepScreen);
+    // without them (Sticky) the resized image is kept instead.
+    const bool cachesFrame = !sleepBitmapHasGray(bitmap) || (imageLevels && renderer.supportsDirectGrayscale());
+    const std::string keptPath = cachePath + ".bmp";
+    std::string resizedPath = "/.crossdink/sleep_resized.bmp";
     FsFile resized;
-    bool ok = Storage.openFileForWrite("SLP", RESIZED_PATH, resized) &&
-              BmpToBmpConverter::bmpFileToBmpStream(
-                  file, resized, renderer.getScreenWidth(), renderer.getScreenHeight(),
-                  SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP, imageLevels);
-    if (resized.isOpen()) ok = resized.close() && ok;
-    if (ok && Storage.openFileForRead("SLP", RESIZED_PATH, resized)) {
+    bool ok = !cachesFrame && Storage.exists(keptPath.c_str());
+    if (ok) {
+      resizedPath = keptPath;
+    } else {
+      ok = Storage.openFileForWrite("SLP", resizedPath, resized) &&
+           BmpToBmpConverter::bmpFileToBmpStream(
+               file, resized, renderer.getScreenWidth(), renderer.getScreenHeight(),
+               SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP, imageLevels);
+      if (resized.isOpen()) ok = resized.close() && ok;
+      if (ok && !cachesFrame && makeRoomInFrameCache() && Storage.rename(resizedPath.c_str(), keptPath.c_str())) {
+        resizedPath = keptPath;
+      }
+    }
+    if (ok && Storage.openFileForRead("SLP", resizedPath, resized)) {
       Bitmap resizedBitmap(resized);
       ok = resizedBitmap.parseHeaders() == BmpReaderError::Ok &&
            renderBitmapSleepScreen(resizedBitmap, resized, cachePath);
@@ -780,7 +792,7 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
     } else {
       ok = false;
     }
-    Storage.remove(RESIZED_PATH);
+    if (!ok || resizedPath != keptPath) Storage.remove(resizedPath.c_str());
     if (ok) {
       file.close();
       return true;

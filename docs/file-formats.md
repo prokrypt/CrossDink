@@ -437,7 +437,7 @@ if (parsedSize != fileSize) {
 
 ## `reader_settings.bin`
 
-### Version 14
+### Version 13 with newer fields
 
 Each EPUB cache directory may contain `reader_settings.bin`. Missing files mean
 the book uses global Reader settings and the default auto-page-turn interval.
@@ -479,6 +479,13 @@ Version 16 appends `u8 ruledLines` (0 Off, 1 Light, 2 Medium, 3 Dark) with
 override bit 24. Version 17 appends `u8 wordHoldAction` and is written only when
 the book overrides the global Long-Press Text setting. Older records inherit both
 global settings.
+
+Versions 14-17 are read but no longer written. Older builds reject a version
+they do not know and would drop all of the book's settings after a rollback, so
+saves use version 13 again and put the newer fields behind it. Older builds stop
+reading before them and keep everything version 13 has; a record they save ends
+there, and its newer fields then follow the global settings.
+
 The file can preserve an auto-page-turn interval without forcing custom
 font/layout settings for the book. It also stores a per-book EPUB render mode override,
 which can be changed from book action menus before opening the book so a
@@ -489,7 +496,7 @@ fallback successfully opens a difficult book.
 
 ```c++
 struct ReaderSettingsBin {
-    u8 version; // 16 or 17
+    u8 version; // 13
     u8 flags;   // bit 0 = at least one custom reader field, bit 1 = custom auto-page-turn interval, bit 2 = render mode override, bit 3 = dictionary font override, bit 4 = Safe Mode override
     u16 autoPageTurnSeconds;
     u8 renderMode; // 0 = CrossDink Default, 1 = Balanced, 2 = Light
@@ -520,10 +527,11 @@ struct ReaderSettingsBin {
     u8 imageGrayscale; // CrossInk only; CrossDink writes 1 and ignores it
     u8 characterSpacing; // 0..10 encodes -5..+5
     u8 publisherFonts; // 0..2; override bit 21
+    // Newer fields, absent in records of older builds. Append further ones at the end.
+    u32 newerOverrideMask; // bits 22 and up; the mask above holds bits 0-21 only
     u8 textDarkness; // 0 Normal, 1 Dark, 2 Darker; override bit 22
-    u8 twoToneTextAA; // CrossInk only; CrossDink writes 0 and ignores it (bit 23)
     u8 ruledLines; // 0 Off, 1 Light, 2 Medium, 3 Dark; override bit 24
-    u8 wordHoldAction; // version 17 only: 0 Look Up, 1 Clip, 2 Ask
+    u8 wordHoldAction; // 0 Look Up, 1 Clip, 2 Ask, 3 follow the global setting
 };
 ```
 

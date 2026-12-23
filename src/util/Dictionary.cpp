@@ -873,14 +873,17 @@ bool DictionaryDefinitionSource::open(const DictLocation& location) {
     return true;
   }
   path_.clear();
-  if (!Storage.ensureDirectoryExists("/.crossdink")) {
+  constexpr char SCRATCH_DIR[] = "/.crossdink/dict-tmp";
+  // Once per boot, before the first extraction: what a power cut left behind.
+  [[maybe_unused]] static const bool swept = !Storage.exists(SCRATCH_DIR) || Storage.removeDir(SCRATCH_DIR);
+  if (!Storage.ensureDirectoryExists(SCRATCH_DIR)) {
     LOG_ERR("DICT", "Cannot create temporary definition directory");
     return false;
   }
   // Each owner gets its own scratch file, so another lookup cannot overwrite
   // the entry being paged. Only the selected entry is written, never the book.
   char temporaryPath[80];
-  snprintf(temporaryPath, sizeof(temporaryPath), "/.crossdink/dict-entry-%p.tmp", static_cast<void*>(this));
+  snprintf(temporaryPath, sizeof(temporaryPath), "%s/dict-entry-%p.tmp", SCRATCH_DIR, static_cast<void*>(this));
   path_ = temporaryPath;
   temporary_ = true;
   HalFile output;

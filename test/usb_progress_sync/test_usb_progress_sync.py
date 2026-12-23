@@ -44,6 +44,7 @@ class Epub {
  Epub(const std::string&, const char*) {}
  void setupCacheDir() {}
  static std::string resolveCachePathForFilePath(const std::string& path, const char*) { return path; }
+ static std::string existingCachePathForFilePath(const std::string& path, const char*) { return path; }
  bool load(bool,bool,XLocationLoadMode,bool) { return loadOk; }
  int getSpineItemsCount() { return 5; }
  std::string getTitle() { return "Títle"; }
