@@ -647,7 +647,7 @@ inline constexpr size_t PUBLISHER_FONT_SETTINGS = 1;
 #else
 inline constexpr size_t PUBLISHER_FONT_SETTINGS = 0;
 #endif
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 126 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 127 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
 
 // Main task, after a setting's SETTINGS field changed (Settings menu, remote
 // SET): applies what the device holds apart from SETTINGS (the light, the
