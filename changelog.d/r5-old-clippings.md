@@ -1,0 +1,2 @@
+Fixed:
+Highlights of clippings saved by older versions show again: the reader finds them by their text while the page is open. Their highlights no longer appear on the wrong words after an update that changes the page layout. A chapter that cannot be laid out to its end (for example on a full SD card) keeps its finished pages readable instead of rebuilding over and over, and you return to the page you were on.

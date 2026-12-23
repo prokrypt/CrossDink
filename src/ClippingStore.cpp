@@ -344,54 +344,17 @@ bool ClippingStore::cacheResolvedLayoutRange(const size_t index, const uint16_t 
 }
 
 bool ClippingStore::cacheSourceRange(const size_t index, const uint32_t start, const uint32_t end) {
-  if (!loaded || index >= clippings.size() || clippingHasSourceRange(clippings[index]) ||
-      clippingSourceRangeBlocked(clippings[index]))
-    return false;
+  if (!loaded || index >= clippings.size() || start >= end || end == UINT32_MAX) return false;
   auto& clipping = clippings[index];
-  if (start == UINT32_MAX && end == 0) {
-    clipping.sourceStart = UINT32_MAX;
-    clipping.sourceEnd = 0;
-    clipping.layoutSignature = 0;  // The saved quote disproved these old word coordinates.
-    dirty = true;
-    return true;
+  // A selection that cut into a word keeps its page and word numbers.
+  if (clippingHasSourceRange(clipping) || (clippingSourceRangeBlocked(clipping) && clipping.layoutSignature != 0)) {
+    return false;
   }
-  if (start != UINT32_MAX) clipping.sourceStart = start;
-  if (end != UINT32_MAX) clipping.sourceEnd = end;
-  // A cross-page legacy clipping is only ready after both saved endpoints have
-  // been visited. Persist at the existing save/unload boundary, never per redraw.
-  if (!clippingHasSourceRange(clipping)) return false;
+  clipping.sourceStart = start;
+  clipping.sourceEnd = end;
+  // Persist at the existing save/unload boundary, never per redraw.
   dirty = true;
   pendingSync.mark(bookFilePath, SyncPending::CLIPPINGS_BIT);
-  return true;
-}
-
-bool ClippingStore::clippingTextMatchesEdges(const Clipping& clipping, const std::string_view prefix,
-                                             const std::string_view suffix, bool& matches) const {
-  matches = false;
-  if (prefix.size() > clipping.textLength || suffix.size() > clipping.textLength) return true;
-  FsFile file;
-  if (!Storage.openFileForRead("CLIP", storeFilePath, file)) return false;
-  const auto compare = [&](const uint32_t offset, const std::string_view expected) {
-    if (expected.empty()) return 1;
-    if (!file.seek(offset)) return -1;
-    char bytes[64];
-    size_t done = 0;
-    while (done < expected.size()) {
-      const auto count = std::min(sizeof(bytes), expected.size() - done);
-      if (file.read(bytes, count) != static_cast<int>(count)) return -1;
-      if (memcmp(bytes, expected.data() + done, count) != 0) return 0;
-      done += count;
-    }
-    return 1;
-  };
-  const int first = compare(clipping.textOffset, prefix);
-  const int last = first == 1 ? compare(clipping.textOffset + clipping.textLength - suffix.size(), suffix) : first;
-  file.close();
-  if (first < 0 || last < 0) {
-    LOG_ERR("CLIP", "Could not verify clipping text boundaries");
-    return false;
-  }
-  matches = first == 1 && last == 1;
   return true;
 }
 

@@ -537,6 +537,12 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
   return true;
 }
 
+uint32_t Section::layoutSignature() const {
+  if (baseLayoutSignature_ == 0) return 0;
+  const uint32_t base = (baseLayoutSignature_ ^ SECTION_FILE_VERSION) * 16777619U;
+  return publisherFontFaces_ ? (base ^ publisherFaceSignature_) * 16777619U : base;
+}
+
 void Section::resetLoadedCacheState() {
   pageCount = 0;
   builtPageCount_ = 0;
@@ -1352,13 +1358,7 @@ bool Section::buildSomeMore(const int maxPages) {
     lastLayoutAbortedForLowMemory_ = lastLayoutAbortedForLowMemory_ || build_->parser->wasLowMemoryAbortTriggered();
     if (build_->pageCompletionFailed || status == ChapterHtmlSlimParser::ParseStatus::Error) {
       LOG_ERR("SCT", "Failed during incremental section build");
-      // A low-memory replay over an existing partial may fail before rebuilding page 0.
-      // Suspend in that case too so suspendBuild() keeps the older readable partial.
-      if (lastLayoutAbortedForLowMemory_ && (builtPageCount_ > 0 || partial_)) {
-        suspendBuild();
-      } else {
-        abandonBuild();
-      }
+      keepFinishedPages();
       return false;
     }
     if (status == ChapterHtmlSlimParser::ParseStatus::Done) {
@@ -1646,6 +1646,16 @@ bool Section::commitBuildFile(const uint8_t version, const uint32_t bytesConsume
   return true;
 }
 
+void Section::keepFinishedPages() {
+  // A replay over an existing partial may fail before rebuilding page 0.
+  // Suspend in that case too so suspendBuild() keeps the older readable partial.
+  if (builtPageCount_ > 0 || partial_) {
+    suspendBuild();
+  } else {
+    abandonBuild();
+  }
+}
+
 bool Section::finalizeBuild() {
   if (!build_ || !build_->parser) {
     return false;
@@ -1655,7 +1665,7 @@ bool Section::finalizeBuild() {
   lastLayoutAbortedForLowMemory_ = lastLayoutAbortedForLowMemory_ || build_->parser->wasLowMemoryAbortTriggered();
   if (!success || build_->pageCompletionFailed) {
     LOG_ERR("SCT", "Failed to finalize parser output");
-    abandonBuild();
+    keepFinishedPages();
     return false;
   }
 
