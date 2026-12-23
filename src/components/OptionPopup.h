@@ -3,7 +3,9 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -22,7 +24,12 @@ extern MappedInputManager mappedInputManager;
 class OptionPopup {
  public:
 #ifdef SIMULATOR
-  Rect simulatorOptionRect(const int index) const { return layout.options.at(index); }
+  int simulatorSelectedIndex() const { return selectedIndex; }
+  Rect simulatorOptionRect(const int index) const {
+    const int visibleIndex = index - layout.firstOptionIndex;
+    if (visibleIndex < 0 || visibleIndex >= static_cast<int>(layout.options.size())) return Rect{};
+    return layout.options[visibleIndex];
+  }
 #endif
 
   struct Note {
@@ -36,6 +43,7 @@ class OptionPopup {
 
   void show(StrId titleId, const StrId* optionIds, int optionCount, int currentIndex, std::function<void(int)> onSelect,
             Note note = Note()) {
+    std::lock_guard guard(popupMutex);
     title = I18N.get(titleId);
     ownedStrings.resize(optionCount);
     for (int i = 0; i < optionCount; i++) {
@@ -49,6 +57,7 @@ class OptionPopup {
 
   void show(const char* titleStr, const char* const* options, int optionCount, int currentIndex,
             std::function<void(int)> onSelect, Note note = Note()) {
+    std::lock_guard guard(popupMutex);
     title = titleStr;
     ownedStrings.resize(optionCount);
     for (int i = 0; i < optionCount; i++) {
@@ -62,6 +71,7 @@ class OptionPopup {
 
   void show(StrId titleId, const std::vector<std::string>& options, int currentIndex, std::function<void(int)> onSelect,
             Note note = Note()) {
+    std::lock_guard guard(popupMutex);
     title = I18N.get(titleId);
     ownedStrings = options;
     onSelectCallback = std::move(onSelect);
@@ -73,6 +83,7 @@ class OptionPopup {
   void showConfirmed(StrId titleId, const std::vector<std::string>& options, int currentIndex,
                      std::function<void(int)> onActivate, std::function<void()> onSave,
                      std::function<void()> onCancel) {
+    std::lock_guard guard(popupMutex);
     title = I18N.get(titleId);
     ownedStrings = options;
     onSelectCallback = std::move(onActivate);
@@ -89,15 +100,20 @@ class OptionPopup {
   // Notes borrow their text, which must outlive the popup. Allocate the small
   // per-option list once when opening, then reuse it while moving the highlight.
   void setOptionNotes(std::vector<Note> notes) {
+    std::lock_guard guard(popupMutex);
     optionNotes = std::move(notes);
     layoutValid = false;
   }
 
-  void setCancelCallback(std::function<void()> onCancel) { onCancelCallback = std::move(onCancel); }
+  void setCancelCallback(std::function<void()> onCancel) {
+    std::lock_guard guard(popupMutex);
+    onCancelCallback = std::move(onCancel);
+  }
 
   // Disabled rows stay visible for context but cannot receive touch or button
   // selection. The caller supplies one flag per option after show().
   void setDisabledOptions(std::vector<bool> disabled) {
+    std::lock_guard guard(popupMutex);
     disabledOptions = std::move(disabled);
     if (disabledOptions.size() != ownedStrings.size()) disabledOptions.assign(ownedStrings.size(), false);
     selectedIndex = firstEnabledIndex(selectedIndex, 1);
@@ -108,15 +124,23 @@ class OptionPopup {
   // Confirmation-style option lists can mark one option as the primary action
   // without changing the appearance of ordinary option selectors.
   void setPrimaryOptionIndex(const int index) {
+    std::lock_guard guard(popupMutex);
     primaryOptionIndex = index;
     layoutValid = false;
   }
 
-  void setDividerAfterOption(const int index) { dividerAfterOption = index; }
-  void setSelectionArrow(const bool enabled) { selectionArrow = enabled; }
+  void setDividerAfterOption(const int index) {
+    std::lock_guard guard(popupMutex);
+    dividerAfterOption = index;
+  }
+  void setSelectionArrow(const bool enabled) {
+    std::lock_guard guard(popupMutex);
+    selectionArrow = enabled;
+  }
 
   void show(const char* titleStr, const std::vector<std::string>& options, int currentIndex,
             std::function<void(int)> onSelect, Note note = Note()) {
+    std::lock_guard guard(popupMutex);
     title = titleStr;
     ownedStrings = options;
     onSelectCallback = std::move(onSelect);
@@ -127,12 +151,18 @@ class OptionPopup {
 
   // Dismiss on the press edge and suppress its matching release, so an
   // activity revealed beneath a popup cannot receive the same tap.
-  void setDismissOnOutsideTouchDown(bool enabled) { dismissOnOutsideTouchDown = enabled; }
+  void setDismissOnOutsideTouchDown(bool enabled) {
+    std::lock_guard guard(popupMutex);
+    dismissOnOutsideTouchDown = enabled;
+  }
 
   // A popup opened by tapping a list row lets the activity repaint with that
   // row selected and draws itself into the same frame (see processRender).
   // Popups opened over a page rather than a list (quick actions) skip that.
-  void setShowTappedRowFirst(bool enabled) { showTappedRowFirst = enabled; }
+  void setShowTappedRowFirst(bool enabled) {
+    std::lock_guard guard(popupMutex);
+    showTappedRowFirst = enabled;
+  }
 
   bool handleInput(MappedInputManager& input, const std::function<void()>& requestUpdate) {
     if (!active) return false;
@@ -142,6 +172,8 @@ class OptionPopup {
       popupFramePending = false;
       requestUpdate();
     }
+    std::unique_lock guard(popupMutex);
+    if (!active) return false;
 
     const int count = static_cast<int>(ownedStrings.size());
     if (count <= 0) {
@@ -166,10 +198,12 @@ class OptionPopup {
         return true;
       }
     }
+    // Hit-test the last painted frame, not live renderer state from the input task.
     if (input.wasScreenTouchDown(tx, ty)) {
       touchDownOptionIndex = -1;
       touchDownTarget = TouchTarget::None;
-      const auto& hitLayout = getLayout(input.getRenderer());
+      if (!hasDrawnLayout) return true;
+      const auto& hitLayout = layout;
       for (int i = 0; i < static_cast<int>(hitLayout.options.size()); i++) {
         if (contains(hitLayout.options[i], tx, ty)) {
           const int optionIndex = hitLayout.firstOptionIndex + i;
@@ -189,7 +223,7 @@ class OptionPopup {
       }
       if (dismissOnOutsideTouchDown && !contains(hitLayout.dialog, tx, ty)) {
         input.suppressCurrentTouchContact();
-        cancel(input, requestUpdate, false);
+        cancel(guard, input, requestUpdate, false);
         return true;
       }
       if (confirmationMode && !contains(hitLayout.dialog, tx, ty)) {
@@ -199,23 +233,24 @@ class OptionPopup {
     }
 
     if (input.wasScreenTapped(tx, ty)) {
-      const auto& hitLayout = getLayout(input.getRenderer());
+      if (!hasDrawnLayout) return true;
+      const auto& hitLayout = layout;
       if (touchDownTarget == TouchTarget::Cancel && contains(hitLayout.cancel, tx, ty)) {
-        cancel(input, requestUpdate, false);
+        cancel(guard, input, requestUpdate, false);
         return true;
       }
       if (touchDownTarget == TouchTarget::Save && contains(hitLayout.save, tx, ty)) {
-        confirm(input, requestUpdate, false);
+        confirm(guard, input, requestUpdate, false);
         return true;
       }
       if (touchDownTarget == TouchTarget::Outside && !contains(hitLayout.dialog, tx, ty)) {
-        cancel(input, requestUpdate, false);
+        cancel(guard, input, requestUpdate, false);
         return true;
       }
       if (touchDownTarget == TouchTarget::Option && touchDownOptionIndex >= 0) {
         selectedIndex = touchDownOptionIndex;
         touchDownOptionIndex = -1;
-        selectTouchOption(input, requestUpdate);
+        selectTouchOption(guard, input, requestUpdate);
         return true;
       }
       for (int i = 0; i < static_cast<int>(hitLayout.options.size()); i++) {
@@ -223,37 +258,42 @@ class OptionPopup {
           const int optionIndex = hitLayout.firstOptionIndex + i;
           if (!isDisabled(optionIndex)) {
             selectedIndex = optionIndex;
-            selectTouchOption(input, requestUpdate);
+            selectTouchOption(guard, input, requestUpdate);
           }
           return true;
         }
       }
       // Taps on the dialog chrome (title, padding) keep the popup open; taps outside dismiss it
       if (contains(hitLayout.dialog, tx, ty)) return true;
-      cancel(input, requestUpdate, false);
+      cancel(guard, input, requestUpdate, false);
       return true;
     }
 
     const auto swipe = input.wasSwipe();
     if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-      const auto& hitLayout = getLayout(input.getRenderer());
+      if (!hasDrawnLayout) return true;
+      const auto& hitLayout = layout;
       const int visibleCount = static_cast<int>(hitLayout.options.size());
+      bool scrollChanged = false;
       if (visibleCount < count) {
         const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleCount : -visibleCount;
-        const int next = std::clamp(hitLayout.firstOptionIndex + delta, 0, count - visibleCount);
+        const int next = std::clamp(firstOptionIndex + delta, 0, count - visibleCount);
         if (next != firstOptionIndex) {
           firstOptionIndex = next;
+          followSelected = false;
           layoutValid = false;
-          requestUpdate();
+          scrollChanged = true;
         }
       }
       touchDownOptionIndex = -1;
       touchDownTarget = TouchTarget::None;
+      guard.unlock();
+      if (scrollChanged) requestUpdate();
       return true;
     }
 
-    const auto& buttonLayout = getLayout(input.getRenderer());
-    const int visibleCount = static_cast<int>(buttonLayout.options.size());
+    const int visibleCount = hasDrawnLayout ? std::max(1, static_cast<int>(layout.options.size())) : 1;
+    bool focusChanged = false;
     const auto movePrevious = [&](const bool page) {
       if (confirmationMode && footerFocused) {
         footerFocused = false;
@@ -265,9 +305,9 @@ class OptionPopup {
                               : ButtonNavigator::previousIndex(selectedIndex, count);
         selectedIndex = firstEnabledIndex(next, -1);
       }
-      followSelection(visibleCount, count);
+      followSelected = true;
       layoutValid = false;
-      requestUpdate();
+      focusChanged = true;
     };
     const auto moveNext = [&](const bool page) {
       if (confirmationMode && footerFocused) {
@@ -280,9 +320,9 @@ class OptionPopup {
                               : ButtonNavigator::nextIndex(selectedIndex, count);
         selectedIndex = firstEnabledIndex(next, 1);
       }
-      followSelection(visibleCount, count);
+      followSelected = true;
       layoutValid = false;
-      requestUpdate();
+      focusChanged = true;
     };
     buttonNavigator.onPreviousRelease([&movePrevious] { movePrevious(false); });
     buttonNavigator.onNextRelease([&moveNext] { moveNext(false); });
@@ -291,23 +331,26 @@ class OptionPopup {
 
     if (input.wasPressed(MappedInputManager::Button::Confirm)) {
       if (confirmationMode && !footerFocused) {
-        activateSelection(input, requestUpdate, true);
+        activateSelection(guard, input, requestUpdate, true);
       } else if (confirmationMode) {
-        confirm(input, requestUpdate, true);
+        confirm(guard, input, requestUpdate, true);
       } else {
-        save(input, requestUpdate, true);
+        save(guard, input, requestUpdate, true);
       }
       return true;
     } else if (input.wasReleased(MappedInputManager::Button::Back)) {
       // Consume the release that closes the popup so a reader does not also
       // treat it as its Back-to-Home action on the following frame.
-      cancel(input, requestUpdate, false);
+      cancel(guard, input, requestUpdate, false);
       return true;
     }
+    guard.unlock();
+    if (focusChanged) requestUpdate();
     return true;
   }
 
   bool processRender(GfxRenderer& renderer, const MappedInputManager& input) const {
+    std::unique_lock guard(popupMutex);
     if (!active) return false;
     if (baseFramePending) {
       // Let the caller render its own screen (the tapped row selected) and draw
@@ -320,28 +363,36 @@ class OptionPopup {
       renderer.setBeforeDisplay(drawOverBaseFrame, this);
       return false;
     }
-    drawWithHints(renderer, input);
+    drawWithHintsLocked(renderer, input);
+    guard.unlock();  // input must not wait for the panel refresh
     renderer.displayBuffer();
     return true;
   }
 
-  void drawWithHints(GfxRenderer& renderer, const MappedInputManager& input) const {
+  void drawWithHintsLocked(GfxRenderer& renderer, const MappedInputManager& input) const {
     const auto popupLabels = input.mapLabels(
         confirmationMode ? MappedInputManager::Label(tr(STR_CANCEL)) : input.withBackArrow(tr(STR_BACK)),
         confirmationMode && footerFocused ? tr(STR_SAVE) : tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
     GUI.drawButtonHints(renderer, popupLabels.btn1, popupLabels.btn2, popupLabels.btn3, popupLabels.btn4, true);
-    render(renderer);
+    renderLocked(renderer);
   }
 
   static void drawOverBaseFrame(const void* ctx) {
     const auto* self = static_cast<const OptionPopup*>(ctx);
+    std::lock_guard guard(self->popupMutex);
     self->popupFramePending = false;
-    if (self->active) self->drawWithHints(*self->baseRenderer, *self->baseInput);
+    if (self->active) self->drawWithHintsLocked(*self->baseRenderer, *self->baseInput);
   }
 
   void render(const GfxRenderer& renderer) const {
-    if (!active) return;
+    std::lock_guard guard(popupMutex);
+    if (active) renderLocked(renderer);
+  }
+
+ private:
+  void renderLocked(const GfxRenderer& renderer) const {
     const auto& renderLayout = getLayout(renderer);
+    hasDrawnLayout = true;
     const auto& note = selectedNote();
     GUI.drawOptionPopup(renderer, title.c_str(), ownedStrings, selectedIndex, confirmationMode, tr(STR_CANCEL),
                         tr(STR_SAVE), footerFocused, primaryOptionIndex, note.boldLabel, note.body, disabledOptions,
@@ -366,14 +417,17 @@ class OptionPopup {
     }
   }
 
+ public:
   bool isActive() const { return active; }
   void setNote(Note note) {
+    std::lock_guard guard(popupMutex);
     popupNote = note;
     layoutValid = false;  // the note's width sizes the dialog
   }
 
   void dismiss(MappedInputManager& input, const std::function<void()>& requestUpdate) {
-    if (active) cancel(input, requestUpdate, false);
+    std::unique_lock guard(popupMutex);
+    if (active) cancel(guard, input, requestUpdate, false);
   }
 
   // Hide without firing the cancel callback: for owners that already decided what happens next.
@@ -395,10 +449,10 @@ class OptionPopup {
 
   enum class TouchTarget : uint8_t { None, Option, Cancel, Save, Outside };
 
-  // Text measurement is expensive and wasScreenTouchDown() is level-triggered, so the
-  // layout is computed once per show() and cached rather than rebuilt every loop().
+  // Layout is measured on the render task. Input uses the last painted geometry.
   const Layout& getLayout(const GfxRenderer& renderer) const {
-    if (layoutValid) return layout;
+    const auto orientation = renderer.getOrientation();
+    if (layoutValid && layoutOrientation == orientation) return layout;
 
     const auto& metrics = UITheme::getInstance().getMetrics();
     const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
@@ -460,8 +514,14 @@ class OptionPopup {
     const int visibleCount = std::max(1, std::min(optionCount, (maxListHeight + itemSpacing) / rowStep));
     const int safeSelectedIndex = std::clamp(selectedIndex, 0, optionCount - 1);
     const int centeredStart = std::clamp(safeSelectedIndex - visibleCount / 2, 0, optionCount - visibleCount);
-    const int visibleStart =
-        firstOptionIndex < 0 ? centeredStart : std::clamp(firstOptionIndex, 0, optionCount - visibleCount);
+    const int maxTop = optionCount - visibleCount;
+    int visibleStart = firstOptionIndex < 0 ? centeredStart : std::clamp(firstOptionIndex, 0, maxTop);
+    if (followSelected) {
+      // A new note/title or screen size can change the number of rows. Follow
+      // using this frame's final measurement, not the last frame's page size.
+      visibleStart = std::clamp(visibleStart, std::max(0, safeSelectedIndex - visibleCount + 1),
+                                std::min(safeSelectedIndex, maxTop));
+    }
     const int listHeight = rowHeight * visibleCount + itemSpacing * (visibleCount - 1);
     const bool hasHiddenOptions = visibleCount < optionCount;
     const int scrollBarGutter =
@@ -503,6 +563,7 @@ class OptionPopup {
         layout.options.push_back(Rect{itemRectX, firstItemY + i * (rowHeight + itemSpacing), itemRectW, rowHeight});
       }
     }
+    layoutOrientation = orientation;
     layoutValid = true;
     return layout;
   }
@@ -511,7 +572,8 @@ class OptionPopup {
     return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
   }
 
-  bool active = false;
+  mutable std::mutex popupMutex;
+  std::atomic<bool> active{false};
   bool showTappedRowFirst = true;
   // Written by processRender() on the render task, read by handleInput() on
   // the main loop; single-byte flags, and a missed read just waits a loop.
@@ -519,7 +581,9 @@ class OptionPopup {
   mutable bool popupFramePending = false;
   mutable GfxRenderer* baseRenderer = nullptr;
   mutable const MappedInputManager* baseInput = nullptr;
-  bool showsTapRow = false;  // this popup set ListSelection::tapRowShown
+  bool showsTapRow = false;    // this popup set ListSelection::tapRowShown
+  bool followSelected = true;  // A touch swipe may deliberately pan away from the selected option.
+  mutable GfxRenderer::Orientation layoutOrientation = GfxRenderer::Portrait;
   bool dismissOnOutsideTouchDown = false;
   bool ignoreOpeningTouch = false;
   bool ignoreOpeningConfirm = false;
@@ -543,6 +607,7 @@ class OptionPopup {
   ButtonNavigator buttonNavigator;
   mutable Layout layout;
   mutable bool layoutValid = false;
+  mutable bool hasDrawnLayout = false;
 
   const Note& selectedNote() const {
     return selectedIndex >= 0 && selectedIndex < static_cast<int>(optionNotes.size()) ? optionNotes[selectedIndex]
@@ -552,7 +617,9 @@ class OptionPopup {
   void activate(int currentIndex) {
     optionNotes.clear();
     layoutValid = false;
+    hasDrawnLayout = false;
     firstOptionIndex = -1;
+    followSelected = true;
     touchDownOptionIndex = -1;
     touchDownTarget = TouchTarget::None;
     disabledOptions.assign(ownedStrings.size(), false);
@@ -593,34 +660,45 @@ class OptionPopup {
     selectionArrow = false;
   }
 
-  void activateSelection(MappedInputManager& input, const std::function<void()>& requestUpdate,
-                         const bool suppressRelease) {
+  void activateSelection(std::unique_lock<std::mutex>& guard, MappedInputManager& input,
+                         const std::function<void()>& requestUpdate, const bool suppressRelease) {
     close();
     suppressSelectionRelease(input, suppressRelease);
-    if (onSelectCallback) onSelectCallback(selectedIndex);
+    auto callback = std::move(onSelectCallback);
+    const int index = selectedIndex;
+    guard.unlock();
+    if (callback) callback(index);
     requestUpdate();
   }
 
-  void confirm(MappedInputManager& input, const std::function<void()>& requestUpdate, const bool suppressRelease) {
+  void confirm(std::unique_lock<std::mutex>& guard, MappedInputManager& input,
+               const std::function<void()>& requestUpdate, const bool suppressRelease) {
     close();
     suppressSelectionRelease(input, suppressRelease);
-    if (onSaveCallback) onSaveCallback();
+    auto callback = std::move(onSaveCallback);
+    guard.unlock();
+    if (callback) callback();
     requestUpdate();
   }
 
-  void save(MappedInputManager& input, const std::function<void()>& requestUpdate, const bool suppressRelease) {
+  void save(std::unique_lock<std::mutex>& guard, MappedInputManager& input, const std::function<void()>& requestUpdate,
+            const bool suppressRelease) {
     if (isDisabled(selectedIndex)) return;
     close();
     suppressSelectionRelease(input, suppressRelease);
-    if (onSelectCallback) onSelectCallback(selectedIndex);
+    auto callback = std::move(onSelectCallback);
+    const int index = selectedIndex;
+    guard.unlock();
+    if (callback) callback(index);
     requestUpdate();
   }
 
-  void selectTouchOption(MappedInputManager& input, const std::function<void()>& requestUpdate) {
+  void selectTouchOption(std::unique_lock<std::mutex>& guard, MappedInputManager& input,
+                         const std::function<void()>& requestUpdate) {
     if (confirmationMode) {
-      activateSelection(input, requestUpdate, false);
+      activateSelection(guard, input, requestUpdate, false);
     } else {
-      save(input, requestUpdate, false);
+      save(guard, input, requestUpdate, false);
     }
   }
 
@@ -636,10 +714,13 @@ class OptionPopup {
     }
   }
 
-  void cancel(MappedInputManager& input, const std::function<void()>& requestUpdate, const bool suppressRelease) {
+  void cancel(std::unique_lock<std::mutex>& guard, MappedInputManager& input,
+              const std::function<void()>& requestUpdate, const bool suppressRelease) {
     close();
     if (suppressRelease) input.suppressNextBackRelease();
-    if (onCancelCallback) onCancelCallback();
+    auto callback = std::move(onCancelCallback);
+    guard.unlock();
+    if (callback) callback();
     requestUpdate();
   }
 
@@ -656,16 +737,5 @@ class OptionPopup {
       index = (index + (direction < 0 ? count - 1 : 1)) % count;
     }
     return std::clamp(start, 0, count - 1);
-  }
-
-  void followSelection(const int visibleCount, const int count) {
-    const int maxTop = std::max(0, count - visibleCount);
-    int top = std::clamp(firstOptionIndex, 0, maxTop);
-    if (selectedIndex < top) {
-      top = selectedIndex;
-    } else if (selectedIndex >= top + visibleCount) {
-      top = selectedIndex - visibleCount + 1;
-    }
-    firstOptionIndex = std::clamp(top, 0, maxTop);
   }
 };

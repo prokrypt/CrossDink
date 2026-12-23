@@ -467,7 +467,8 @@ void buildCarouselCacheKey(const std::vector<RecentBook>& recentBooks, const Gfx
     key += "status-size:";
     key += static_cast<char>('0' + SETTINGS.displayStatusBarTextSize);
   }
-  key += "safe-home:2";  // :2 = full-width Home body, vertical safe area only
+  key += "safe-home:3";  // :3 = full-width Home body, artwork centered between status bar and menu
+  key += static_cast<char>('0' + renderer.getOrientation());
   for (const auto edge : renderer.getViewableInsets().edges) key += static_cast<char>(edge);
   key += '\0';
   // A theme pack can change the carousel layout.
@@ -623,6 +624,10 @@ void HomeActivity::loadRecentBooks(int maxBooks) {
     // Limit to maximum number of recent books
     if (recentBooks.size() >= maxBooks) {
       break;
+    }
+
+    if (coverGridUi && library::isRootClippingsExport(storedBook.path)) {
+      continue;
     }
 
     // Keep the first available file as Continue Reading, even when it is an export.
@@ -2851,6 +2856,10 @@ void HomeActivity::render(RenderLock&&) {
   coverRectY = homeTop;
   coverRectW = homeW;
   coverRectH = homeCoverTileHeight;
+  if (SETTINGS.uiTheme == CrossPointSettings::UI_THEME::LYRA_CAROUSEL) {
+    coverRectH = std::max(
+        0, LyraCarouselTheme::artworkBottom(renderer, Rect{homeX, homeTop, homeW, homeCoverTileHeight}) - homeTop);
+  }
 
   beginSyncBadge();
   // Lyra Extended draws here (not the minimal branch above): each tile's %.

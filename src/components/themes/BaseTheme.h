@@ -346,7 +346,7 @@ class BaseTheme {
   static Rect buttonMenuTouchTarget(Rect rowRect, Rect menuRect, bool isLastItem, int rowSpacing);
   static void drawBatteryOutline(const GfxRenderer& renderer, int x, int y, int battWidth, int rectHeight,
                                  bool foregroundBlack = true);
-  static void drawBatteryLightningBolt(const GfxRenderer& renderer, int boltX, int boltY, bool foregroundBlack = false);
+  static void drawBatteryLightningBolt(const GfxRenderer& renderer, Rect fill, bool foregroundBlack = false);
   // Header Wi-Fi glyph, beside the battery group while a station link is up.
   // Width including its gap to the battery group, or 0 when not connected. A web server request in the
   // last 5 s adds a remote-activity icon on the glyph's left.
