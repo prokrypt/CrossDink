@@ -265,6 +265,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Made the firmware smaller by packing built-in font tables tighter and sharing the list setup between screens.
 - Book images draw faster when you turn to a page with a picture in portrait.
 - Opening a new book prepares its table of contents faster, and reopening a book no longer searches the EPUB for optimizer files it does not have.
+- Text (TXT, MD) and XTC books show their first page sooner. Text books no longer count every page before opening: the rest is counted while you read, with a `~` before the page total until it is exact, and an unfinished count continues at the next open. Sleep screen covers are made in the background after the page is up. Changing the font or margins keeps your place in text books.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
