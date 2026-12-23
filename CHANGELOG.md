@@ -263,6 +263,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Reader: when a book splits one chapter over several files, the rest of the chapter is now laid out in the background while you read its first page, so its page count becomes exact (no more `~`) and turning from one file into the next does not wait for indexing. Files big enough to show the Indexing popup are still laid out when opened. See docs/epub-indexing.md.
 - Reader: laying out the other files of a split chapter in the background now waits until you stop turning pages, so turns get the page drawn ahead again and moving to the next file no longer waits for a half-finished one to be saved. A book whose whole text sits under one contents entry is no longer laid out from start to end while you rest on a page, and the estimated page count of a split chapter no longer counts a file twice.
 - Made the firmware smaller by packing built-in font tables tighter and sharing the list setup between screens.
+- Book images draw faster when you turn to a page with a picture in portrait.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
