@@ -204,6 +204,8 @@ bool isWebSettingAvailable(const SettingInfo& setting) {
     return false;
   }
 
+  if (isPageTurnDirectionSetting(setting) && !deviceSupportsPageTurnDirections(gpio)) return false;
+
   if (setting.nameId == StrId::STR_MENU_NAVIGATION && !deviceHasMenuNavigationSetting(gpio)) {
     return false;
   }

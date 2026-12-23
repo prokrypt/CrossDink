@@ -215,6 +215,8 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
         StrId::STR_HOME_READER,
         StrId::STR_SELECT_CHAPTER,
         StrId::STR_DISABLE_PAGE_TURN_GESTURES,
+        StrId::STR_ROTATE_CCW,
+        StrId::STR_ROTATE_CW,
     };
     const std::vector<uint8_t> twoFingerSwipeActionValues = {
         CrossPointSettings::TWO_FINGER_SWIPE_NOT_SET,
@@ -230,6 +232,8 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
         CrossPointSettings::TWO_FINGER_SWIPE_HOME_READER,
         CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER,
         CrossPointSettings::TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES,
+        CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CCW,
+        CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CW,
     };
     add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_UP, &CrossPointSettings::twoFingerSwipeUp, twoFingerSwipeActions,
                           "twoFingerSwipeUp", StrId::STR_CAT_CONTROLS)
@@ -274,8 +278,14 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
                              ShortcutOptionCatalog::PowerButton));
     add(buildShortcutSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::longPwrBtn, "longPwrBtn",
                              ShortcutOptionCatalog::PowerButton));
-    add(buildShortcutSetting(StrId::STR_POWER_BUTTON_CHORD, &CrossPointSettings::powerChordAction, "powerChordAction",
-                             ShortcutOptionCatalog::ButtonChord));
+    {
+      auto powerChord = buildShortcutSetting(StrId::STR_POWER_BUTTON_CHORD, &CrossPointSettings::powerChordAction,
+                                             "powerChordAction", ShortcutOptionCatalog::ButtonChord);
+      // The Power button keeps its existing choices.
+      removeEnumRawValue(powerChord, CrossPointSettings::CHORD_ROTATE_CCW);
+      removeEnumRawValue(powerChord, CrossPointSettings::CHORD_ROTATE_CW);
+      add(std::move(powerChord));
+    }
     add(buildShortcutSetting(StrId::STR_SIDE_BUTTON_CHORD, &CrossPointSettings::sideButtonChordAction,
                              "sideButtonChordAction", ShortcutOptionCatalog::ButtonChord));
     add(SettingInfo::Enum(StrId::STR_IN_READER, &CrossPointSettings::homeButtonInReaderEnabled,
@@ -308,6 +318,18 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
                           "previousPageGesture", StrId::STR_CAT_CONTROLS));
     add(SettingInfo::Toggle(StrId::STR_TAP_HIDE_STATUS_BAR, &CrossPointSettings::tapToHideStatusBar,
                             "tapToHideStatusBar", StrId::STR_CAT_CONTROLS));
+
+    {
+      const auto addPageTurnDirection = [&](const StrId label, uint8_t CrossPointSettings::* ptr, const char* key) {
+        add(SettingInfo::Enum(label, ptr, {StrId::STR_PREV_PAGE, StrId::STR_NEXT_PAGE}, key, StrId::STR_CAT_CONTROLS)
+                .withEnumRawValues(
+                    {CrossPointSettings::PAGE_DIRECTION_PREVIOUS, CrossPointSettings::PAGE_DIRECTION_NEXT}));
+      };
+      addPageTurnDirection(StrId::STR_PAGE_TURN_LEFT, &CrossPointSettings::pageTurnLeft, "pageTurnLeft");
+      addPageTurnDirection(StrId::STR_PAGE_TURN_RIGHT, &CrossPointSettings::pageTurnRight, "pageTurnRight");
+      addPageTurnDirection(StrId::STR_PAGE_TURN_UP, &CrossPointSettings::pageTurnUp, "pageTurnUp");
+      addPageTurnDirection(StrId::STR_PAGE_TURN_DOWN, &CrossPointSettings::pageTurnDown, "pageTurnDown");
+    }
 
     add(SettingInfo::Enum(StrId::STR_MENU_NAVIGATION, &CrossPointSettings::menuNavigation,
                           {StrId::STR_MENU_DIRECTIONAL, StrId::STR_MENU_CLASSIC}, "menuNavigation",

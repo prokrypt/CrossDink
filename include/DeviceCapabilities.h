@@ -33,6 +33,12 @@ inline bool deviceHasMenuNavigationSetting(const HalGPIO& gpio) {
 #endif
 }
 
+// Page turn preferences per direction need known side-button geometry; the
+// front keys of these readers are indexed in their portrait order.
+inline bool deviceSupportsPageTurnDirections(const HalGPIO& gpio) {
+  return deviceUsesHorizontalSideButtonsForMenus(gpio);
+}
+
 inline bool deviceUsesSideButtonHintGutters(const HalGPIO& gpio) {
   if (!deviceHasEdgeSideButtons(gpio)) return false;
 #if CROSSDINK_APP_CAP_TOUCH

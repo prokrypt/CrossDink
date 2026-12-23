@@ -41,13 +41,16 @@ class ReaderButtonShortcuts {
   Result update(const MappedInputManager& input, const unsigned long now) {
     const bool sideChord = SETTINGS.sideButtonChordAction != CrossPointSettings::CHORD_DISABLED;
     Result upResult = updateOne(input, MappedInputManager::Button::Up, true, up_, now, SETTINGS.sideButtonUpShort,
-                                SETTINGS.sideButtonUpLong, sideChord);
-    Result downResult = updateOne(input, MappedInputManager::Button::Down, false, down_, now,
-                                  SETTINGS.sideButtonDownShort, SETTINGS.sideButtonDownLong, sideChord);
-    Result leftResult = updateOne(input, MappedInputManager::Button::Left, true, left_, now,
-                                  CrossPointSettings::PREVIOUS_PAGE, SETTINGS.frontButtonLeftLong, false);
-    Result rightResult = updateOne(input, MappedInputManager::Button::Right, false, right_, now,
-                                   CrossPointSettings::PAGE_TURN, SETTINGS.frontButtonRightLong, false);
+                                input.readerNavigationLongAction(MappedInputManager::Button::Up), sideChord);
+    Result downResult =
+        updateOne(input, MappedInputManager::Button::Down, false, down_, now, SETTINGS.sideButtonDownShort,
+                  input.readerNavigationLongAction(MappedInputManager::Button::Down), sideChord);
+    Result leftResult =
+        updateOne(input, MappedInputManager::Button::Left, true, left_, now, CrossPointSettings::PREVIOUS_PAGE,
+                  input.readerNavigationLongAction(MappedInputManager::Button::Left), false);
+    Result rightResult =
+        updateOne(input, MappedInputManager::Button::Right, false, right_, now, CrossPointSettings::PAGE_TURN,
+                  input.readerNavigationLongAction(MappedInputManager::Button::Right), false);
     leftResult.front = rightResult.front = true;
     if (leftResult.triggered) return leftResult;
     if (rightResult.triggered) return rightResult;
@@ -83,7 +86,7 @@ class ReaderButtonShortcuts {
   }
 
   static Result updateOne(const MappedInputManager& input, const MappedInputManager::Button button, const bool up,
-                          ButtonState& state, const unsigned long now, const uint8_t shortAction,
+                          ButtonState& state, const unsigned long now, const uint8_t originalShortAction,
                           const uint8_t longAction, const bool chordConfigured) {
     Result result;
     result.up = up;
@@ -96,7 +99,7 @@ class ReaderButtonShortcuts {
       if (state.shortFired) {
         result.consumed = true;
         result.triggered = true;
-        result.action = shortAction;
+        result.action = input.readerPageTurnAction(button, originalShortAction);
         if (!input.isPressed(button)) state.tracking = false;
         return result;
       }
@@ -115,7 +118,7 @@ class ReaderButtonShortcuts {
     } else if (released) {
       if (!state.longFired && !state.shortFired) {
         result.triggered = true;
-        result.action = shortAction;
+        result.action = input.readerPageTurnAction(button, originalShortAction);
       }
     }
     if (!pressed) state.tracking = false;

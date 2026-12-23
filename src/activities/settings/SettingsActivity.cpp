@@ -54,6 +54,7 @@
 #include "activities/util/IntervalSelectionActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/CompactHeader.h"
+#include "components/SettingsHelpText.h"
 #include "components/ThemePack.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -337,6 +338,7 @@ void SettingsActivity::rebuildSettingsLists() {
   controlsHomeButtonSettings.clear();
   controlsFrontButtonSettings.clear();
   controlsSideButtonSettings.clear();
+  pageTurnDirectionsSettings.clear();
   controlsTapsGesturesSettings.clear();
   controlsTwoFingerSwipeSettings.clear();
   controlsEdgeGestureSettings.clear();
@@ -399,8 +401,12 @@ void SettingsActivity::rebuildSettingsLists() {
   controlsTapsGesturesSettings = buildControlsTapsGesturesSettingsList(allSettings);
   controlsTwoFingerSwipeSettings = buildControlsTwoFingerSwipeSettingsList(allSettings);
   controlsEdgeGestureSettings = buildControlsEdgeGestureSettingsList(allSettings);
-  const size_t expectedSideButtonCount =
-      controlsSideButtonBaseCount + (hasSideButtonChordSetting(allSettings) ? 1u : 0u);
+  const bool hasPageTurnDirections = deviceSupportsPageTurnDirections(gpio);
+  const size_t expectedSideButtonCount = controlsSideButtonBaseCount +
+                                         (hasPageTurnDirections && SETTINGS.sideButtonOrientationAware ? 1u : 0u) +
+                                         (hasSideButtonChordSetting(allSettings) ? 1u : 0u);
+  if (hasPageTurnDirections) pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
+  const size_t frontDirectionCount = hasPageTurnDirections && SETTINGS.frontButtonOrientationAware ? 1u : 0u;
 #if CROSSDINK_APP_CAP_TOUCH
   if (!gpio.hasTouch()) {
     controlsFrontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
@@ -416,7 +422,7 @@ void SettingsActivity::rebuildSettingsLists() {
                                        (hasSettingByName(allSettings, StrId::STR_TILT_SENSITIVITY) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_NEXT_PAGE) ? 1u : 0u) +
                                        (deviceHasMenuNavigationSetting(gpio) ? 1u : 0u);
-  const size_t expectedFrontButtonCount = hasTouch ? 0u : controlsFrontButtonCount;
+  const size_t expectedFrontButtonCount = hasTouch ? 0u : controlsFrontButtonCount + frontDirectionCount;
 #else
   controlsFrontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
   controlsSideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
@@ -428,7 +434,7 @@ void SettingsActivity::rebuildSettingsLists() {
                                        (hasSettingByName(allSettings, StrId::STR_TILT_SENSITIVITY) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_NEXT_PAGE) ? 1u : 0u) +
                                        1u;  // Menu navigation: always shown without touch
-  constexpr size_t expectedFrontButtonCount = controlsFrontButtonCount;
+  const size_t expectedFrontButtonCount = controlsFrontButtonCount + frontDirectionCount;
 #endif
   if (controlsSettings.size() != expectedControlsCount ||
       (gpio.hasHomeKey() && controlsHomeButtonSettings.size() != controlsHomeButtonCount) ||
@@ -494,6 +500,9 @@ void SettingsActivity::setCurrentSettingsForCategory() {
           break;
         case SettingAction::ControlsSideButtons:
           currentSettings = &controlsSideButtonSettings;
+          break;
+        case SettingAction::ControlsPageTurnDirections:
+          currentSettings = &pageTurnDirectionsSettings;
           break;
         case SettingAction::ControlsTapsGestures:
           currentSettings = &controlsTapsGesturesSettings;
@@ -568,6 +577,8 @@ StrId SettingsActivity::activeSubmenuTitleId() const {
       return StrId::STR_FRONT_BUTTONS;
     case SettingAction::ControlsSideButtons:
       return StrId::STR_SIDE_BUTTONS;
+    case SettingAction::ControlsPageTurnDirections:
+      return StrId::STR_PAGE_TURN_DIRECTIONS;
     case SettingAction::ControlsTapsGestures:
       return StrId::STR_TAPS_AND_GESTURES;
     case SettingAction::ControlsTwoFingerSwipe:
@@ -1735,6 +1746,7 @@ void SettingsActivity::toggleCurrentSetting() {
       case SettingAction::ControlsHomeButton:
       case SettingAction::ControlsFrontButtons:
       case SettingAction::ControlsSideButtons:
+      case SettingAction::ControlsPageTurnDirections:
       case SettingAction::ControlsTapsGestures:
       case SettingAction::ControlsTwoFingerSwipe:
       case SettingAction::ControlsEdgeGestures:
@@ -2034,6 +2046,11 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     titleRect.x = static_cast<int16_t>(titleRect.x + sidePadding);
     titleRect.width = static_cast<int16_t>(titleRect.width > sidePadding * 2 ? titleRect.width - sidePadding * 2 : 0);
     screen.target().text(titleRect, I18N.get(submenuTitle), titleStyle);
+  }
+
+  if (activeSubmenu == SettingAction::ControlsPageTurnDirections) {
+    drawSettingsHelpText(screen, renderer, static_cast<int16_t>(metrics.contentSidePadding),
+                         tr(STR_PAGE_TURN_DIRECTIONS_HELP));
   }
 
   // Settings rows. Values are built per render and owned for the draw only.

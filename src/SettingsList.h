@@ -102,6 +102,11 @@ inline bool isTiltPageTurnSetting(const SettingInfo& setting) {
          settingKeyIs(setting, "tiltNextPageOnly") || settingKeyIs(setting, "tiltSensitivity");
 }
 
+inline bool isPageTurnDirectionSetting(const SettingInfo& setting) {
+  return settingKeyIs(setting, "pageTurnLeft") || settingKeyIs(setting, "pageTurnRight") ||
+         settingKeyIs(setting, "pageTurnUp") || settingKeyIs(setting, "pageTurnDown");
+}
+
 inline bool isSideButtonActionSetting(const SettingInfo& setting) {
   return settingKeyIs(setting, "sideButtonUpShort") || settingKeyIs(setting, "sideButtonUpLong") ||
          settingKeyIs(setting, "sideButtonDownShort") || settingKeyIs(setting, "sideButtonDownLong");
@@ -388,9 +393,14 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
 
   switch (catalog) {
     case ShortcutOptionCatalog::SideButton:
+      // Reuse the persisted Side/Front action IDs rather than duplicating choices.
+      if (action == Action::ROTATE_CCW) return CrossPointSettings::SIDE_ROTATE_COUNTERCLOCKWISE;
+      if (action == Action::ROTATE_CW) return CrossPointSettings::SIDE_ROTATE_CLOCKWISE;
       if (action == Action::ROTATE_FLIP) return CrossPointSettings::SIDE_ROTATE_FLIP;
       return static_cast<uint8_t>(action);
     case ShortcutOptionCatalog::PowerButton:
+      // The Power button keeps its existing choices.
+      if (action == Action::ROTATE_CCW || action == Action::ROTATE_CW) return SHORTCUT_OPTION_UNAVAILABLE;
       return static_cast<uint8_t>(action);
     case ShortcutOptionCatalog::ButtonChord:
       switch (action) {
@@ -426,6 +436,10 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return Chord::CHORD_LIBRARY;
         case Action::SELECT_CHAPTER:
           return Chord::CHORD_SELECT_CHAPTER;
+        case Action::ROTATE_CCW:
+          return Chord::CHORD_ROTATE_CCW;
+        case Action::ROTATE_CW:
+          return Chord::CHORD_ROTATE_CW;
         case Action::ROTATE_FLIP:
           return Chord::CHORD_ROTATE_FLIP;
         case Action::FILE_TRANSFER:
@@ -528,6 +542,10 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return LongPress::LONG_MENU_BACK_HOME;
         case Action::SELECT_CHAPTER:
           return LongPress::LONG_MENU_SELECT_CHAPTER;
+        case Action::ROTATE_CCW:
+          return LongPress::LONG_MENU_ROTATE_CCW;
+        case Action::ROTATE_CW:
+          return LongPress::LONG_MENU_ROTATE_CW;
         case Action::ROTATE_FLIP:
           return LongPress::LONG_MENU_ROTATE_FLIP;
         case Action::TOGGLE_PAGE_TURN_GESTURES:
@@ -615,8 +633,6 @@ inline SettingInfo buildSideButtonActionSetting(const StrId nameId, uint8_t Cros
       {CrossPointSettings::SIDE_NEXT_CHAPTER, StrId::STR_NEXT_CHAPTER},
       {CrossPointSettings::SIDE_INCREASE_FONT, StrId::STR_INCREASE_FONT_SIZE},
       {CrossPointSettings::SIDE_DECREASE_FONT, StrId::STR_DECREASE_FONT_SIZE},
-      {CrossPointSettings::SIDE_ROTATE_COUNTERCLOCKWISE, StrId::STR_LONG_PRESS_BEHAVIOR_ORIENTATION},
-      {CrossPointSettings::SIDE_ROTATE_CLOCKWISE, StrId::STR_LONG_PRESS_BEHAVIOR_ORIENTATION},
   };
   for (const auto& [action, label] : readerActions) {
     setting.enumValues.push_back(label);
@@ -647,7 +663,7 @@ inline constexpr size_t PUBLISHER_FONT_SETTINGS = 1;
 #else
 inline constexpr size_t PUBLISHER_FONT_SETTINGS = 0;
 #endif
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 127 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 131 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
 
 // Main task, after a setting's SETTINGS field changed (Settings menu, remote
 // SET): applies what the device holds apart from SETTINGS (the light, the
@@ -661,6 +677,9 @@ const std::vector<SettingInfo>& getBaseSettingsList();
 inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
                                                 const DictionaryRegistry* dictRegistry = nullptr) {
   std::vector<SettingInfo> v = getBaseSettingsList();
+  if (!deviceSupportsPageTurnDirections(gpio)) {
+    v.erase(std::remove_if(v.begin(), v.end(), isPageTurnDirectionSetting), v.end());
+  }
   // Availability controls the UI, never whether preferences survive a save.
   if (!QuickActions::supportsTiltPageTurn()) {
     v.erase(std::remove_if(v.begin(), v.end(), isTiltPageTurnSetting), v.end());
@@ -1036,13 +1055,21 @@ inline std::vector<SettingInfo> buildControlsPowerSettingsList(const std::vector
   return settings;
 }
 
+inline void addPageTurnDirectionsSubmenu(std::vector<SettingInfo>& settings, const bool show) {
+  if (show)
+    settings.push_back(
+        SettingInfo::Submenu(StrId::STR_PAGE_TURN_DIRECTIONS, SettingAction::ControlsPageTurnDirections));
+}
+
 inline std::vector<SettingInfo> buildControlsFrontButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(7);
+  const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.frontButtonOrientationAware;
+  settings.reserve(7 + (showDirections ? 1u : 0u));
   settings.push_back(SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
   settings.push_back(
       SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS_READER, SettingAction::RemapFrontButtonsReader));
   addSettingByKey(settings, allSettings, "frontButtonOrientationAware");
+  addPageTurnDirectionsSubmenu(settings, showDirections);
   addSettingByKey(settings, allSettings, "frontButtonLeftLong");
   addSettingByKey(settings, allSettings, "frontButtonRightLong");
   addSettingByName(settings, allSettings, StrId::STR_LONG_PRESS_BACK_ACTION);
@@ -1050,11 +1077,28 @@ inline std::vector<SettingInfo> buildControlsFrontButtonSettingsList(const std::
   return settings;
 }
 
+inline std::vector<SettingInfo> buildPageTurnDirectionsSettingsList(const std::vector<SettingInfo>& allSettings) {
+  std::vector<SettingInfo> settings;
+  settings.reserve(4);
+  const auto addDirection = [&](const char* key, const StrId label) {
+    const auto count = settings.size();
+    addSettingByKey(settings, allSettings, key);
+    if (settings.size() > count) settings.back().nameId = label;
+  };
+  addDirection("pageTurnLeft", StrId::STR_DIR_LEFT);
+  addDirection("pageTurnRight", StrId::STR_DIR_RIGHT);
+  addDirection("pageTurnUp", StrId::STR_DIR_UP);
+  addDirection("pageTurnDown", StrId::STR_DIR_DOWN);
+  return settings;
+}
+
 inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
   const bool hasChord = hasSideButtonChordSetting(allSettings);
-  settings.reserve(8 + (hasChord ? 1u : 0u));
+  const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.sideButtonOrientationAware;
+  settings.reserve(7 + (hasChord ? 1u : 0u) + (showDirections ? 1u : 0u));
   addSettingByKey(settings, allSettings, "sideButtonOrientationAware");
+  addPageTurnDirectionsSubmenu(settings, showDirections);
   if (hasChord) {
     addSettingByName(settings, allSettings, StrId::STR_SIDE_BUTTON_CHORD);
   }
