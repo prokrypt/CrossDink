@@ -28,8 +28,8 @@ struct ClipWordStyle {
 class ClipSelectionActivity final : public Activity {
  public:
   bool usesMenuButtonOrientation() const override { return false; }
-  ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, ClipWordStore wordStore, int fontId,
-                        Section& section, int startPageInSection, int marginTop, int marginLeft,
+  ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, int fontId, Section& section,
+                        int startPageInSection, int marginTop, int marginLeft,
                         const DictionaryClippingRequest* dictionaryRequest = nullptr,
                         bool ignoreInitialBackRelease = false);
 
@@ -44,9 +44,14 @@ class ClipSelectionActivity final : public Activity {
  private:
   static constexpr size_t BUFFER_CHUNK_SIZE = 4096;
   static constexpr size_t MAX_SAVED_BUFFER_CHUNKS = 16;
-  static constexpr size_t MAX_READING_ORDER_WORDS = 240;
 
+  // Every word from the start page to the last page the cursor reached.
   ClipWordStore wordStore;
+  std::vector<uint16_t> readingOrder;
+  int loadedPageCount = 0;
+  int lastLineFirstWord = -1;
+  bool noMoreWords = false;
+  const int layoutFontId;  // laid the page out; renderFontId may fall back
   int renderFontId = 0;
   Section& section;
   int startPageInSection = 0;
@@ -71,17 +76,19 @@ class ClipSelectionActivity final : public Activity {
   int touchDragPageEndIdx = -1;
   uint32_t touchDragPageEndHeldSince = 0;
   bool hasDictionaryRequest = false;
-  bool textBuildMemoryError = false;
+  const char* selectionError = nullptr;  // popup until the next key or tap
   bool ignoreInitialConfirmRelease = false;
   bool ignoreInitialPowerRelease = false;
   bool ignoreInitialBackRelease = false;
   DictionaryClippingRequest dictionaryRequest{};
-  std::array<uint16_t, MAX_READING_ORDER_WORDS> readingOrder{};
-  size_t readingOrderSize = 0;
 
   ButtonNavigator buttonNavigator;
 
-  void buildReadingOrder();
+  bool loadMoreWords();
+  bool loadFontAdvances(const Page& page);
+  bool appendWords(const Page& page, int pageIdx);
+  void markParagraphStarts(size_t firstNewWord);
+  void appendReadingOrder(size_t firstNewWord);
   void positionCursorAtInitialPageCenter();
   void resetSavedBufferChunks();
   void allocateSavedBuffer();
@@ -96,6 +103,7 @@ class ClipSelectionActivity final : public Activity {
   bool isWithinCurrentPageEndDwellSlop(int x, int y) const;
   uint16_t tableSelectionForRange(int from, int to) const;
   bool hasTextBuildMemory(int from, int to, uint16_t tableSelection = UINT16_MAX) const;
+  void finishWithFailure(bool memoryError);
   void confirmSelection();
   bool finishDictionarySelection();
   int lineEndForward(int orderIdx) const;

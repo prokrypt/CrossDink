@@ -112,6 +112,34 @@ TEST(ClipTextBuilder, JoinsInsertedHyphenAcrossParagraphBoundary) {
   EXPECT_EQ(result.text, "hyphenated");
 }
 
+TEST(ClipTextBuilder, BuildsOneRangeAcrossSeveralPages) {
+  ClipWordStore store;
+  const char* texts[] = {"re-", "flow", "text"};
+  const uint32_t starts[] = {123, 125, 130};
+  const uint32_t ends[] = {125, 129, 134};
+  for (int i = 0; i < 3; ++i) {
+    WordRef word;
+    word.pageIdx = i;
+    word.pageWordIndex = static_cast<uint16_t>(10 * i);
+    word.endsWithInsertedHyphen = i == 0;
+    word.sourceStart = starts[i];
+    word.sourceEnd = ends[i];
+    ASSERT_TRUE(store.appendText(word, texts[i]));
+    store.words.push_back(word);
+  }
+
+  const uint16_t order[] = {0, 1, 2};
+  const ClippingResult result = ClipTextBuilder::build(store, order, 0, 2, 7, 12);
+
+  EXPECT_EQ(result.text, "reflow text");
+  EXPECT_EQ(result.sectionPage, 7);
+  EXPECT_EQ(result.endSectionPage, 9);
+  EXPECT_EQ(result.startPageWordIndex, 0);
+  EXPECT_EQ(result.endPageWordIndex, 20);
+  EXPECT_EQ(result.sourceStart, 123U);
+  EXPECT_EQ(result.sourceEnd, 134U);
+}
+
 TEST(ClipTextBuilder, RespectsAuthoredSpacesAfterHyphensAtLineWraps) {
   const struct {
     const char* prefix;

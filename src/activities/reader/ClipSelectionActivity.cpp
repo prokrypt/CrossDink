@@ -6,16 +6,21 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <MemoryBudget.h>
+#include <Utf8.h>
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "ClipSelectionPaging.h"
+#include "ClippingStore.h"
 #include "MappedInputManager.h"
+#include "PageWordGeometry.h"
 #include "ReaderRuling.h"
 #include "ReaderUtils.h"
 #include "activities/ActivityResult.h"
 #include "clippings/ClipTextBuilder.h"
+#include "clippings/ClippingPageMatcher.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/InputReleaseGuard.h"
@@ -25,7 +30,51 @@ namespace {
 constexpr int CLIP_SELECTION_FALLBACK_FONT_ID = UI_12_FONT_ID;
 constexpr unsigned long TOUCH_CLIP_HOLD_MS = 500;
 
-bool hasEmSpace(const char* text) { return text[0] == '\xe2' && text[1] == '\x80' && text[2] == '\x83'; }
+struct ClipAdvanceCollector {
+  static constexpr uint8_t STYLE_COUNT = 4;
+  static constexpr uint16_t CODEPOINT_CAPACITY = 256;
+  uint32_t codepoints[STYLE_COUNT][CODEPOINT_CAPACITY]{};
+  uint16_t counts[STYLE_COUNT]{};
+  uint8_t truncatedStyles = 0;
+  std::string rtlTokenScratch;
+  std::string rtlVisualScratch;
+
+  bool addCodepoint(const uint8_t style, const uint32_t codepoint) {
+    auto& count = counts[style];
+    auto* bucket = codepoints[style];
+    if (std::find(bucket, bucket + count, codepoint) != bucket + count) return false;
+    if (count >= CODEPOINT_CAPACITY) {
+      truncatedStyles |= static_cast<uint8_t>(1U << style);
+      return true;
+    }
+    bucket[count++] = codepoint;
+    return false;
+  }
+
+  bool addLogicalText(const uint8_t style, const char* text) {
+    const auto* p = reinterpret_cast<const unsigned char*>(text);
+    uint32_t codepoint = 0;
+    while ((codepoint = utf8NextCodepoint(&p))) {
+      if (addCodepoint(style, codepoint)) return true;
+    }
+    return false;
+  }
+};
+
+bool hasVisibleWordText(const char* text) {
+  text += hasEmSpacePrefix(text) ? 3 : 0;
+  return text[strspn(text, " \t\r\n")] != '\0';
+}
+
+// Vector and string growth cannot report failure, so check first.
+bool hasRoomFor(const size_t bytes) {
+  static constexpr size_t HEADROOM = 16U * 1024U;
+  const size_t largest = MemoryBudget::largestPoolSnapshot().maxAllocHeap;
+  if (largest >= bytes + HEADROOM) return true;
+  LOG_ERR("CLIP", "Low heap for clipping words (%u largest, need %u)", static_cast<unsigned>(largest),
+          static_cast<unsigned>(bytes + HEADROOM));
+  return false;
+}
 
 bool pageUsesButtonHintBand(GfxRenderer& renderer) {
   // Button hints occupy the physical portrait footer in every reader orientation.
@@ -50,13 +99,12 @@ bool pageUsesButtonHintBand(GfxRenderer& renderer) {
 
 }  // namespace
 
-ClipSelectionActivity::ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                             ClipWordStore wordStore, const int fontId, Section& section,
-                                             const int startPageInSection, const int marginTop, const int marginLeft,
-                                             const DictionaryClippingRequest* dictionaryRequest,
+ClipSelectionActivity::ClipSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const int fontId,
+                                             Section& section, const int startPageInSection, const int marginTop,
+                                             const int marginLeft, const DictionaryClippingRequest* dictionaryRequest,
                                              const bool ignoreInitialBackRelease)
     : Activity("ClipSelection", renderer, mappedInput),
-      wordStore(std::move(wordStore)),
+      layoutFontId(fontId),
       renderFontId(fontId),
       section(section),
       startPageInSection(startPageInSection),
@@ -74,17 +122,20 @@ void ClipSelectionActivity::onEnter() {
   ignoreInitialConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   ignoreInitialPowerRelease = mappedInput.isPressed(MappedInputManager::Button::Power);
 
-  if (wordStore.words.empty()) {
-    LOG_ERR("CLIP", "No words available for selection");
-    ActivityResult result;
-    result.isCancelled = true;
-    setResult(std::move(result));
-    finish();
+  savedSectionPage = section.currentPage;
+  if (hasDictionaryRequest) {
+    while (loadedPageCount <= dictionaryRequest.lastPageOffset && loadMoreWords()) {
+    }
+    if (!finishDictionarySelection()) finishWithFailure(selectionError != nullptr);
     return;
   }
-  buildReadingOrder();
-  if (readingOrderSize == 0) {
-    LOG_ERR("CLIP", "No readable word order available");
+
+  if (!loadMoreWords()) {
+    LOG_ERR("CLIP", "No words available for selection");
+    if (selectionError) {
+      finishWithFailure(true);
+      return;
+    }
     ActivityResult result;
     result.isCancelled = true;
     setResult(std::move(result));
@@ -92,25 +143,8 @@ void ClipSelectionActivity::onEnter() {
     return;
   }
   positionCursorAtInitialPageCenter();
-  savedSectionPage = section.currentPage;
 
-  if (hasDictionaryRequest) {
-    if (!finishDictionarySelection()) {
-      ActivityResult result;
-      if (textBuildMemoryError) {
-        ClippingResult failure;
-        failure.memoryError = true;
-        result = ActivityResult{std::move(failure)};
-      } else {
-        result.isCancelled = true;
-      }
-      setResult(std::move(result));
-      finish();
-    }
-    return;
-  }
-
-  if (!switchToPage(0)) {
+  if (!switchToPage(wordStore.words.front().pageIdx)) {
     ActivityResult result;
     result.isCancelled = true;
     setResult(std::move(result));
@@ -131,6 +165,14 @@ void ClipSelectionActivity::onExit() {
     }
   }
   Activity::onExit();
+}
+
+// A result without text makes the reader show why nothing was saved.
+void ClipSelectionActivity::finishWithFailure(const bool memoryError) {
+  ClippingResult failure;
+  failure.memoryError = memoryError;
+  setResult(std::move(failure));
+  finish();
 }
 
 bool ClipSelectionActivity::handleHomeGesture() {
@@ -201,38 +243,156 @@ void ClipSelectionActivity::restoreSavedBuffer() const {
   }
 }
 
-void ClipSelectionActivity::buildReadingOrder() {
-  readingOrderSize = 0;
+// Adds the words of the next page that has any. The render task reads the words, so they grow under its lock.
+bool ClipSelectionActivity::loadMoreWords() {
+  if (noMoreWords) return false;
+  RenderLock lock(*this);
+  const size_t firstNewWord = wordStore.words.size();
+  while (wordStore.words.size() == firstNewWord) {
+    const auto page = startPageInSection + loadedPageCount < section.pageCount
+                          ? section.loadPage(startPageInSection + loadedPageCount)
+                          : nullptr;
+    if (!page || !loadFontAdvances(*page) || !appendWords(*page, loadedPageCount)) {
+      noMoreWords = true;
+      return false;
+    }
+    ++loadedPageCount;
+  }
+  markParagraphStarts(firstNewWord);
+  appendReadingOrder(firstNewWord);
+  MemoryBudget::logHeapShape("clip.after_word_store");
+  return true;
+}
 
-  int lineStart = 0;
+// SD fonts measure a word only once its glyph advances are in memory.
+bool ClipSelectionActivity::loadFontAdvances(const Page& page) {
+  if (!renderer.isSdCardFont(layoutFontId)) return true;
+  // About 4.2 KB: too large for the task stack.
+  const auto collector = makeUniqueNoThrow<ClipAdvanceCollector>();
+  if (!collector) {
+    LOG_ERR("CLIP", "OOM: clipping advance collector (%u bytes)", static_cast<unsigned>(sizeof(ClipAdvanceCollector)));
+    selectionError = tr(STR_MEMORY_ERROR);
+    return false;
+  }
+  forEachPageTextLine(page, [&](const PageTextLine& line) {
+    const auto& block = *line.block;
+    for (uint16_t i = 0; i < block.wordCount(); ++i) {
+      const uint8_t style = static_cast<uint8_t>(block.wordStyle(i)) & 0x03;
+      const char* wordText = block.wordText(i);
+      collector->addLogicalText(style, wordText);
+      if ((collector->truncatedStyles & static_cast<uint8_t>(1U << style)) == 0 &&
+          renderer.collectSdCardFontShapedRtlCodepoints(
+              wordText, collector->codepoints[style], collector->counts[style],
+              ClipAdvanceCollector::CODEPOINT_CAPACITY, collector->rtlTokenScratch, collector->rtlVisualScratch)) {
+        collector->truncatedStyles |= static_cast<uint8_t>(1U << style);
+      }
+    }
+    return true;
+  });
+  for (uint8_t style = 0; style < ClipAdvanceCollector::STYLE_COUNT; ++style) {
+    const auto styleBit = static_cast<uint8_t>(1U << style);
+    if (collector->truncatedStyles & styleBit) {
+      LOG_ERR("CLIP", "SD-font advance bucket cap hit for style %u; using glyph-miss fallback", style);
+    }
+    if (collector->counts[style] > 0) {
+      renderer.ensureSdCardFontReady(layoutFontId, collector->codepoints[style], collector->counts[style], false, false,
+                                     styleBit);
+    }
+  }
+  MemoryBudget::logHeapShape("clip.after_advance_batch");
+  return true;
+}
+
+bool ClipSelectionActivity::appendWords(const Page& page, const int pageIdx) {
+  // Reserve for the whole page at once instead of growing per word.
+  size_t wordCount = wordStore.words.size();
+  size_t textBytes = wordStore.textPool.size();
+  forEachPageTextLine(page, [&](const PageTextLine& line) {
+    const auto& block = *line.block;
+    wordCount += block.wordCount();
+    for (uint16_t i = 0; i < block.wordCount(); ++i) textBytes += strlen(block.wordText(i)) + 1;
+    return true;
+  });
+  if (textBytes > ClipWordStore::MAX_TEXT_POOL_BYTES) {
+    LOG_INF("CLIP", "Selection ends at page %d: 64 KB of words are loaded", startPageInSection + pageIdx);
+    return false;
+  }
+  if (!hasRoomFor(wordCount * (sizeof(WordRef) + sizeof(uint16_t)) + textBytes)) {
+    selectionError = tr(STR_MEMORY_ERROR);
+    return false;
+  }
+  wordStore.words.reserve(wordCount);
+  wordStore.textPool.reserve(textBytes);
+  readingOrder.reserve(wordCount);
+
+  const int lineHeight = renderer.getLineHeight(layoutFontId);
+  uint16_t pageWordIndex = 0;
+  forEachPageTextLine(page, [&](const PageTextLine& line) {
+    const auto& block = *line.block;
+    bool hasSpaceBefore = false;
+    bool hasWordInBlock = false;
+    const auto trackingJoinSlack = static_cast<uint8_t>((std::clamp<int>(block.getCharacterSpacing(), 0, 5) + 1) / 2);
+    for (uint16_t i = 0; i < block.wordCount(); ++i) {
+      const char* wordText = block.wordText(i);
+      // The first word of a wrapped line can still have an authored preceding space.
+      hasSpaceBefore |= block.wordHasSpaceBefore(i);
+      if (!hasVisibleWordText(wordText)) {
+        // Nonbreaking spaces are separate layout tokens, but cannot be selected.
+        hasSpaceBefore |= *wordText != '\0';
+        continue;
+      }
+      const PageWordGeometry geometry = pageWordGeometry(renderer, layoutFontId, line, block, i);
+      if (geometry.width <= 0) continue;
+
+      WordRef word;
+      word.x = marginLeft + line.xPos + geometry.xOffset;
+      word.y = marginTop + line.yPos;
+      word.w = geometry.width;
+      word.h = line.lineHeight > 0 ? line.lineHeight : lineHeight;
+      word.pageIdx = pageIdx;
+      word.pageWordIndex = pageWordIndex++;
+      word.tableSelection = line.tableSelection;
+      const auto source = block.wordSourceRange(i);
+      word.sourceStart = source.start;
+      word.sourceEnd = source.end;
+      word.style = static_cast<EpdFontFamily::Style>(block.wordStyle(i) & ~EpdFontFamily::UNDERLINE);
+      word.endsWithInsertedHyphen = block.wordEndsWithInsertedHyphen(i);
+      word.lineIsRtl = block.getBlockStyle().isRtl;
+      word.hasSpaceBefore = std::exchange(hasSpaceBefore, false);
+      word.followsWordInBlock = std::exchange(hasWordInBlock, true);
+      word.trackingJoinSlack = trackingJoinSlack;
+      if (!wordStore.appendText(word, wordText)) return false;  // cannot happen: the pool size is checked above
+      wordStore.words.push_back(word);
+    }
+    return true;
+  });
+  return true;
+}
+
+void ClipSelectionActivity::markParagraphStarts(const size_t firstNewWord) {
+  auto& words = wordStore.words;
+  const int indentThreshold = renderer.getLineHeight(layoutFontId) / 2;
+  for (size_t i = firstNewWord; i < words.size(); ++i) {
+    if (i > 0 && words[i].pageIdx == words[i - 1].pageIdx && words[i].y == words[i - 1].y) continue;
+    words[i].paragraphStart = hasEmSpacePrefix(wordStore.text(words[i]));
+    if (!words[i].paragraphStart && lastLineFirstWord >= 0 &&
+        words[i].x > words[lastLineFirstWord].x + indentThreshold) {
+      const WordRef& previous = words[i - 1];
+      words[i].paragraphStart = wordStore.text(previous)[previous.textLength - 1] != '-';
+    }
+    lastLineFirstWord = static_cast<int>(i);
+  }
+}
+
+void ClipSelectionActivity::appendReadingOrder(const size_t firstNewWord) {
   const auto& words = wordStore.words;
-  const int total = static_cast<int>(words.size());
-  while (lineStart < total) {
-    int lineEnd = lineStart + 1;
-    while (lineEnd < total && words[lineEnd].pageIdx == words[lineStart].pageIdx &&
+  for (size_t lineStart = firstNewWord; lineStart < words.size();) {
+    size_t lineEnd = lineStart;
+    while (lineEnd < words.size() && words[lineEnd].pageIdx == words[lineStart].pageIdx &&
            words[lineEnd].y == words[lineStart].y) {
-      lineEnd++;
+      readingOrder.push_back(static_cast<uint16_t>(lineEnd++));
     }
-
-    if (words[lineStart].lineIsRtl) {
-      for (int i = lineEnd - 1; i >= lineStart; --i) {
-        if (readingOrderSize >= readingOrder.size()) {
-          LOG_ERR("CLIP", "Reading order cap hit (%u words); clipping range truncated",
-                  static_cast<unsigned>(readingOrder.size()));
-          return;
-        }
-        readingOrder[readingOrderSize++] = static_cast<uint16_t>(i);
-      }
-    } else {
-      for (int i = lineStart; i < lineEnd; ++i) {
-        if (readingOrderSize >= readingOrder.size()) {
-          LOG_ERR("CLIP", "Reading order cap hit (%u words); clipping range truncated",
-                  static_cast<unsigned>(readingOrder.size()));
-          return;
-        }
-        readingOrder[readingOrderSize++] = static_cast<uint16_t>(i);
-      }
-    }
+    if (words[lineStart].lineIsRtl) std::reverse(readingOrder.begin() + lineStart, readingOrder.end());
     lineStart = lineEnd;
   }
 }
@@ -241,10 +401,10 @@ void ClipSelectionActivity::positionCursorAtInitialPageCenter() {
   // Match button-driven dictionary lookup: begin on the middle text row and
   // middle word of the reader's current page, not at the opening word.
   size_t pageEnd = 0;
-  while (pageEnd < readingOrderSize && wordStore.words[readingOrder[pageEnd]].pageIdx == 0) {
+  const int firstPage = wordStore.words.front().pageIdx;
+  while (pageEnd < readingOrder.size() && wordStore.words[readingOrder[pageEnd]].pageIdx == firstPage) {
     ++pageEnd;
   }
-  if (pageEnd == 0) return;
 
   size_t rowCount = 0;
   for (size_t rowStart = 0; rowStart < pageEnd;) {
@@ -279,26 +439,38 @@ void ClipSelectionActivity::loop() {
     return;
   }
 
-  if (textBuildMemoryError) {
+  if (selectionError) {
     int x = 0, y = 0;
     if (mappedInput.wasReleased(Button::Back) || mappedInput.wasReleased(Button::Confirm) ||
         mappedInput.wasScreenTapped(x, y)) {
-      textBuildMemoryError = false;
+      selectionError = nullptr;
       requestUpdate();
     }
     return;
   }
 
-  const int total = static_cast<int>(readingOrderSize);
-
   auto moveCursor = [this](const int nextOrderIdx) {
-    if (nextOrderIdx == cursorIdx || nextOrderIdx < 0 || nextOrderIdx >= static_cast<int>(readingOrderSize)) return;
+    if (nextOrderIdx == cursorIdx || nextOrderIdx < 0 || nextOrderIdx >= static_cast<int>(readingOrder.size())) return;
     const int previousPage = wordStore.words[readingOrder[cursorIdx]].pageIdx;
     cursorIdx = nextOrderIdx;
     if (wordStore.words[readingOrder[cursorIdx]].pageIdx != previousPage) {
       needsPageSwitch = true;
     }
     requestUpdate();
+  };
+  // Past the last loaded word the next page is loaded first.
+  auto moveRight = [this, &moveCursor] {
+    if (cursorIdx + 1 < static_cast<int>(readingOrder.size()) || loadMoreWords()) {
+      moveCursor(cursorIdx + 1);
+    } else if (selectionError) {
+      requestUpdate();
+    }
+  };
+  auto moveDown = [this, &moveCursor] {
+    int next = lineEndForward(cursorIdx);
+    if (next == cursorIdx && loadMoreWords()) next = lineEndForward(cursorIdx);
+    moveCursor(next);
+    if (selectionError) requestUpdate();
   };
 
   int touchX = 0;
@@ -311,10 +483,13 @@ void ClipSelectionActivity::loop() {
       // selected final word, but reset when the finger genuinely drags away.
       const bool keepPageEnd = touchDragPageEndIdx == cursorIdx && isWithinCurrentPageEndDwellSlop(touchX, touchY);
       const bool touchedWord = !keepPageEnd && selectWordAtPoint(touchX, touchY);
+      if (touchDragHasMoved && cursorIdx >= startMarkIdx && cursorIdx + 1 == static_cast<int>(readingOrder.size())) {
+        if (!loadMoreWords() && selectionError) requestUpdate();
+      }
       // Releasing on the final word finishes there. Holding it for a moment
       // is the explicit intent to continue the clipping onto the next page.
       const int nextPageStart = ClipSelectionPaging::nextPageStartIndexForTouchDrag(
-          touchDragHasMoved, startMarkIdx, wordStore.words, readingOrder.data(), readingOrderSize, cursorIdx);
+          touchDragHasMoved, startMarkIdx, wordStore.words, readingOrder.data(), readingOrder.size(), cursorIdx);
       if (nextPageStart >= 0 && (touchedWord || isWithinCurrentPageEndDwellSlop(touchX, touchY))) {
         const uint32_t now = static_cast<uint32_t>(millis());
         if (touchDragPageEndIdx != cursorIdx) {
@@ -359,14 +534,10 @@ void ClipSelectionActivity::loop() {
   buttonNavigator.onContinuous({Button::Left}, [this, &moveCursor] {
     if (cursorIdx > 0) moveCursor(cursorIdx - 1);
   });
-  buttonNavigator.onRelease({Button::Right}, [this, total, &moveCursor] {
-    if (cursorIdx + 1 < total) moveCursor(cursorIdx + 1);
-  });
-  buttonNavigator.onContinuous({Button::Right}, [this, total, &moveCursor] {
-    if (cursorIdx + 1 < total) moveCursor(cursorIdx + 1);
-  });
-  buttonNavigator.onRelease({Button::Down}, [this, &moveCursor] { moveCursor(lineEndForward(cursorIdx)); });
-  buttonNavigator.onContinuous({Button::Down}, [this, &moveCursor] { moveCursor(lineEndForward(cursorIdx)); });
+  buttonNavigator.onRelease({Button::Right}, moveRight);
+  buttonNavigator.onContinuous({Button::Right}, moveRight);
+  buttonNavigator.onRelease({Button::Down}, moveDown);
+  buttonNavigator.onContinuous({Button::Down}, moveDown);
   buttonNavigator.onRelease({Button::Up}, [this, &moveCursor] { moveCursor(lineEndBackward(cursorIdx)); });
   buttonNavigator.onContinuous({Button::Up}, [this, &moveCursor] { moveCursor(lineEndBackward(cursorIdx)); });
 
@@ -396,7 +567,7 @@ void ClipSelectionActivity::loop() {
 }
 
 bool ClipSelectionActivity::selectWordAtPoint(const int x, const int y) {
-  for (size_t orderIdx = 0; orderIdx < readingOrderSize; orderIdx++) {
+  for (size_t orderIdx = 0; orderIdx < readingOrder.size(); orderIdx++) {
     const WordRef& word = wordStore.words[readingOrder[orderIdx]];
     if (word.pageIdx != currentDisplayPage || x < word.x || x >= word.x + word.w || y < word.y ||
         y >= word.y + word.h) {
@@ -412,7 +583,7 @@ bool ClipSelectionActivity::selectWordAtPoint(const int x, const int y) {
 }
 
 bool ClipSelectionActivity::isWithinCurrentPageEndDwellSlop(const int x, const int y) const {
-  if (cursorIdx < 0 || cursorIdx >= static_cast<int>(readingOrderSize)) return false;
+  if (cursorIdx < 0 || cursorIdx >= static_cast<int>(readingOrder.size())) return false;
   const uint16_t wordIdx = readingOrder[cursorIdx];
   if (wordIdx >= wordStore.words.size()) return false;
   const WordRef& word = wordStore.words[wordIdx];
@@ -455,12 +626,18 @@ void ClipSelectionActivity::confirmSelection() {
   const int to = std::max(startMarkIdx, cursorIdx);
   const uint16_t tableSelection = tableSelectionForRange(from, to);
   if (!hasTextBuildMemory(from, to, tableSelection)) {
-    textBuildMemoryError = true;
+    selectionError = tr(STR_MEMORY_ERROR);
     requestUpdate();
     return;
   }
   auto result = ClipTextBuilder::build(wordStore, readingOrder.data(), from, to, startPageInSection, section.pageCount,
                                        nullptr, tableSelection);
+  if (result.text.size() > CLIPPING_TEXT_MAX) {
+    LOG_ERR("CLIP", "Selection is too long (%u bytes)", static_cast<unsigned>(result.text.size()));
+    selectionError = tr(STR_CLIPPING_LIMIT_REACHED);
+    requestUpdate();
+    return;
+  }
   if (const auto paragraphIndex = section.getParagraphIndexForPage(result.sectionPage)) {
     result.paragraphIndex = *paragraphIndex;
   }
@@ -489,7 +666,7 @@ bool ClipSelectionActivity::finishDictionarySelection() {
   int lastOrder = -1;
   const WordRef* firstRequestedWord = nullptr;
   const WordRef* lastRequestedWord = nullptr;
-  for (size_t orderIdx = 0; orderIdx < readingOrderSize; ++orderIdx) {
+  for (size_t orderIdx = 0; orderIdx < readingOrder.size(); ++orderIdx) {
     const WordRef& word = wordStore.words[readingOrder[orderIdx]];
     if (word.pageIdx == dictionaryRequest.firstPageOffset &&
         word.pageWordIndex == dictionaryRequest.firstPageWordOrdinal) {
@@ -511,7 +688,7 @@ bool ClipSelectionActivity::finishDictionarySelection() {
     return false;
   }
   if (!hasTextBuildMemory(std::min(firstOrder, lastOrder), std::max(firstOrder, lastOrder))) {
-    textBuildMemoryError = true;
+    selectionError = tr(STR_MEMORY_ERROR);
     return false;
   }
 
@@ -530,15 +707,15 @@ bool ClipSelectionActivity::finishDictionarySelection() {
       dictionaryRequest.firstPageOffset,     dictionaryRequest.firstPageWordOrdinal,
       dictionaryRequest.firstWordByteOffset, dictionaryRequest.lastPageOffset,
       dictionaryRequest.lastPageWordOrdinal, dictionaryRequest.lastWordByteEndOffset};
-  ClipTextBuilder::fitBoundsToPunctuation(wordStore, readingOrder.data(), static_cast<int>(readingOrderSize), from, to,
-                                          selectionBounds);
+  ClipTextBuilder::fitBoundsToPunctuation(wordStore, readingOrder.data(), static_cast<int>(readingOrder.size()), from,
+                                          to, selectionBounds);
   auto result = ClipTextBuilder::build(wordStore, readingOrder.data(), from, to, startPageInSection, section.pageCount,
                                        &selectionBounds);
   if (const auto paragraphIndex = section.getParagraphIndexForPage(result.sectionPage)) {
     result.paragraphIndex = *paragraphIndex;
   }
-  if (result.text.empty()) {
-    LOG_ERR("CLIP", "Dictionary clipping text is empty");
+  if (result.text.empty() || result.text.size() > CLIPPING_TEXT_MAX) {
+    LOG_ERR("CLIP", "Dictionary clipping has %u text bytes", static_cast<unsigned>(result.text.size()));
     return false;
   }
   // Dictionary touch-drag selection skips confirmSelection(), so retain its
@@ -561,8 +738,8 @@ void ClipSelectionActivity::render(RenderLock&&) {
   }
 
   drawHighlights();
-  if (textBuildMemoryError) {
-    GUI.drawPopup(renderer, tr(STR_MEMORY_ERROR));
+  if (selectionError) {
+    GUI.drawPopup(renderer, selectionError);
     renderer.displayBuffer();
     return;
   }
@@ -637,7 +814,7 @@ bool ClipSelectionActivity::switchToPage(const int pageIdx) {
 ClippingHighlightGeometry::WordRect ClipSelectionActivity::wordHighlightRect(const WordRef& word) const {
   const auto textStyle = static_cast<EpdFontFamily::Style>(word.style & ~EpdFontFamily::UNDERLINE);
   const int skipX =
-      hasEmSpace(wordStore.text(word)) ? renderer.getTextAdvanceX(renderFontId, "\xe2\x80\x83", textStyle) : 0;
+      hasEmSpacePrefix(wordStore.text(word)) ? renderer.getTextAdvanceX(renderFontId, "\xe2\x80\x83", textStyle) : 0;
   return {word.pageWordIndex, word.x + skipX, word.y, word.w - skipX, word.h};
 }
 
