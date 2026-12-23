@@ -917,16 +917,22 @@ static void renderCharSmallCaps(const GfxRenderer& renderer, GfxRenderer::Render
       for (int dstX = 0; dstX < dstW; dstX++) {
         const int srcX = dstX * 4 / 3;
         const int srcXEnd = scaled75SourceEnd(dstX, srcW);
-        uint8_t maxRaw = 0;
+        // A 3/4-scale pixel covers 4/3 source pixels on each axis. Weight each sample by its
+        // overlap in thirds and quarters of a pixel (16 parts in all); outside the glyph is empty.
+        unsigned coverage = 0;
         for (int sampleY = srcY; sampleY < srcYEnd; sampleY++) {
+          const int weightY = std::min(4 * (dstY + 1), 3 * (sampleY + 1)) - std::max(4 * dstY, 3 * sampleY);
           for (int sampleX = srcX; sampleX < srcXEnd; sampleX++) {
+            const int weightX = std::min(4 * (dstX + 1), 3 * (sampleX + 1)) - std::max(4 * dstX, 3 * sampleX);
             const int pos = sampleY * srcW + sampleX;
             const uint8_t byte = bitmap[pos >> 2];
             const uint8_t raw = (byte >> ((3 - (pos & 3)) * 2)) & 0x3;
-            if (raw > maxRaw) maxRaw = raw;
+            coverage += raw * weightX * weightY;
           }
         }
-        draw2BitFontPixel(renderer, renderMode, baseX + dstX, baseY + dstY, maxRaw, pixelState);
+        // Any ink keeps at least the lightest shade, so the black-and-white base covers the same pixels.
+        const uint8_t raw = coverage ? std::max(1u, (coverage + 8u) / 16u) : 0;
+        draw2BitFontPixel(renderer, renderMode, baseX + dstX, baseY + dstY, raw, pixelState);
       }
     }
   } else {

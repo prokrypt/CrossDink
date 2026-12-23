@@ -27,6 +27,10 @@ presets already include this range and do not need regeneration for this fix.
 The maintained `build-sd-fonts.py` pipeline adds `builtin`, so its existing packs
 also already request these marks.
 
+The `cjk` preset also includes Enclosed CJK Letters and Months (U+3200–U+32FF),
+such as ㈱, ㉑ and ㋐. Convert an older CJK `.cpfont` again, from a source font
+that has those glyphs, to add them.
+
 New font packs use FreeType auto-hinting when generating the bitmaps. Already
 installed packs keep their original rendering until replaced. The catalog
 builder allows `force_autohint: false` for a family that needs FreeType's default
@@ -174,7 +178,7 @@ files directly instead.
 | `ethiopic`    | Ethiopic + Extended                                                                                                  |
 | `vietnamese`  | Vietnamese subset (ơ/ư and combining marks)                                                                          |
 | `punctuation` | General punctuation (U+2000–U+206F)                                                                                  |
-| `cjk`         | CJK Unified Ideographs + Hiragana + Katakana + Fullwidth                                                             |
+| `cjk`         | CJK Unified Ideographs + Hiragana + Katakana + Enclosed CJK + Fullwidth                                              |
 | `hangul`      | Korean Hangul syllables + Jamo + Compatibility Jamo                                                                  |
 | `cherokee`    | Cherokee (historic + supplement block)                                                                               |
 | `tifinagh`    | Tifinagh                                                                                                             |
