@@ -404,6 +404,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Highlights of clippings saved by older versions show again: the reader finds them by their text while the page is open. Their highlights no longer appear on the wrong words after an update that changes the page layout. A chapter that cannot be laid out to its end (for example on a full SD card) keeps its finished pages readable instead of rebuilding over and over, and you return to the page you were on.
 - Home tiles of theme packs keep their icon when the label is long.
 - With Text Anti-Aliasing on Smooth and Text Darkness on Dark or Darker (X4 Pro), page turns no longer run a gray refresh of about 1.2 s that changed nothing; the SD card is switched off for sleep even after a write error.
+- Render the Arabic letter AE correctly when it joins the letter before it in EPUBs.
+- Each EPUB chapter uses only the stylesheets it links, so styles no longer leak from one chapter into another. Chapters lay out again on first open.
 
 ### Added
 
