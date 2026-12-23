@@ -397,6 +397,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Cover Grid Home and theme pack Homes show the covers of TXT and Markdown books again.
 - When a firmware update does not start and the previous firmware comes back, the device says so once. The crash report names the firmware that crashed and what the other firmware slot holds, and marks log lines left from an earlier crash. Pressing a key while a new firmware goes to sleep for the first time no longer brings the old one back.
 - Page Overlay sleep screens in Night Mode show PNG pictures in their own colors and with gray levels, not as a negative. Page Overlay without a picture goes to sleep sooner in Night Mode. Pages prepared ahead use the current font after a font change from the reader menu. Sync no longer sends book details to a custom server unless you turn that on.
+- Highlights of clippings saved by older versions show again: the reader finds them by their text while the page is open. Their highlights no longer appear on the wrong words after an update that changes the page layout. A chapter that cannot be laid out to its end (for example on a full SD card) keeps its finished pages readable instead of rebuilding over and over, and you return to the page you were on.
 
 ### Added
 
