@@ -323,8 +323,11 @@ void drawIconLabel(const GfxRenderer& renderer, const uint8_t* icon, const int i
 
 void drawRightAlignedIconLabel(const GfxRenderer& renderer, const uint8_t* icon, const int rightX, const int centerY,
                                const char* label, const int maxTextW, const bool inverted = false) {
-  const std::string visibleLabel = renderer.truncatedText(UI_10_FONT_ID, label, maxTextW);
-  const int labelW = renderer.getTextWidth(UI_10_FONT_ID, visibleLabel.c_str());
+  // Three lines around centerY stay inside kFooterBottomGap.
+  const auto lines = renderer.wrappedText(UI_10_FONT_ID, label, maxTextW, 3);
+  const int labelW = std::accumulate(lines.begin(), lines.end(), 0, [&renderer](const int width, const auto& line) {
+    return std::max(width, renderer.getTextWidth(UI_10_FONT_ID, line.c_str()));
+  });
   const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
   const int textX = rightX - labelW;
   const int iconX = textX - kFooterIconTextGap - kFooterIconSize;
@@ -333,7 +336,12 @@ void drawRightAlignedIconLabel(const GfxRenderer& renderer, const uint8_t* icon,
   } else {
     renderer.drawIcon(icon, iconX, centerY - kFooterIconSize / 2, kFooterIconSize, kFooterIconSize);
   }
-  renderer.drawText(UI_10_FONT_ID, textX, centerY - lineH / 2, visibleLabel.c_str(), !inverted);
+  int lineY = centerY - lineH * static_cast<int>(lines.size()) / 2;
+  for (const auto& line : lines) {
+    const int lineX = textX + (labelW - renderer.getTextWidth(UI_10_FONT_ID, line.c_str())) / 2;
+    renderer.drawText(UI_10_FONT_ID, lineX, lineY, line.c_str(), !inverted);
+    lineY += lineH;
+  }
 }
 
 void drawLeftAnchoredFooterStat(const GfxRenderer& renderer, const int labelX, const int centerY, const int maxTextW,
