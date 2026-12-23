@@ -707,6 +707,7 @@ ReaderSettingsDraft EpubReaderDrawerActivity::captureSettings() {
   value.textAntiAliasing = SETTINGS.textAntiAliasing;
   value.textDarkness = SETTINGS.textDarkness;
   value.ruledLines = SETTINGS.ruledLines;
+  value.epubAutoFitLineSpacing = SETTINGS.epubAutoFitLineSpacing;
   value.focusReadingEnabled = SETTINGS.focusReadingEnabled;
   value.guideReadingEnabled = SETTINGS.guideReadingEnabled;
   value.hyphenationEnabled = SETTINGS.hyphenationEnabled;
@@ -735,6 +736,7 @@ void EpubReaderDrawerActivity::applySettings(const ReaderSettingsDraft& value) {
   SETTINGS.textAntiAliasing = value.textAntiAliasing;
   SETTINGS.textDarkness = value.textDarkness;
   SETTINGS.ruledLines = value.ruledLines;
+  SETTINGS.epubAutoFitLineSpacing = value.epubAutoFitLineSpacing;
   SETTINGS.focusReadingEnabled = value.focusReadingEnabled;
   SETTINGS.guideReadingEnabled = value.guideReadingEnabled;
   SETTINGS.hyphenationEnabled = value.hyphenationEnabled;
@@ -1187,7 +1189,22 @@ void EpubReaderDrawerActivity::buildRows(UiApp::ScreenType& screen) {
       toggle.checked = rowToggleValue(row);
       toggle.toggleAction = ACTION_ROW;
       toggle.toggleValue = static_cast<int16_t>(top + i);
+      // The switch is drawn over the row: keep a long label (large UI scale, translations) clear of it.
+      const int labelWidth =
+          screen.body().width - 2 * props.sidePadding - std::max<int>(18, toggle.toggleWidth) - props.textGap;
+      const bool tooWide =
+          screen.target().measureText(props.labelText.font, props.label, props.labelText).width > labelWidth;
+      const bool compact = tooWide && renderer.getTextWidth(UI_10_FONT_ID, props.label) <= labelWidth;
+      std::string shortenedLabel;
+      if (compact) {
+        toggle.row.labelText.font = fui::GfxRendererTarget::FONT_LABEL;
+        uiTarget.setFont(toggle.row.labelText.font, UI_10_FONT_ID);
+      } else if (tooWide) {
+        shortenedLabel = renderer.truncatedText(uiScaleSpec().bodyFontId, props.label, labelWidth);
+        toggle.row.label = shortenedLabel.c_str();
+      }
       screen.toggleRow(toggle, buttonDevice ? rowHeight : 0);
+      if (compact) ReaderSliderHints::bindFont(uiTarget);
     } else {
       const fui::Rect rowBounds{screen.body().x, screen.body().y, screen.body().width, rowHeight};
       screen.settingRow(props, buttonDevice ? rowHeight : 0);
@@ -1231,9 +1248,16 @@ void EpubReaderDrawerActivity::buildCharacterSpacingPane(UiApp::ScreenType& scre
 void EpubReaderDrawerActivity::buildSpacingPane(UiApp::ScreenType& screen) {
   buildPaneHeader(screen);
   char lineValue[16];
-  std::snprintf(lineValue, sizeof(lineValue), "%u%%", draft.lineHeightPercent);
+  // The slider sets the saved spacing; the label shows what the open page got, until a layout edit.
+  const bool showFitted = fittedSpacingTenths && draft.epubAutoFitLineSpacing && !buttonSliderState.editing &&
+                          !hasReaderSettingsChange(changeMask, ReaderSettingsChangeMask::Relayout);
+  if (showFitted) {
+    std::snprintf(lineValue, sizeof(lineValue), "%u.%u%%", fittedSpacingTenths / 10U, fittedSpacingTenths % 10U);
+  } else {
+    std::snprintf(lineValue, sizeof(lineValue), "%u%%", draft.lineHeightPercent);
+  }
   ReaderSliderRowProps line;
-  line.label = tr(STR_LINE_SPACING);
+  line.label = showFitted ? tr(STR_FITTED_LINE_SPACING) : tr(STR_LINE_SPACING);
   line.value = lineValue;
   line.sliderValue = byteToPermille(draft.lineHeightPercent, CrossPointSettings::MIN_LINE_HEIGHT_PERCENT,
                                     CrossPointSettings::MAX_LINE_HEIGHT_PERCENT);
@@ -1907,6 +1931,7 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::ExtraSpacing:
     case RowId::ForceIndents:
     case RowId::EmbeddedStyle:
+    case RowId::AutoFitLineSpacing:
       toggleSetting(row);
       return;
     case RowId::BookmarkToggle:
@@ -2002,6 +2027,9 @@ void EpubReaderDrawerActivity::toggleSetting(const RowId row) {
       break;
     case RowId::EmbeddedStyle:
       draft.embeddedStyle = !draft.embeddedStyle;
+      break;
+    case RowId::AutoFitLineSpacing:
+      draft.epubAutoFitLineSpacing = !draft.epubAutoFitLineSpacing;
       break;
     default:
       return;
@@ -3253,6 +3281,8 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_PUBLISHER_PAGE_NUMBERS);
     case RowId::ExtraSpacing:
       return tr(STR_EXTRA_SPACING);
+    case RowId::AutoFitLineSpacing:
+      return tr(STR_EPUB_AUTO_FIT_LINE_SPACING);
     case RowId::ForceIndents:
       return tr(STR_FORCE_PARAGRAPH_INDENTS);
     case RowId::PublisherFonts:
@@ -3483,6 +3513,7 @@ bool EpubReaderDrawerActivity::rowIsToggle(const RowId row) {
     case RowId::ExtraSpacing:
     case RowId::ForceIndents:
     case RowId::EmbeddedStyle:
+    case RowId::AutoFitLineSpacing:
 #if CROSSDINK_SCALABLE_FONTS
     case RowId::TtfStemDarkening:
 #endif
@@ -3540,6 +3571,8 @@ bool EpubReaderDrawerActivity::rowToggleValue(const RowId row) const {
 #endif
     case RowId::EmbeddedStyle:
       return draft.embeddedStyle;
+    case RowId::AutoFitLineSpacing:
+      return draft.epubAutoFitLineSpacing;
     default:
       return false;
   }

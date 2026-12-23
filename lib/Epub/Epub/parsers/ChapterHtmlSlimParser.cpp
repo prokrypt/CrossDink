@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1097,7 +1098,109 @@ bool ChapterHtmlSlimParser::layoutText(const bool includeLastLine) {
   return currentTextBlock->layoutAndExtractLines(renderer, layoutFont, width, emitLine, includeLastLine);
 }
 
-void ChapterHtmlSlimParser::completeCurrentPage() {
+// Spreads the gap below the last row of a full page over its rows, so the text reaches the
+// bottom margin. The page keeps its content: only vertical positions change.
+void ChapterHtmlSlimParser::fitCurrentPageLineSpacing() {
+  const auto& elements = currentPage->elements;
+  if (elements.size() < 2) return;
+
+  const int baseHeight = std::max(1, static_cast<int>(renderer.getLineHeight(fontId) * lineCompression + 0.5f));
+  int bottom = 0;
+  int gapLimit = baseHeight;
+  int baseAdvance = 0;
+  int lineCount = 0;
+  for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
+    const auto& element = **it;
+    const auto tag = element.getTag();
+    if (tag == TAG_PageImage) {
+      const auto& image = static_cast<const PageImage&>(element);
+      bottom = std::max(bottom, image.yPos + image.getImageBlock().getHeight());
+      continue;
+    }
+    if (tag == TAG_PageHorizontalRule) {
+      bottom = std::max(bottom, element.yPos + static_cast<const PageHorizontalRule&>(element).getThickness());
+      continue;
+    }
+    // Table cells, border boxes and drop caps are sized to the rows they cover.
+    if (tag != TAG_PageLine) return;
+    const bool lastLine = lineCount++ == 0;
+    const auto& block = *static_cast<const PageLine&>(element).getBlock();
+    const auto& style = block.getBlockStyle();
+    const int rowHeight = style.lineHeight ? style.lineHeight : baseHeight;
+    if (!lastLine) baseAdvance += rowHeight;
+    bottom = std::max(bottom, element.yPos - style.ruledTextOffset + rowHeight);
+    if (ruled) {
+      // Ruled layout already measured the ink and reserved its clearance in each row.
+      if (lastLine) gapLimit = rowHeight;
+      continue;
+    }
+    const int nominalHeight =
+        block.maxLineHeight(renderer, fontId) + block.getRubyShift(block.maxAscender(renderer, fontId));
+    // Glyphs can extend past the last row's nominal height; earlier rows only matter near the bottom.
+    if (lastLine || element.yPos + nominalHeight >= bottom) {
+      bottom = std::max(bottom, element.yPos + block.measureInk(renderer, fontId).bottom);
+    }
+  }
+  const int gap = viewportHeight - bottom;
+  // A gap of a row or more is a short page, or room left by tall content on the next one.
+  if (lineCount < 2 || gap <= 0 || gap >= gapLimit) return;
+
+  const int64_t baseTenths = static_cast<int>(lineCompression * 1000.0f + 0.5f);
+  currentPage->fittedLineSpacingTenths = static_cast<uint16_t>(
+      std::min<int64_t>(UINT16_MAX, (baseTenths * (baseAdvance + gap) + baseAdvance / 2) / baseAdvance));
+
+  // Markers are attached in layout order. One exactly at the end of a row belongs to what follows.
+  auto marker = currentPage->publisherPageMarkers.begin();
+  const auto moveMarkersBefore = [&](const int oldBottom, const int delta) {
+    for (; marker != currentPage->publisherPageMarkers.end() && marker->yPos < oldBottom; ++marker) {
+      marker->yPos =
+          static_cast<int16_t>(std::clamp<int>(marker->yPos + delta, 0, std::min<int>(viewportHeight, INT16_MAX)));
+    }
+  };
+
+  const int intervals = lineCount - 1;
+  int offset = 0;
+  int lineIndex = 0;
+  int previousRowBottom = -1;
+  int previousLineOffset = 0;
+  for (const auto& element : elements) {
+    if (element->getTag() == TAG_PageLine) {
+      const auto& block = static_cast<const PageLine&>(*element).getBlock();
+      auto style = block->getBlockStyle();
+      const int rowHeight = style.lineHeight ? style.lineHeight : baseHeight;
+      previousRowBottom = element->yPos - style.ruledTextOffset + rowHeight;
+      const int nextOffset = std::min(++lineIndex, intervals) * gap / intervals;
+      const int extraHeight = nextOffset - offset;
+      const int centering = ruled ? extraHeight / 2 : 0;
+      previousLineOffset = offset + centering;
+      moveMarkersBefore(previousRowBottom, previousLineOffset);
+      element->yPos += previousLineOffset;
+      if (extraHeight > 0) {
+        // Rule drawing, selection and previews use the row's height.
+        style.lineHeight = static_cast<uint16_t>(rowHeight + extraHeight);
+        style.ruledTextOffset += centering;
+        block->setBlockStyle(style);
+      }
+      offset = nextOffset;
+      continue;
+    }
+    int height = 0;
+    int delta = offset;
+    if (element->getTag() == TAG_PageImage) {
+      const auto& image = static_cast<const PageImage&>(*element);
+      height = image.getImageBlock().getHeight();
+      // An inline image stays on its text row; a standalone one moves with the text after it.
+      if (image.isInlineImage() && image.yPos + height == previousRowBottom) delta = previousLineOffset;
+    } else {
+      height = static_cast<const PageHorizontalRule&>(*element).getThickness();
+    }
+    moveMarkersBefore(element->yPos + height, delta);
+    element->yPos += delta;
+  }
+  moveMarkersBefore(INT_MAX, gap);
+}
+
+void ChapterHtmlSlimParser::completeCurrentPage(const bool allowAutoFit) {
   const uint32_t startUs = micros();
   for (size_t i = 0; i < boxScopeCount; ++i) {
     auto& box = boxScopes[i];
@@ -1105,6 +1208,7 @@ void ChapterHtmlSlimParser::completeCurrentPage() {
     if (box.top >= 0) box.continued = true;
     box.top = box.bottom = -1;
   }
+  if (allowAutoFit && autoFitLineSpacing) fitCurrentPageLineSpacing();
   completePageFn(std::move(currentPage), currentPageParagraphIndex, currentPageListItemIndex, currentPageVisibleOffset,
                  currentPageReferenceOffset);
   pageWriteUs_ += micros() - startUs;
@@ -3475,7 +3579,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
                     (std::max<int>(self->currentPageNextY + imageMarginTop, self->previousLineGlyphBottom()) +
                          displayHeight + imageMarginBottom >
                      self->viewportHeight)) {
-                  self->completeCurrentPage();
+                  self->completeCurrentPage(/*allowAutoFit=*/true);
                   self->completedPageCount++;
                   self->stopPreviewIfPageLimitReached();
                   if (self->previewStopRequested) {
@@ -5405,7 +5509,7 @@ bool ChapterHtmlSlimParser::finishParse() {
   }
   if (!previewStopRequested && currentPage && !currentPage->elements.empty()) {
     attachPendingPublisherPageMarkers(currentPageNextY);
-    completeCurrentPage();
+    completeCurrentPage(/*allowAutoFit=*/!malformedMarkupTruncated);
     completedPageCount++;
     stopPreviewIfPageLimitReached();
   }
@@ -5496,7 +5600,7 @@ void ChapterHtmlSlimParser::addLineToPage(std::shared_ptr<TextBlock> line, const
     // A first-line top inset can use only the space left after fitting its contents.
     currentPageNextY = std::min<int>(currentPageNextY, std::max(0, viewportHeight - contentHeight));
   } else if (currentPageNextY + contentHeight > viewportHeight) {
-    completeCurrentPage();
+    completeCurrentPage(/*allowAutoFit=*/true);
     completedPageCount++;
     stopPreviewIfPageLimitReached();
     if (previewStopRequested) {

@@ -36,6 +36,7 @@ enum class FileBrowserAction : int {
   SyncProgress = 23,
   SyncFolder = 24,
   GoToPercent = 25,
+  AutoFitLineSpacing = 26,
 };
 
 class FileBrowserActionActivity final : public Activity {

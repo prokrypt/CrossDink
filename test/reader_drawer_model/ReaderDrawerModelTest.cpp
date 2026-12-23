@@ -4,6 +4,7 @@
 #include "EpubReaderMenuModel.h"
 #include "FrontlightPanelModel.h"
 #include "PendingOverlayResume.h"
+#include "TxtLineSpacingFit.h"
 #include "components/SliderValue.h"
 
 TEST(ReaderDrawerModel, TabOrderMatchesTouchDesign) {
@@ -119,11 +120,12 @@ TEST(ReaderDrawerModel, ResumeRestoresScrollToTheActiveRootOrPane) {
 TEST(ReaderDrawerModel, CatalogOrderAndConditionalRowsMatchTouchDesign) {
   const ReaderDrawerCatalog minimal = makeReaderDrawerCatalog({});
   const auto& font = minimal[static_cast<size_t>(ReaderDrawerTab::Font)];
-  EXPECT_EQ(font.count, 8);
+  EXPECT_EQ(font.count, 9);
   EXPECT_EQ(font.items[0], ReaderDrawerCatalogItem::ReaderFont);
-  EXPECT_EQ(font.items[4], ReaderDrawerCatalogItem::TextDarkness);
-  EXPECT_EQ(font.items[6], ReaderDrawerCatalogItem::GuideDots);
-  EXPECT_EQ(font.items[7], ReaderDrawerCatalogItem::RuledLines);
+  EXPECT_EQ(font.items[3], ReaderDrawerCatalogItem::AutoFitLineSpacing);
+  EXPECT_EQ(font.items[5], ReaderDrawerCatalogItem::TextDarkness);
+  EXPECT_EQ(font.items[7], ReaderDrawerCatalogItem::GuideDots);
+  EXPECT_EQ(font.items[8], ReaderDrawerCatalogItem::RuledLines);
 
   const auto& layout = minimal[static_cast<size_t>(ReaderDrawerTab::Layout)];
   EXPECT_EQ(layout.count, 9);
@@ -390,4 +392,22 @@ TEST(ReaderDrawerModel, AutoPageTurnOffKeepsEveryExistingIntervalSelectable) {
 TEST(ReaderDrawerModel, LandscapePreviewPanesPlaceSamplePreviewBesideControls) {
   EXPECT_TRUE(readerDrawerSamplePreviewBesideControls(true));
   EXPECT_FALSE(readerDrawerSamplePreviewBesideControls(false));
+}
+
+TEST(TxtLineSpacingFit, FitsOnlyFullPagesWithSmallPositiveGap) {
+  using txt_line_spacing::gap;
+  EXPECT_EQ(gap(601, 588, 20, 25, true), 13);
+  EXPECT_EQ(gap(601, 588, 20, 25, false), 0);  // EOF or short chunk
+  EXPECT_EQ(gap(601, 561, 20, 25, true), 0);   // at least another row of space
+  EXPECT_EQ(gap(601, 601, 20, 25, true), 0);
+  EXPECT_EQ(gap(601, 605, 20, 25, true), 0);  // ink already reaches the footer
+  EXPECT_EQ(gap(601, 588, 20, 1, true), 0);
+}
+
+TEST(TxtLineSpacingFit, DistributesRemainderWithoutMovingTheFirstLineOrGrowingLastRow) {
+  using txt_line_spacing::extraAfter;
+  EXPECT_EQ(extraAfter(0, 4, 8), 2);
+  EXPECT_EQ(extraAfter(1, 4, 8), 3);
+  EXPECT_EQ(extraAfter(2, 4, 8), 3);
+  EXPECT_EQ(extraAfter(3, 4, 8), 0);
 }

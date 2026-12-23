@@ -102,6 +102,7 @@ class ChapterHtmlSlimParser {
   // Returns true only when a smaller body declaration was normalized.
   bool applyBlockFontSize(const CssStyle& cssStyle, const char* tag, BlockStyle& style);
   bool ruled = false;
+  bool autoFitLineSpacing = false;
   float lineCompression;
   bool extraParagraphSpacing;
   bool forceParagraphIndents;
@@ -352,7 +353,8 @@ class ChapterHtmlSlimParser {
   void markCurrentPageFromCurrentTextBlock();
   void markCurrentPageFromCurrentElement();
   void setCurrentPageVisibleOffset(uint32_t offset, uint32_t referenceOffset = UINT32_MAX);
-  void completeCurrentPage();
+  void completeCurrentPage(bool allowAutoFit = false);
+  void fitCurrentPageLineSpacing();
   void makePages(bool completeBlock = true, bool addParagraphSpacing = true);
   int textRowHeight(TextBlock& line, int rowFont) const;
   int effectiveLineHeight() const;
@@ -475,6 +477,7 @@ class ChapterHtmlSlimParser {
   bool parseAndBuildPages();
   static uint32_t publisherBodyFontFamily(const std::string& path, const CssParser& css);
   void setRuled(bool enabled) { ruled = enabled; }
+  void setAutoFitLineSpacing(bool enabled) { autoFitLineSpacing = enabled; }
   // Parse from an overlapped inflate instead of the file (non-preview builds
   // without SD card font prewarm). Set before beginParse().
   void setStreamInput(HtmlInflateStream* input) { streamInput_ = input; }

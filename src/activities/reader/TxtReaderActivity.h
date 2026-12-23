@@ -2,6 +2,7 @@
 #include <Epub/RuledLineLayout.h>
 #include <Txt.h>
 
+#include <atomic>
 #include <vector>
 
 #include "BookLoadingFeedback.h"
@@ -57,6 +58,11 @@ class TxtReaderActivity final : public Activity {
   bool resumeFailed = false;      // the saved position could not be read: it must not be overwritten
   bool pageReadFailed = false;
 
+  // Set by the loop, read while drawing: 0 follows the global setting, 1 off, 2 on.
+  std::atomic<uint8_t> autoFitOverride{0};
+  std::atomic<uint16_t> fittedSpacingTenths{0};  // line spacing of the drawn page in 0.1%; 0 if not fitted
+  char fittedSpacingLabel[16] = {};              // borrowed by the open popup
+
   // Cached settings for cache validation (different fonts/margins require re-indexing)
   int8_t cachedCharacterSpacing = 0;
   int cachedRuledViewport = -1;
@@ -80,7 +86,10 @@ class TxtReaderActivity final : public Activity {
   static size_t parseAndWrapLines(const uint8_t* buffer, size_t chunkSize, size_t fileOffset, size_t fileSize,
                                   int linesPerPage, const GfxRenderer& renderer, int fontId, int vw,
                                   std::vector<PageLine>* outLines, int8_t characterSpacing, int ruledViewportHeight,
-                                  int requestedHeight);
+                                  int requestedHeight, bool* fullPage = nullptr);
+  static uint16_t fitPageLineSpacing(std::vector<PageLine>& lines, const GfxRenderer& renderer, int fontId,
+                                     int viewportHeight, int8_t characterSpacing);
+  void showAutoFitLineSpacingOptions();
   bool loadPageAtOffset(size_t offset, std::vector<PageLine>* outLines, size_t& nextOffset, uint8_t* scratch = nullptr);
   void addPageBoundary(size_t next);
   // Measures pages until throughOffset is covered, at most maxPages. RenderLock held.

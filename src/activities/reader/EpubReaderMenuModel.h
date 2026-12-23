@@ -150,6 +150,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   TtfReset,
   ResetBookReaderSettings,
   SetBookReaderSettingsAsDefault,
+  AutoFitLineSpacing,
   ReadingStats,
   TrackBookStats,
   SyncProgress,
@@ -188,6 +189,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
 #endif
   font.add(ReaderDrawerCatalogItem::DictionaryFont);
   font.add(ReaderDrawerCatalogItem::Spacing);
+  font.add(ReaderDrawerCatalogItem::AutoFitLineSpacing);
   font.add(ReaderDrawerCatalogItem::TextAa);
   font.add(ReaderDrawerCatalogItem::TextDarkness);
   font.add(ReaderDrawerCatalogItem::Focus);
@@ -354,6 +356,7 @@ struct ReaderSettingsDraft {
   uint8_t textAntiAliasing = 0;
   uint8_t textDarkness = 0;
   uint8_t ruledLines = 0;
+  uint8_t epubAutoFitLineSpacing = 0;
   uint8_t focusReadingEnabled = 0;
   uint8_t guideReadingEnabled = 0;
   uint8_t hyphenationEnabled = 0;

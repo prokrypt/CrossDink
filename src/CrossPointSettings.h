@@ -554,6 +554,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t textDarkness = 0;
   // Notebook rules under reader text: 0 Off, 1 Light, 2 Medium, 3 Dark.
   uint8_t ruledLines = 0;
+  // Spread the gap below the last line of a full EPUB or TXT page between its lines.
+  uint8_t epubAutoFitLineSpacing = 0;
   // Shortcut-only pause of page-turn taps/swipes; keeps the saved tap/swipe choices unchanged.
   uint8_t disablePageTurnGestures = 0;
   uint8_t pageTurnGesture = TAP_AND_SWIPE;

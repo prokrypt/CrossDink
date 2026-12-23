@@ -33,6 +33,7 @@ constexpr PreservedCacheFile EPUB_USER_STATE_FILES[] = {
 
 constexpr PreservedCacheFile PAGE_PROGRESS_FILES[] = {
     {"progress.bin", "upload_preserve_progress.bin"},
+    {"auto_fit_line_spacing.bin", "upload_preserve_auto_fit_line_spacing.bin"},
     {"reading_stats_off", "upload_preserve_reading_stats_off"},
 };
 
