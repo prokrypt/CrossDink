@@ -272,6 +272,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Opening a new book prepares its table of contents faster, and reopening a book no longer searches the EPUB for optimizer files it does not have.
 - Text (TXT, MD) and XTC books show their first page sooner. Text books no longer count every page before opening: the rest is counted while you read, with a `~` before the page total until it is exact, and an unfinished count continues at the next open. Sleep screen covers are made in the background after the page is up. Changing the font or margins keeps your place in text books.
 - After a font, spacing or margin change more than 20 pages into a chapter, the text at your reading position shows in place of the "Indexing" message while the chapter is laid out, and page turns made meanwhile show the page they lead to.
+- Dictionary lookup checks alternate word forms on its own when a word has no direct match, instead of asking first, and the definition says it is a possible alternative.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
