@@ -116,6 +116,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Rotate Page CW and Rotate Page CCW can be assigned to Quick Actions, long-press Back and Menu, the Home key, the side-button chord, two-finger swipes and edge gestures.
 - Reading sessions sent to CrossPoint Sync now carry the first and furthest position of each day, so the server can estimate printed pages per day.
 - Two custom HTTP headers per OPDS server, for catalogs behind an access gateway. Set them under Settings > OPDS or on the web Settings page; they are only sent to that server and their values are never shown again.
+- Settings > System > Files & Cache > Save Debug Log Before Sleep: keeps the log of several deep sleeps in crossdink-debug.log on the SD card, for reporting problems. Off by default.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
