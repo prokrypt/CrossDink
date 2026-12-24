@@ -30,7 +30,7 @@ class OpdsPreloadPool {
   static constexpr uint32_t MARKS_BATCH_MS = 1000;
 
   OpdsPreloadPool(OpdsPageCache& cache, size_t pageMaxBytes, std::string username, std::string password,
-                  std::string authorizationOrigin, std::vector<HttpDownloader::Header> headers);
+                  std::string authorizationOrigin, std::vector<HttpDownloader::Header> headers = {});
   ~OpdsPreloadPool();
   OpdsPreloadPool(const OpdsPreloadPool&) = delete;
   OpdsPreloadPool& operator=(const OpdsPreloadPool&) = delete;
