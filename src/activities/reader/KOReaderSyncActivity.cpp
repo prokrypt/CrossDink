@@ -231,7 +231,7 @@ void KOReaderSyncActivity::saveProgressAndReturn(const CrossPointPosition& posit
       RenderLock lock(*this);
       state = SYNC_FAILED;
       progressFailed = true;
-      statusMessage = tr(STR_SAVE_PROGRESS_FAILED);
+      statusMessage = tr(STR_SYNC_SD_ERROR);
     }
     requestUpdate(true);
     return;
@@ -667,7 +667,9 @@ void KOReaderSyncActivity::finishSync() {
       RenderLock lock(*this);
       state = SYNC_FAILED;
       progressFailed = true;
-      statusMessage = tr(STR_SYNC_REOPTIMIZE_REQUIRED);
+      // Re-optimizing helps only when this EPUB has no source map at all.
+      statusMessage =
+          epub->requiresSourceSpineMap() ? tr(STR_SYNC_REOPTIMIZE_REQUIRED) : tr(STR_SYNC_REMOTE_POSITION_UNAVAILABLE);
     }
     requestUpdate(true);
     return;

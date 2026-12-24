@@ -2028,15 +2028,17 @@ in little-endian order, without struct padding:
 
 | Field | Bytes |
 |---|---:|
-| Format version (1 or 2) | 1 |
+| Format version (1, 2 or 3) | 1 |
 | Session ID, ASCII hex without terminator | 32 |
 | Document ID, ASCII hex without terminator | 32 |
 | UTC start timestamp, seconds | 8 |
 | UTC end timestamp, seconds | 8 |
 | Active reading seconds | 4 |
 | Signed UTC offset, minutes | 2 |
-| Start progress, signed permille (v2 only) | 2 |
-| End progress, signed permille (v2 only) | 2 |
+| Start progress, signed permille (v2+) | 2 |
+| End progress, signed permille (v2+) | 2 |
+| Daily progress row count, 0 to 2 (v3) | 1 |
+| Per row: day index since 2000-01-01, first and furthest progress in permille (v3) | 8 |
 | CRC32 over preceding bytes | 4 |
 
 Version 2 stores the displayed book progress of the first and last accepted
@@ -2044,6 +2046,15 @@ reading intervals: 0 to 1000 (100%), or -1 when unavailable. The end may precede
 the start when reading backwards. Version 1 records load with both unknown.
 Session uploads send `start_progress_permille` and `end_progress_permille` as
 integers or JSON null.
+
+Version 3 (the same layout as CrossInk's) adds the first and furthest displayed
+position per reader-local date. A page counts for the date it appeared on, so a
+page left open past midnight gives the second day no position. Session time is
+not split. Uploads send the rows as `daily_progress`, with `date` (YYYY-MM-DD),
+`start_progress_permille` and `end_progress_permille`. Versions 1 and 2 still
+load, without rows. Firmware from before version 3 keeps pending version 3
+records but cannot upload them, and reports the session sync as failed until it
+is updated again.
 
 Uploads run after the global stats upload, with the same credentials and
 privacy switches, one `PUT /api/v1/stats/sessions` per record. A record is
