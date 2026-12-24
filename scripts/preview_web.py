@@ -30,8 +30,8 @@ JSZIP = os.path.join(ROOT, "src", "network", "html", "js", "jszip.min.js")
 # slug -> (route, title, active, extra <head> markup)
 PAGES = {
     "home":     ("/",         "CrossDink",                   "home",     ""),
-    "files":    ("/files",    "Files - CrossDink",           "files",    '  <script src="/js/jszip.min.js"></script>'),
-    "settings": ("/settings", "Settings - CrossDink Reader", "settings", ""),
+    "files":    ("/files",    "Files - CrossDink",           "files",    '  <script src="/js/jszip.min.js"></script><script src="/plugin-host.js"></script>'),
+    "settings": ("/settings", "Settings - CrossDink Reader", "settings", '<script src="/plugin-host.js"></script>'),
     "fonts":    ("/fonts",    "Fonts - CrossDink",           "fonts",    ""),
     "themes":   ("/themes",   "Themes - CrossDink",          "themes",   ""),
     "logs":     ("/logs",     "Logs - CrossDink",            "logs",     ""),
@@ -93,7 +93,8 @@ MOCK_API = {
     ],
     "/api/opds": [
         {"name": "Project Gutenberg", "url": "https://m.gutenberg.org/ebooks.opds/",
-         "username": "", "hasPassword": False, "filenameFormat": "author_title"},
+         "username": "", "hasPassword": False, "filenameFormat": "author_title",
+         "customHeaderNames": ["CF-Access-Client-Id", ""]},
     ],
     "/api/settings": [
         {"key": "darkMode", "name": "Dark Mode", "category": "Display", "type": "toggle", "value": 1},
@@ -113,6 +114,7 @@ MOCK_API = {
 ASSETS = {
     "/style.css": (os.path.join(WEB, "assets", "style.css"), "text/css"),
     "/logo.png": (os.path.join(WEB, "assets", "logo.png"), "image/png"),
+    "/plugin-host.js": (os.path.join(WEB, "assets", "plugin-host.js"), "application/javascript"),
     "/js/jszip.min.js": (JSZIP, "application/javascript"),
 }
 

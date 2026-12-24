@@ -612,7 +612,7 @@ let allSettings = [];
     const field = 'opds-header-' + slot + '-' + id;
     const name = (srv.customHeaderNames || [])[slot - 1];
     return '<div class="setting-row">' +
-      '<label class="setting-name" for="' + field + '">Custom Header ' + slot + '</label>' +
+      '<label class="setting-name" style="min-width:8em" for="' + field + '">Custom Header ' + slot + '</label>' +
       '<span class="setting-control"><input type="password" autocomplete="off" maxlength="162" id="' + field +
         '" placeholder="' + escapeHtml(name ? name + ': (unchanged)' : 'Header-Name: value') + '">' +
         (name ? ' <label><input type="checkbox" id="' + field + '-clear"> Clear</label>' : '') + '</span>' +
