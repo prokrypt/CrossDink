@@ -5,6 +5,7 @@
 #include <HalGPIO.h>
 #include <HalTiltSensor.h>
 #include <I18n.h>
+#include <PsramLog.h>
 #include <SdCardFontRegistry.h>
 #include <WifiTransmitPower.h>
 
@@ -663,7 +664,7 @@ inline constexpr size_t PUBLISHER_FONT_SETTINGS = 1;
 #else
 inline constexpr size_t PUBLISHER_FONT_SETTINGS = 0;
 #endif
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 131 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 132 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
 
 // Main task, after a setting's SETTINGS field changed (Settings menu, remote
 // SET): applies what the device holds apart from SETTINGS (the light, the
@@ -1248,12 +1249,15 @@ inline std::vector<SettingInfo> buildSystemDeviceSettingsList(const std::vector<
 
 inline std::vector<SettingInfo> buildSystemFilesCacheSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(6);
+  settings.reserve(7);
   addSettingByName(settings, allSettings, StrId::STR_SHOW_HIDDEN_FILES);
   addSettingByName(settings, allSettings, StrId::STR_HIDE_FILE_EXTENSION);
   addSettingByName(settings, allSettings, StrId::STR_FILE_BROWSER_DISPLAY);
   addSettingByName(settings, allSettings, StrId::STR_REMOVE_READ_FROM_RECENTS);
   addSettingByName(settings, allSettings, StrId::STR_MOVE_FINISHED_TO_READ);
+#if CROSSDINK_HAS_PSRAM_LOG_RING
+  addSettingByName(settings, allSettings, StrId::STR_DEBUG_LOG_BEFORE_SLEEP);
+#endif
   settings.push_back(SettingInfo::Action(StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache));
   return settings;
 }

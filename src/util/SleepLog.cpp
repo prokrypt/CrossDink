@@ -1,6 +1,6 @@
 #include "SleepLog.h"
 
-#if CROSSDINK_PSRAM_LOG && !defined(SIMULATOR)
+#if CROSSDINK_HAS_PSRAM_LOG_RING
 
 #include <Arduino.h>
 #include <HalStorage.h>
@@ -13,8 +13,14 @@
 #include <cstring>
 
 #include "BuildInfo.h"
+#include "CrossPointSettings.h"
 
 namespace {
+constexpr const char* DEBUG_LOG = "/crossdink-debug.log";
+constexpr const char* OLD_DEBUG_LOG = "/crossdink-debug.old.log";
+constexpr size_t DEBUG_LOG_MAX_BYTES = 1024 * 1024;
+
+#if CROSSDINK_PSRAM_LOG
 constexpr uint32_t ARMED_MAGIC = 0x534C5241;  // "SLRA": the next sleep restarts
 
 // RTC memory; power loss leaves garbage that fails the magic check.
@@ -26,6 +32,7 @@ bool logPath(char* out, const size_t size, const char* const prefix) {
   snprintf(out, size, "/debug/%s-%.8s.log", prefix, sha);
   return true;
 }
+#endif
 
 // Copies the whole ring to the file; 512 B chunk on the stack, no heap.
 void dumpRing(const char* path) {
@@ -46,17 +53,40 @@ void dumpRing(const char* path) {
   }
   file.close();
 }
+
+void appendDebugLog() {
+  size_t size = 0;
+  if (HalFile file = Storage.open(DEBUG_LOG, O_RDONLY)) {
+    size = file.fileSize();
+    file.close();
+  }
+  if (size >= DEBUG_LOG_MAX_BYTES) {
+    Storage.remove(OLD_DEBUG_LOG);
+    if (!Storage.rename(DEBUG_LOG, OLD_DEBUG_LOG)) {
+      LOG_ERR("SLPLOG", "rename %s failed", DEBUG_LOG);
+      return;  // never past the limit
+    }
+  }
+  dumpRing(DEBUG_LOG);
+}
 }  // namespace
 
 namespace SleepLog {
 
 void onSleep() {
+#if CROSSDINK_PSRAM_LOG
+  if (sleepRebootState == ARMED_MAGIC) return;
+#endif
+  if (SETTINGS.debugLogBeforeSleep) appendDebugLog();
+#if CROSSDINK_PSRAM_LOG
   char path[48];
-  if (sleepRebootState == ARMED_MAGIC || !logPath(path, sizeof(path), "sleep") || Storage.exists(path)) return;
+  if (!logPath(path, sizeof(path), "sleep") || Storage.exists(path)) return;
   Storage.ensureDirectoryExists("/debug");
   dumpRing(path);
+#endif
 }
 
+#if CROSSDINK_PSRAM_LOG
 void armSleepReboot() { sleepRebootState = ARMED_MAGIC; }
 
 void restartIfArmed() {
@@ -65,6 +95,7 @@ void restartIfArmed() {
   LOG_INF("SLPLOG", "Sleep-reboot: restarting instead of powering down");
   ESP.restart();
 }
+#endif
 
 }  // namespace SleepLog
 
