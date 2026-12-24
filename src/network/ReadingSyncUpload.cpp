@@ -187,14 +187,28 @@ StatsUploadClient::Result ReadingSyncUpload::globalStats(StatsUploadClient& clie
         char end[5];
         progressText(start, record.startProgressPermille);
         progressText(end, record.endProgressPermille);
+        // Two rows of at most 88 bytes plus the brackets and key.
+        char daily[208] = "";
+        size_t used = 0;
+        for (uint8_t i = 0; i < record.dailyProgressCount; ++i) {
+          const auto& point = record.dailyProgress[i];
+          ReadingStatsDate date;
+          readingStatsDateFromDayIndex(point.day, date);  // The journal hands over valid dates only.
+          used += snprintf(daily + used, sizeof(daily) - used,
+                           "%s{\"date\":\"%04u-%02u-%02u\",\"start_progress_permille\":%d,"
+                           "\"end_progress_permille\":%d}%s",
+                           i == 0 ? ",\"daily_progress\":[" : ",", static_cast<unsigned>(date.year),
+                           static_cast<unsigned>(date.month), static_cast<unsigned>(date.day), point.startPermille,
+                           point.endPermille, i + 1 == record.dailyProgressCount ? "]" : "");
+        }
         const int n =
             snprintf(ctx.payload, ctx.capacity,
                      "{\"device_id\":\"%s\",\"items\":[{\"session_id\":\"%s\",\"document\":\"%s\","
                      "\"started_at\":%llu,\"ended_at\":%llu,\"seconds\":%lu,\"utc_offset_minutes\":%d,"
-                     "\"start_progress_permille\":%s,\"end_progress_permille\":%s}]}",
+                     "\"start_progress_permille\":%s,\"end_progress_permille\":%s%s}]}",
                      ctx.deviceId, record.id, record.document, static_cast<unsigned long long>(record.startedAt),
                      static_cast<unsigned long long>(record.endedAt), static_cast<unsigned long>(record.seconds),
-                     int(record.utcOffsetMinutes), start, end);
+                     int(record.utcOffsetMinutes), start, end, daily);
         if (n < 0 || size_t(n) >= ctx.capacity) {
           StatsUploadClient::lastHttpCode = 0;
           ctx.result = Result::InvalidResponse;

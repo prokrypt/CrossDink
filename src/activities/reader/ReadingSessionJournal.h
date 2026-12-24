@@ -10,6 +10,13 @@
 // when a pause ends it and the next accepted interval starts a new one.
 namespace ReadingSessionJournal {
 constexpr int16_t UNKNOWN_PROGRESS = -1;
+// First and furthest displayed position on one reader-local date.
+struct DayProgress {
+  uint32_t day = 0;  // Days since 2000-01-01.
+  int16_t startPermille = UNKNOWN_PROGRESS;
+  int16_t endPermille = UNKNOWN_PROGRESS;
+};
+constexpr uint8_t MAX_PROGRESS_DAYS = 2;  // A session lasts at most 24 hours.
 struct Record {
   char id[33]{};
   char document[33]{};
@@ -19,6 +26,8 @@ struct Record {
   int16_t utcOffsetMinutes = 0;
   int16_t startProgressPermille = UNKNOWN_PROGRESS;
   int16_t endProgressPermille = UNKNOWN_PROGRESS;
+  uint8_t dailyProgressCount = 0;
+  DayProgress dailyProgress[MAX_PROGRESS_DAYS]{};
 };
 using Upload = bool (*)(void*, const Record&);
 bool uploadPending(Upload upload, void* context);
