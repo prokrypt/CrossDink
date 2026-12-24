@@ -183,10 +183,12 @@ struct SecretTable {
     for (const OpdsServer& server : OPDS_STORE.getServers()) {
       add(server.username, "[opds-user]");
       add(server.password, "[pw]");
+      for (const auto& header : server.customHeaders) add(header.value, "[header]");
     }
     add(KOREADER_STORE.getUsername(), "[kosync-user]");
     add(KOREADER_STORE.getPassword(), "[pw]");
     add(KOREADER_STORE.getMd5Password(), "[pw]");
+    for (const auto& header : KOREADER_STORE.getCustomHeaders()) add(header.value, "[header]");
 #if CROSSDINK_SERIAL_REMOTE
     char token[SerialRemote::TOKEN_BUF] = {};
     if (SerialRemote::readToken(token) > 0) add(token, "[token]");

@@ -843,12 +843,16 @@ void PluginCatalogActivity::clearItems() {
 bool PluginCatalogActivity::allocateItems(const size_t capacity) {
   clearItems();
   if (auto* fcm = renderer.getFontCacheManager()) fcm->releaseSdFontCaches();
-  // Reserve headroom for the bounded parser captures (24 KB), Expat, row
-  // labels and the UI. This is a preflight hint; the array itself is fallible.
+  // Reserve headroom for the bounded parser captures (24 KB) plus parser state,
+  // row labels and the UI; XML also needs Expat and its larger row list. This
+  // is a preflight hint; the array itself is fallible.
+  const size_t headroom = manifest.isXmlList() ? 64 * 1024 : 48 * 1024;
   const size_t bytes = capacity * sizeof(Item);
-  if (ESP.getFreeHeap() < bytes + 64 * 1024 || ESP.getMaxAllocHeap() < bytes + 1024 ||
+  if (ESP.getFreeHeap() < bytes + headroom || ESP.getMaxAllocHeap() < bytes + 1024 ||
       !(items = makeUniqueNoThrow<Item[]>(capacity))) {
-    LOG_ERR("PCAT", "Insufficient heap for %u catalog rows", static_cast<unsigned>(capacity));
+    LOG_ERR("PCAT", "Insufficient heap for %u catalog rows (%u bytes; free=%u maxAlloc=%u)",
+            static_cast<unsigned>(capacity), static_cast<unsigned>(bytes), static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMaxAllocHeap()));
     fail(StrId::STR_MEMORY_ERROR);
     return false;
   }

@@ -607,6 +607,18 @@ let allSettings = [];
   // the "(unchanged)" placeholder indicates an existing password is preserved on save.
   let opdsServers = [];
 
+  // Like the password, a saved header value never reaches the browser: only its name does.
+  function renderOpdsHeader(srv, id, slot) {
+    const field = 'opds-header-' + slot + '-' + id;
+    const name = (srv.customHeaderNames || [])[slot - 1];
+    return '<div class="setting-row">' +
+      '<label class="setting-name" for="' + field + '">Custom Header ' + slot + '</label>' +
+      '<span class="setting-control"><input type="password" autocomplete="off" maxlength="162" id="' + field +
+        '" placeholder="' + escapeHtml(name ? name + ': (unchanged)' : 'Header-Name: value') + '">' +
+        (name ? ' <label><input type="checkbox" id="' + field + '-clear"> Clear</label>' : '') + '</span>' +
+    '</div>';
+  }
+
   function renderOpdsServer(srv, idx) {
     const isNew = idx === -1;
     const id = isNew ? 'new' : idx;
@@ -627,6 +639,8 @@ let allSettings = [];
         '<span class="setting-name">Password</span>' +
         '<span class="setting-control"><input type="password" id="opds-pass-' + id + '" placeholder="' + (srv.hasPassword ? '(unchanged)' : '') + '"></span>' +
       '</div>' +
+      renderOpdsHeader(srv, id, 1) +
+      renderOpdsHeader(srv, id, 2) +
       '<div class="setting-row">' +
         '<span class="setting-name">Filename</span>' +
         '<span class="setting-control"><select id="opds-filename-' + id + '">' +
@@ -703,6 +717,12 @@ let allSettings = [];
     // omitting it tells the server to keep the existing password.
     const pass = document.getElementById('opds-pass-' + id).value;
     if (pass) data.password = pass;
+    for (const slot of [1, 2]) {
+      const field = 'opds-header-' + slot + '-' + id;
+      const clear = document.getElementById(field + '-clear');
+      const line = document.getElementById(field).value;
+      if (line || (clear && clear.checked)) data['customHeader' + slot] = line;
+    }
     if (idx >= 0) data.index = idx;
 
     try {

@@ -30,7 +30,7 @@ class OpdsPreloadPool {
   static constexpr uint32_t MARKS_BATCH_MS = 1000;
 
   OpdsPreloadPool(OpdsPageCache& cache, size_t pageMaxBytes, std::string username, std::string password,
-                  std::string authorizationOrigin);
+                  std::string authorizationOrigin, std::vector<HttpDownloader::Header> headers);
   ~OpdsPreloadPool();
   OpdsPreloadPool(const OpdsPreloadPool&) = delete;
   OpdsPreloadPool& operator=(const OpdsPreloadPool&) = delete;
@@ -42,7 +42,7 @@ class OpdsPreloadPool {
   // Same, with this page's own credentials (another server's page) instead of
   // the pool's.
   void enqueue(const std::string& url, bool front, std::string username, std::string password,
-               std::string authorizationOrigin);
+               std::string authorizationOrigin, std::vector<HttpDownloader::Header> headers);
   // Refetches a cached page ahead of the queue and replaces the cached copy if
   // the server's differs (see takeChange). Replaces any earlier recheck.
   void revalidate(const std::string& url);
@@ -81,6 +81,7 @@ class OpdsPreloadPool {
     std::string username;
     std::string password;
     std::string authorizationOrigin;
+    std::vector<HttpDownloader::Header> headers;
   };
   struct Worker {
 #if defined(FREEINK_NET_WOLFSSL)
@@ -104,6 +105,7 @@ class OpdsPreloadPool {
   std::string username;
   std::string password;
   std::string authorizationOrigin;
+  std::vector<HttpDownloader::Header> headers;
   Worker workers[MAX_WORKERS];
   std::vector<QueuedPage> queue;
   std::string changedUrl;

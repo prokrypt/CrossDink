@@ -3635,8 +3635,8 @@ void CrossPointWebServer::handleGetOpdsServers() const {
   server->send(200, "application/json", "");
   server->sendContent("[");
 
-  char output[512];
-  constexpr size_t outputSize = sizeof(output);
+  // Heap: two header names on top of the other fields no longer fit a small stack buffer.
+  std::string output;
   JsonDocument doc;
 
   for (size_t i = 0; i < servers.size(); i++) {
@@ -3650,12 +3650,12 @@ void CrossPointWebServer::handleGetOpdsServers() const {
     doc["downloadFolder"] = servers[i].downloadFolder;
     // Never expose passwords over the API — only indicate whether one is set
     doc["hasPassword"] = !servers[i].password.empty();
+    for (const auto& header : servers[i].customHeaders) doc["customHeaderNames"].add(header.name);
 
-    const size_t written = serializeJson(doc, output, outputSize);
-    if (written >= outputSize) continue;
-
+    output.clear();
+    serializeJson(doc, output);
     if (i > 0) server->sendContent(",");
-    server->sendContent(output);
+    server->sendContent(output.c_str());
     yield();  // Allow WiFi and other tasks to run during a slow send.
   }
 
@@ -3692,6 +3692,28 @@ void CrossPointWebServer::handlePostOpdsServer() {
   bool hasPasswordField = doc["password"].is<const char*>() || doc["password"].is<std::string>();
   std::string password = doc["password"] | std::string("");
 
+  constexpr const char* INVALID_HEADER = "Invalid or duplicate custom HTTP header. Use Header-Name: value.";
+  // Like the password: an absent field keeps the saved header, an empty one clears it.
+  const auto applyCustomHeaders = [&doc, &opdsServer]() {
+    constexpr const char* KEYS[] = {"customHeader1", "customHeader2"};
+    const auto object = doc.as<JsonVariantConst>();
+    // Clear every replaced slot first, so two headers can swap places.
+    for (size_t i = 0; i < std::size(KEYS); ++i) {
+      if (!object[KEYS[i]].isUnbound()) opdsServer.customHeaders[i] = {};
+    }
+    for (size_t i = 0; i < std::size(KEYS); ++i) {
+      const auto value = object[KEYS[i]];
+      if (value.isUnbound()) continue;
+      if (!value.is<const char*>()) return false;
+      const auto line = value.as<JsonString>();
+      HttpHeader header;
+      if (!parseOpdsCustomHeader(std::string_view(line.c_str(), line.size()), header) ||
+          !opdsServer.setCustomHeader(i, std::move(header)))
+        return false;
+    }
+    return true;
+  };
+
   if (doc["index"].is<int>()) {
     int idx = doc["index"].as<int>();
     if (idx < 0 || idx >= static_cast<int>(OPDS_STORE.getCount())) {
@@ -3706,12 +3728,17 @@ void CrossPointWebServer::handlePostOpdsServer() {
     if (existing) {
       opdsServer.filenameFormat = existing->filenameFormat;
       opdsServer.useServerFilename = existing->useServerFilename;
+      if (opdsUrlKeepsOrigin(existing->url, opdsServer.url)) opdsServer.customHeaders = existing->customHeaders;
     }
     if (!applyOpdsFilenameSettings(doc.as<JsonVariantConst>(), opdsServer)) {
       server->send(400, "text/plain", "Invalid server filename option");
       return;
     }
     if (existing && !hasDownloadFolderField) opdsServer.downloadFolder = existing->downloadFolder;
+    if (!applyCustomHeaders()) {
+      server->send(400, "text/plain", INVALID_HEADER);
+      return;
+    }
     opdsServer.password = password;
     if (!OPDS_STORE.updateServer(static_cast<size_t>(idx), opdsServer)) {
       server->send(500, "text/plain", "Could not save OPDS server");
@@ -3721,6 +3748,10 @@ void CrossPointWebServer::handlePostOpdsServer() {
   } else {
     if (!applyOpdsFilenameSettings(doc.as<JsonVariantConst>(), opdsServer)) {
       server->send(400, "text/plain", "Invalid server filename option");
+      return;
+    }
+    if (!applyCustomHeaders()) {
+      server->send(400, "text/plain", INVALID_HEADER);
       return;
     }
     opdsServer.password = password;

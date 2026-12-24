@@ -99,7 +99,7 @@ void OpdsServerListActivity::onEnter() {
     }
     if (pageCache && !preload) {
       // Credentials come with each page: the servers differ.
-      preload = makeUniqueNoThrow<OpdsPreloadPool>(*pageCache, OPDS_PAGE_MAX_BYTES, "", "", "");
+      preload = makeUniqueNoThrow<OpdsPreloadPool>(*pageCache, OPDS_PAGE_MAX_BYTES, "", "", "", {});
       if (!preload) LOG_ERR("OPDS", "OOM: server list preload pool");
     }
   }
@@ -118,7 +118,7 @@ void OpdsServerListActivity::pumpPrefetch() {
     for (const auto& server : servers) {
       if (server.url.empty()) continue;
       preload->enqueue(UrlUtils::buildUrl(server.url, ""), false, server.username, server.password,
-                       UrlUtils::ensureProtocol(server.url));
+                       UrlUtils::ensureProtocol(server.url), server.activeCustomHeaders());
     }
   }
   if (hasActiveStationWifiConnection()) preload->pump();

@@ -1,9 +1,13 @@
 #pragma once
 #include <ArduinoJson.h>
+#include <HttpHeader.h>
 #include <PersistableStore.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 enum class OpdsFilenameFormat : uint8_t {
@@ -24,7 +28,19 @@ struct OpdsServer {
   OpdsFilenameFormat filenameFormat = OpdsFilenameFormat::AUTHOR_TITLE;
   std::string downloadFolder;      // Empty: the shared default folder; "/": SD root
   bool useServerFilename = false;  // Content-Disposition name first; filenameFormat is the fallback
+  // Sent only to this server's origin. Values may be credentials: never log them or return them over the web API.
+  std::array<HttpHeader, 2> customHeaders;
+
+  // False on a header OPDS requests set themselves, or on a name the other slot already uses.
+  bool setCustomHeader(size_t slot, HttpHeader header);
+  // The filled slots, as HttpDownloader takes them.
+  std::vector<std::pair<std::string, std::string>> activeCustomHeaders() const;
 };
+
+// "Name: value"; an empty line clears the header. False when it is malformed or not allowed for OPDS.
+bool parseOpdsCustomHeader(std::string_view line, HttpHeader& header);
+// Custom headers may hold credentials: an edit that moves a server's URL to another origin drops them.
+bool opdsUrlKeepsOrigin(const std::string& before, const std::string& after);
 
 // Missing fields preserve current values; legacy "server_filename" enables the toggle. False on a bad toggle value.
 bool applyOpdsFilenameSettings(JsonVariantConst object, OpdsServer& server);

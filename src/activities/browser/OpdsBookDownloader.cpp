@@ -72,6 +72,7 @@ void OpdsBookDownloader::run() {
     options.shouldCancel = [this]() { return cancelling(); };
     options.transport = HttpDownloader::Transport::WOLFSSL;
     options.authorizationOrigin = job.authorizationOrigin;
+    options.headers = &job.headers;
     options.headOnly = true;
     options.firstByteTimeoutMs = 10000;  // the prompt shows "?" rather than waiting 60 s
     HttpDownloader::streamUrl(
@@ -88,6 +89,7 @@ void OpdsBookDownloader::run() {
     options.bufferSize = DOWNLOAD_BUFFER_SIZE;
     options.transport = HttpDownloader::Transport::WOLFSSL;
     options.authorizationOrigin = job.authorizationOrigin;
+    options.headers = &job.headers;
     options.reserveFullRecord = true;
     options.stageAsPart = true;
     options.checkFreeSpace = true;

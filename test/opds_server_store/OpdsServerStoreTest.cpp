@@ -27,7 +27,7 @@ TEST(OpdsServerStoreTest, SavesAndReloadsFilenameOptionsWithoutChangingCredentia
   const OpdsFilenameFormat formats[] = {OpdsFilenameFormat::AUTHOR_TITLE, OpdsFilenameFormat::TITLE_AUTHOR,
                                         OpdsFilenameFormat::TITLE_AUTHOR};
   for (size_t i = 0; i < 3; ++i) {
-    OpdsServer server{"Library", "https://example.test/opds", "reader", "secret", formats[i], {}, i == 2};
+    OpdsServer server{"Library", "https://example.test/opds", "reader", "secret", formats[i], {}, i == 2, {}};
     ASSERT_TRUE(store.addServer(server));
   }
   store.release();
@@ -93,4 +93,67 @@ TEST(OpdsServerStoreTest, FilenamePartialUpdatesPreserveBothOptionsAndMigrateLeg
     EXPECT_FALSE(applyOpdsFilenameSettings(doc.as<JsonVariantConst>(), server)) << json;
     EXPECT_FALSE(server.useServerFilename);
   }
+}
+
+TEST(OpdsServerStoreTest, CustomHeadersStayInTheirSlotsAndValuesAreNotPlaintext) {
+  Storage.reset();
+  auto& store = OPDS_STORE;
+  store.release();
+  store.loadFromFile();
+  OpdsServer server;
+  server.name = "Library";
+  server.url = "https://library.test/opds";
+  ASSERT_TRUE(parseOpdsCustomHeader("CF-Access-Client-Secret: hidden:token", server.customHeaders[1]));
+  ASSERT_TRUE(store.addServer(server));
+  JsonDocument disk;
+  store.toJson(disk);
+  EXPECT_STREQ(disk["servers"][0]["headers"][0]["name"], "");
+  EXPECT_NE(disk["servers"][0]["headers"][1]["value_obf"].as<std::string>(), "hidden:token");
+  store.release();
+  ASSERT_TRUE(store.loadFromFile());
+  const auto* saved = store.getServer(0);
+  ASSERT_NE(saved, nullptr);
+  EXPECT_TRUE(saved->customHeaders[0].name.empty());
+  EXPECT_EQ(saved->customHeaders[1].value, "hidden:token");
+  ASSERT_EQ(saved->activeCustomHeaders().size(), 1u);
+}
+
+TEST(OpdsServerStoreTest, RejectsUnsafeHeaderOverridesAndDistinguishesServerOrigins) {
+  HttpHeader header;
+  EXPECT_TRUE(parseOpdsCustomHeader("X-Service-Token: 123", header));
+  EXPECT_FALSE(parseOpdsCustomHeader("X-Service-Token: 12\r\nX-Forged: 4", header));
+  EXPECT_FALSE(parseOpdsCustomHeader("rAnGe: bytes=0-", header));
+  EXPECT_FALSE(parseOpdsCustomHeader("Host: other.test", header));
+  EXPECT_TRUE(parseOpdsCustomHeader("", header));
+  EXPECT_TRUE(header.name.empty());
+  EXPECT_TRUE(opdsUrlKeepsOrigin("https://example.test/opds", "https://EXAMPLE.test:443/other"));
+  EXPECT_TRUE(opdsUrlKeepsOrigin("", "https://example.test/opds"));
+  EXPECT_FALSE(opdsUrlKeepsOrigin("https://example.test/opds", "http://example.test/opds"));
+  EXPECT_FALSE(opdsUrlKeepsOrigin("https://example.test/opds", "https://other.test/opds"));
+}
+
+TEST(OpdsServerStoreTest, InvalidStoredHeaderDoesNotEraseOtherServerSettings) {
+  Storage.reset();
+  auto& store = OPDS_STORE;
+  store.release();
+  store.loadFromFile();
+  JsonDocument disk;
+  auto server = disk["servers"].to<JsonArray>().add<JsonObject>();
+  server["name"] = "Library";
+  server["url"] = "https://library.test/opds";
+  auto headers = server["headers"].to<JsonArray>();
+  auto oversized = headers.add<JsonObject>();
+  oversized["name"] = "X-Large";
+  oversized["value_obf"] = "~" + std::string(160, 'x');
+  auto valid = headers.add<JsonObject>();
+  valid["name"] = "X-Token";
+  valid["value_obf"] = "~test";
+  ASSERT_TRUE(store.fromJson(disk.as<JsonVariantConst>()));
+  const auto* restored = store.getServer(0);
+  ASSERT_NE(restored, nullptr);
+  EXPECT_EQ(restored->name, "Library");
+  EXPECT_TRUE(restored->customHeaders[0].name.empty());
+  EXPECT_EQ(restored->customHeaders[1].value, "test");
+  auto copy = *restored;
+  EXPECT_FALSE(copy.setCustomHeader(0, HttpHeader{"x-token", "duplicate"}));
 }
