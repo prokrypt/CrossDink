@@ -112,6 +112,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Auto-fit Line Spacing (off by default) spreads the small gap at the bottom of a full EPUB or TXT page over its lines, with the same page breaks. It can be set globally and per book.
 - Status bars that are not centered can draw a separator (bullet, dash, pipe or middle dot) between neighboring items, set per bar on the device and in web settings.
 - The frontlight drawer shows the part name in front of a nested chapter title.
+- Page Turn Directions (Settings > Controls, below Orientation Aware on the X4 Pro and X4 Classic): pick whether Left, Right, Up and Down mean the previous or next page after the screen rotates. Long presses stay on their own key in landscape, and dictionary word selection moves by word with the front buttons and by line with the side buttons in every orientation.
+- Rotate Page CW and Rotate Page CCW can be assigned to Quick Actions, long-press Back and Menu, the Home key, the side-button chord, two-finger swipes and edge gestures.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
