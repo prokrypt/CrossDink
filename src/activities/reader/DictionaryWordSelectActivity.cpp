@@ -1368,7 +1368,7 @@ void DictionaryWordSelectActivity::loop() {
     return;
   }
 
-  if (navigator.handleNavigation(mappedInput, renderer)) {
+  if (navigator.handleNavigation(mappedInput)) {
     requestUpdate();
   }
 

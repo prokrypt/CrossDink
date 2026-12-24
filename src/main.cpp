@@ -1352,6 +1352,10 @@ CrossPointSettings::SHORT_PWRBTN chordPowerAction(const ButtonShortcutController
       return Power::BACK_HOME;
     case Chord::SelectChapter:
       return Power::SELECT_CHAPTER;
+    case Chord::RotateCCW:
+      return Power::ROTATE_CCW;
+    case Chord::RotateCW:
+      return Power::ROTATE_CW;
     case Chord::RotateFlip:
       return Power::ROTATE_FLIP;
     case Chord::FileTransfer:
@@ -3828,15 +3832,17 @@ static void loopPass() {
       lastActivityTime = millis();
       return;
     }
-    if (buttonShortcutController.tryUnlockSide(millis(), mappedInputManager.isPressed(MappedInputManager::Button::Up),
-                                               mappedInputManager.wasPressed(MappedInputManager::Button::Up),
-                                               mappedInputManager.wasReleased(MappedInputManager::Button::Up),
-                                               SETTINGS.sideButtonUpLong != CrossPointSettings::IGNORE,
-                                               mappedInputManager.isPressed(MappedInputManager::Button::Down),
-                                               mappedInputManager.wasPressed(MappedInputManager::Button::Down),
-                                               mappedInputManager.wasReleased(MappedInputManager::Button::Down),
-                                               SETTINGS.sideButtonDownLong != CrossPointSettings::IGNORE,
-                                               ReaderUtils::SKIP_HOLD_MS)) {
+    if (buttonShortcutController.tryUnlockSide(
+            millis(), mappedInputManager.isPressed(MappedInputManager::Button::Up),
+            mappedInputManager.wasPressed(MappedInputManager::Button::Up),
+            mappedInputManager.wasReleased(MappedInputManager::Button::Up),
+            mappedInputManager.readerNavigationLongAction(MappedInputManager::Button::Up) != CrossPointSettings::IGNORE,
+            mappedInputManager.isPressed(MappedInputManager::Button::Down),
+            mappedInputManager.wasPressed(MappedInputManager::Button::Down),
+            mappedInputManager.wasReleased(MappedInputManager::Button::Down),
+            mappedInputManager.readerNavigationLongAction(MappedInputManager::Button::Down) !=
+                CrossPointSettings::IGNORE,
+            ReaderUtils::SKIP_HOLD_MS)) {
       notifyQuickLockChanged();
       lastActivityTime = millis();
       return;

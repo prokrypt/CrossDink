@@ -741,6 +741,19 @@ class SimulatorSmokeTest {
       }
     }
     verifyLibraryChoice("powerChordAction", ShortcutOptionCatalog::ButtonChord);
+    const auto offers = [&](const char* key, const uint8_t raw) {
+      const auto setting = std::find_if(allSettings.begin(), allSettings.end(),
+                                        [key](const SettingInfo& candidate) { return settingKeyIs(candidate, key); });
+      return setting != allSettings.end() && std::find(setting->enumRawValues.begin(), setting->enumRawValues.end(),
+                                                       raw) != setting->enumRawValues.end();
+    };
+    if (!offers("longPressMenuAction", CrossPointSettings::LONG_MENU_ROTATE_CW) ||
+        !offers("longPressBackAction", CrossPointSettings::LONG_MENU_ROTATE_CCW) ||
+        !QuickActions::isQuickActionSlotActionAvailable(CrossPointSettings::ROTATE_CW))
+      fail("Rotate Page CW/CCW is missing from a shortcut picker");
+    if (offers("shortPwrBtn", CrossPointSettings::ROTATE_CW) || offers("longPwrBtn", CrossPointSettings::ROTATE_CW) ||
+        offers("powerChordAction", CrossPointSettings::CHORD_ROTATE_CW))
+      fail("The Power button choices changed");
     verifyLibraryChoice("longPressMenuAction", ShortcutOptionCatalog::LongPress);
     verifyLibraryChoice("longPressBackAction", ShortcutOptionCatalog::LongPress);
     const auto verifySleepChoice = [&](const char* key, const ShortcutOptionCatalog catalog) {
@@ -928,6 +941,60 @@ class SimulatorSmokeTest {
         lock.isQuickLocked())
       fail("Side-button long Quick Lock did not unlock on a fresh hold");
     LOG_INF("SMOKE", "Side-button migration and press/release checks passed");
+  }
+
+  // Orientation Aware side and front pairs: the short press follows the
+  // direction the key points at on screen, the long press stays on its key.
+  static void verifyPageTurnDirections() {
+    if (!deviceSupportsPageTurnDirections(gpio)) return;
+    using B = MappedInputManager::Button;
+    using C = CrossPointSettings;
+    JsonDocument original;
+    SETTINGS.toJson(original);
+    MappedInputManager input(gpio, renderer);
+    input.setReaderMode(true);
+    input.setMenuMode(false);
+    SETTINGS.readerFrontButtonsEnabled = 0;
+    SETTINGS.frontButtonLeft = HalGPIO::BTN_LEFT;
+    SETTINGS.frontButtonRight = HalGPIO::BTN_RIGHT;
+    SETTINGS.sideButtonUpShort = C::PREVIOUS_PAGE;
+    SETTINGS.sideButtonDownShort = C::PAGE_TURN;
+    SETTINGS.sideButtonUpLong = SETTINGS.frontButtonLeftLong = C::LIBRARY;
+    SETTINGS.sideButtonDownLong = SETTINGS.frontButtonRightLong = C::FORCE_REFRESH;
+    SETTINGS.sideButtonOrientationAware = 1;
+    SETTINGS.frontButtonOrientationAware = C::FRONT_ORIENTATION_AWARE_NAV_BUTTONS;
+    if (buildPageTurnDirectionsSettingsList(getSettingsList()).size() != 4) fail("Page Turn Directions rows missing");
+    for (const bool reversed : {false, true}) {
+      SETTINGS.pageTurnLeft = reversed ? C::PAGE_DIRECTION_NEXT : C::PAGE_DIRECTION_PREVIOUS;
+      SETTINGS.pageTurnRight = reversed ? C::PAGE_DIRECTION_PREVIOUS : C::PAGE_DIRECTION_NEXT;
+      SETTINGS.pageTurnUp = C::PAGE_DIRECTION_PREVIOUS;
+      SETTINGS.pageTurnDown = C::PAGE_DIRECTION_NEXT;
+      for (const uint8_t orientation : {C::PORTRAIT, C::LANDSCAPE_CW, C::INVERTED, C::LANDSCAPE_CCW}) {
+        SETTINGS.orientation = orientation;
+        const bool swapped = orientation == C::INVERTED || orientation == C::LANDSCAPE_CCW;
+        // Left and Right only point left and right on screen in the portrait
+        // orientations, and portrait keeps its assignments.
+        const auto first = reversed && orientation == C::INVERTED ? C::PAGE_TURN : C::PREVIOUS_PAGE;
+        const auto second = first == C::PAGE_TURN ? C::PREVIOUS_PAGE : C::PAGE_TURN;
+        for (const bool front : {false, true}) {
+          if (front && !input.hasLeftRightButtons()) continue;
+          const auto back = front ? B::Left : B::Up;
+          const auto forward = front ? B::Right : B::Down;
+          if (input.readerPageTurnAction(back, C::PREVIOUS_PAGE) != first ||
+              input.readerPageTurnAction(forward, C::PAGE_TURN) != second)
+            fail("Page turn direction preference is wrong after rotation");
+          if (input.readerNavigationLongAction(back) != (swapped ? C::FORCE_REFRESH : C::LIBRARY) ||
+              input.readerNavigationLongAction(forward) != (swapped ? C::LIBRARY : C::FORCE_REFRESH))
+            fail("Rotation moved a long press to another key");
+        }
+      }
+    }
+    SETTINGS.orientation = C::INVERTED;
+    if (input.readerPageTurnAction(B::Up, C::LIBRARY) != C::LIBRARY) fail("Preferences replaced a custom action");
+    SETTINGS.sideButtonUpShort = C::PAGE_TURN;
+    if (input.readerPageTurnAction(B::Up, C::PAGE_TURN) != C::PAGE_TURN) fail("Next/Next pair changed");
+    SETTINGS.fromJson(original.as<JsonVariantConst>());
+    LOG_INF("SMOKE", "Page turn directions passed");
   }
 
   [[noreturn]] static void fail(const char* message) {
@@ -1303,6 +1370,7 @@ class SimulatorSmokeTest {
         }
         verifyUpDownShortcutAvailability();
         verifySideButtonMigrationAndInput();
+        verifyPageTurnDirections();
         verifyReaderControlsSettings();
         verifyMixedPageGestures();
 #if CROSSDINK_SCALABLE_FONTS

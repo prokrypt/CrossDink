@@ -17,6 +17,14 @@ spacing, and ligatures are skipped while it is not `0`. It is part of the EPUB
 section layout identity and the TXT index header, so a changed value rebuilds
 those caches around the saved text position.
 
+## Settings: page turn directions
+
+`pageTurnLeft`, `pageTurnRight`, `pageTurnUp`, and `pageTurnDown` are global
+settings JSON values: `1` means Previous Page and `2` means Next Page.
+Missing or invalid values default to Left/Up = Previous and Right/Down = Next.
+These values guide the existing Orientation Aware settings; they do not
+replace button assignments or affect the book cache.
+
 ## Settings: status bar text size and visibility
 
 `statusBarTextSize` in the settings JSON selects Small (`0`, Inter 8), Medium (`1`, Inter 10) or Large (`2`,

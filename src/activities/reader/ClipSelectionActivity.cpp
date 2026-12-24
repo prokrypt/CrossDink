@@ -528,18 +528,20 @@ void ClipSelectionActivity::loop() {
     return;
   }
 
-  buttonNavigator.onRelease({Button::Left}, [this, &moveCursor] {
+  // Both slots must be explicit: a missing second slot would bind Back.
+  buttonNavigator.onRelease({Button::Left, Button::Left}, [this, &moveCursor] {
     if (cursorIdx > 0) moveCursor(cursorIdx - 1);
   });
-  buttonNavigator.onContinuous({Button::Left}, [this, &moveCursor] {
+  buttonNavigator.onContinuous({Button::Left, Button::Left}, [this, &moveCursor] {
     if (cursorIdx > 0) moveCursor(cursorIdx - 1);
   });
-  buttonNavigator.onRelease({Button::Right}, moveRight);
-  buttonNavigator.onContinuous({Button::Right}, moveRight);
-  buttonNavigator.onRelease({Button::Down}, moveDown);
-  buttonNavigator.onContinuous({Button::Down}, moveDown);
-  buttonNavigator.onRelease({Button::Up}, [this, &moveCursor] { moveCursor(lineEndBackward(cursorIdx)); });
-  buttonNavigator.onContinuous({Button::Up}, [this, &moveCursor] { moveCursor(lineEndBackward(cursorIdx)); });
+  buttonNavigator.onRelease({Button::Right, Button::Right}, moveRight);
+  buttonNavigator.onContinuous({Button::Right, Button::Right}, moveRight);
+  buttonNavigator.onRelease({Button::Down, Button::Down}, moveDown);
+  buttonNavigator.onContinuous({Button::Down, Button::Down}, moveDown);
+  buttonNavigator.onRelease({Button::Up, Button::Up}, [this, &moveCursor] { moveCursor(lineEndBackward(cursorIdx)); });
+  buttonNavigator.onContinuous({Button::Up, Button::Up},
+                               [this, &moveCursor] { moveCursor(lineEndBackward(cursorIdx)); });
 
   if (mappedInput.wasReleased(Button::Confirm)) {
     confirmSelection();

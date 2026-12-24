@@ -20,6 +20,7 @@ The Controls menu lets you customize front buttons, side buttons, and reader sho
 - Remap front buttons
 - Remap front buttons while reading
 - Orientation aware
+- Page Turn Directions (while Orientation aware is on)
 - Long-Press Left (in-reader only)
 - Long-Press Right (in-reader only)
 - Long-Press Back (in-reader only)
@@ -31,6 +32,7 @@ Note: Even though some actions assigned to the front buttons could be used globa
 
 - Layout
 - Orientation aware
+- Page Turn Directions (while Orientation aware is on)
 - Long-press action
 
 ### Taps & Gestures
@@ -100,6 +102,14 @@ you twist. The new orientation is saved, so it survives sleep and
 restart. Turn the toggle off if accidental twists rotate the page while you
 read; the four-way **Reading Orientation** setting still works.
 
+### Rotation shortcuts
+
+Assign **Rotate Page CCW** or **Rotate Page CW** in **Quick Actions** or any
+reader shortcut picker except the Power button. On touch devices, you can also assign either action to
+a two-finger swipe or an edge gesture without enabling the two-finger twist.
+The shortcuts turn EPUB and TXT pages by 90°; they don’t rotate fixed-layout
+XTC pages. Existing assignments stay as they are.
+
 ## Tap to Hide Status Bar
 
 **Tap to Hide Status Bar** is enabled by default. When it is enabled, tap the
@@ -131,11 +141,29 @@ Available actions depend on the device and reader:
 | Next Chapter / Previous Chapter | EPUB readers |
 | Increase Font Size / Decrease Font Size | EPUB and TXT readers |
 | Disable Page Turn Gestures | All readers on touchscreen devices |
+| Rotate Page CCW / Rotate Page CW | EPUB and TXT readers |
 
 Use a clear, mostly straight motion so both contacts are recognized as one
 gesture. Configured two-finger swipes are handled separately from the ordinary
 one-finger page-turn mapping. Select Chapter opens the chapter list in EPUB and XTC books. On image-based XTC books, Next/Previous Chapter and font-size
 actions are consumed but cannot change the pre-rendered pages.
+
+## Page Turn Directions
+
+On the X4 Pro and X4 Classic, enable **Orientation Aware**
+under **Controls > Front Buttons** or **Side Buttons** to show **Page Turn Directions**.
+Both menus share the same preferences. Choose what Left, Right, Up and Down mean
+to you. By default, Left and Up mean **Previous Page**, and Right and Down
+mean **Next Page**. CrossDink uses those preferences to order your existing
+short-press Previous/Next pair when the display rotates and **Orientation Aware**
+is enabled for that pair. It doesn't remap buttons or replace actions. A
+Next/Next pair, custom shortcuts, and your portrait assignments are unchanged.
+In either landscape orientation, a front or side navigation button keeps the
+long-press shortcut assigned to that physical key in portrait. Dictionary and
+clipping selection both use the front navigation buttons to move between words
+and the side buttons to move between lines.
+The front **All Buttons** mode continues to move Back and Confirm in inverted
+portrait.
 
 ## Front Button Long-press Actions
 
