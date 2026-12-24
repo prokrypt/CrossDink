@@ -115,6 +115,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Page Turn Directions (Settings > Controls, below Orientation Aware on the X4 Pro and X4 Classic): pick whether Left, Right, Up and Down mean the previous or next page after the screen rotates. Long presses stay on their own key in landscape, and dictionary word selection moves by word with the front buttons and by line with the side buttons in every orientation.
 - Rotate Page CW and Rotate Page CCW can be assigned to Quick Actions, long-press Back and Menu, the Home key, the side-button chord, two-finger swipes and edge gestures.
 - Reading sessions sent to CrossPoint Sync now carry the first and furthest position of each day, so the server can estimate printed pages per day.
+- Two custom HTTP headers per OPDS server, for catalogs behind an access gateway. Set them under Settings > OPDS or on the web Settings page; they are only sent to that server and their values are never shown again.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
@@ -426,6 +427,8 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Lyra Carousel: the title, covers and progress sit centered between the status bar and the menu. Long reader-type labels on the Dashboard Home and sleep screens wrap instead of being cut off, small battery icons have a clearer charging bolt, and Cover Grid Home no longer shows the generated `My Clippings.txt`.
 - Option lists that scroll keep the highlight in view when a choice with a longer note changes the number of rows, and a tap always picks the row on the screen.
 - Book Sync resumes optimized EPUBs from progress that came from Audiobookshelf, and says when a synced position is not in this edition of the book or could not be saved to the SD card.
+- Manage Fonts no longer offers a catalog update over a TTF or OTF font of the same name.
+- Plugin Hub loads more pages when memory is short, and plugin forms in the File Manager look the same as on the Settings page.
 
 ### Added
 
