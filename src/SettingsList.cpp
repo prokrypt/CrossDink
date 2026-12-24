@@ -364,6 +364,10 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
                             "removeReadBooksFromRecents", StrId::STR_CAT_SYSTEM));
     add(SettingInfo::Toggle(StrId::STR_MOVE_FINISHED_TO_READ, &CrossPointSettings::moveFinishedToReadFolder,
                             "moveFinishedToReadFolder", StrId::STR_CAT_SYSTEM));
+#if CROSSDINK_HAS_PSRAM_LOG_RING
+    add(SettingInfo::Toggle(StrId::STR_DEBUG_LOG_BEFORE_SLEEP, &CrossPointSettings::debugLogBeforeSleep,
+                            "debugLogBeforeSleep", StrId::STR_CAT_SYSTEM));
+#endif
     add(SettingInfo::Toggle(StrId::STR_AUTO_BACKUP_STATS, &CrossPointSettings::autoBackupStats, "autoBackupStats",
                             StrId::STR_CAT_SYSTEM));
     // Persisted and available to the web settings API, but category-less because

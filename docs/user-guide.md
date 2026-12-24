@@ -966,6 +966,8 @@ If an issue or crash is encountered while using CrossDink, feel free to raise an
 
 **Crash reports on SD card:** After a crash, CrossDink automatically saves a crash report to the SD card (no USB connection needed). Check the root of the SD card for a crash log file and include it with any bug report.
 
+**Debug log across sleep:** Bug reports carry the log since the last deep sleep. For a problem that spans several sleeps, turn on **Settings → System → Files & Cache → Save Debug Log Before Sleep** (off by default): each deep sleep then appends the log to `crossdink-debug.log` in the root of the SD card, up to 1 MB plus one older file, `crossdink-debug.old.log`. Unlike a bug report it is not cleaned up, so read it before sharing: it can hold book titles, paths and network names.
+
 **Serial monitor logs:** For more detailed debugging, connect the device to a computer and run the custom debugging monitor script (requires Python 3 with `pyserial`, `colorama`, and `matplotlib`; install via `pip3 install pyserial colorama matplotlib`):
 
 ```
