@@ -392,7 +392,7 @@ curl -X POST \
 
 ### `GET /api/opds`
 
-Lists saved OPDS servers. Passwords are never returned.
+Lists saved OPDS servers. Passwords and custom header values are never returned.
 
 ```bash
 curl http://crosspoint.local/api/opds
@@ -408,7 +408,8 @@ Response:
     "url": "http://calibre.local:8080/opds",
     "username": "reader",
     "filenameFormat": "author_title",
-    "hasPassword": true
+    "hasPassword": true,
+    "customHeaderNames": ["CF-Access-Client-Id", ""]
   }
 ]
 ```
@@ -419,6 +420,10 @@ Adds or updates an OPDS server. Include `index` to update an existing entry.
 If `password` or `filenameFormat` is omitted during an update, the existing value
 is preserved. `filenameFormat` is either `author_title` (the default) or
 `title_author`.
+
+`customHeader1` and `customHeader2` each take one `Name: value` line sent with
+every request to that server. Omit one to keep it, send an empty string to clear
+it. Saved headers are dropped when the URL moves to another origin.
 
 ```bash
 curl -X POST \

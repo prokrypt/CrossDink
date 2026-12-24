@@ -118,7 +118,7 @@ void OpdsServerListActivity::pumpPrefetch() {
     for (const auto& server : servers) {
       if (server.url.empty()) continue;
       preload->enqueue(UrlUtils::buildUrl(server.url, ""), false, server.username, server.password,
-                       UrlUtils::ensureProtocol(server.url));
+                       UrlUtils::ensureProtocol(server.url), server.activeCustomHeaders());
     }
   }
   if (hasActiveStationWifiConnection()) preload->pump();

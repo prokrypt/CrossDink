@@ -80,6 +80,8 @@ There are three ways to install fonts:
 ### Option 2: Download from device
 
 This option downloads pre-built `.cpfont` packs.
+A family you already have as a TTF or OTF is shown as installed, never as an update:
+remove the outline font first (web font manager or SD card) to use the catalog's bitmap version.
 
 1. Connect your CrossDink reader to Wi-Fi
 2. Go to **Settings > Reader > Font Options > Manage Fonts**

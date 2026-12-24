@@ -544,10 +544,17 @@ const SdCardFontFamilyInfo* FontDownloadActivity::findInstalledFamilyCandidate(c
 }
 
 bool FontDownloadActivity::installedFilesMatch(const ManifestFamily& family, bool& hasUpdate,
-                                               std::string* resolvedFamilyName) const {
+                                               std::string& resolvedFamilyName, bool& scalableInstalled) const {
   hasUpdate = false;
+  scalableInstalled = false;
   const SdCardFontFamilyInfo* installedFamily = findInstalledFamilyCandidate(family.name);
   if (!installedFamily) return false;
+  resolvedFamilyName = installedFamily->name;
+  // Catalog bitmaps cannot update an outline font of the same name; they would only shadow it.
+  if (installedFamily->isScalable()) {
+    scalableInstalled = true;
+    return true;
+  }
 
   for (size_t i = 0; i < family.fileCount; ++i) {
     const ManifestFile& file = manifestFiles_[family.fileStart + i];
@@ -569,9 +576,6 @@ bool FontDownloadActivity::installedFilesMatch(const ManifestFamily& family, boo
       hasUpdate = true;
     }
   }
-  if (resolvedFamilyName) {
-    *resolvedFamilyName = installedFamily->name;
-  }
   installedFamily->releaseDetails();
   return true;
 }
@@ -579,7 +583,7 @@ bool FontDownloadActivity::installedFilesMatch(const ManifestFamily& family, boo
 void FontDownloadActivity::resolveInstalledFamilyName(ManifestFamily& family) const {
   bool hasUpdate = false;
   std::string resolvedName;
-  if (installedFilesMatch(family, hasUpdate, &resolvedName)) {
+  if (installedFilesMatch(family, hasUpdate, resolvedName, family.scalableInstalled)) {
     family.installName = resolvedName;
     family.installed = true;
     family.hasUpdate = hasUpdate;
@@ -771,8 +775,8 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
     fontInstaller_.refreshRegistry();
     bool hasUpdate = false;
     std::string resolvedName;
-    family.installed = installedFilesMatch(family, hasUpdate, &resolvedName);
-    family.hasUpdate = true;
+    family.installed = installedFilesMatch(family, hasUpdate, resolvedName, family.scalableInstalled);
+    family.hasUpdate = !family.scalableInstalled;
     if (!resolvedName.empty()) {
       family.installName = resolvedName;
     }
@@ -1026,7 +1030,8 @@ void FontDownloadActivity::onDeleteConfirmationResult(const ActivityResult& resu
     return;
   }
 
-  auto& family = manifestFamilies_[familyIndexFromList(selectedIndex_)];
+  const int familyIndex = familyIndexFromList(selectedIndex_);
+  auto& family = manifestFamilies_[familyIndex];
 
   if (fontInstaller_.deleteFamily(family.installName.c_str()) != FontInstaller::Error::OK) {
     RenderLock lock(*this);
@@ -1035,8 +1040,9 @@ void FontDownloadActivity::onDeleteConfirmationResult(const ActivityResult& resu
   } else {
     fontsChanged_ = true;
     fontInstaller_.refreshRegistry();
-    family.installed = false;
-    family.hasUpdate = false;
+    // Another family of the same name (an outline font, say) may show through now.
+    resolveInstalledFamilyName(family);
+    selectedIndex_ = familyIndex + specialRowCount();
   }
 
   requestUpdate();
@@ -1046,7 +1052,7 @@ bool FontDownloadActivity::isSelectedFamilyDeletable() const {
   if (isUpdateAllRow(selectedIndex_)) return false;
   if (selectedIndex_ < specialRowCount() || selectedIndex_ >= listItemCount()) return false;
   const auto& family = manifestFamilies_[familyIndexFromList(selectedIndex_)];
-  return family.installed && !family.hasUpdate;
+  return family.installed && !family.hasUpdate && !family.scalableInstalled;
 }
 
 void FontDownloadActivity::activateSelected() {
@@ -1060,6 +1066,10 @@ void FontDownloadActivity::activateSelected() {
     updateAll();
   } else {
     auto& family = manifestFamilies_[familyIndexFromList(selectedIndex_)];
+    if (family.scalableInstalled) {
+      requestUpdate();
+      return;
+    }
     if (!family.installed || family.hasUpdate) {
       currentFileIndex_ = 0;
       currentFileTotal_ = family.fileCount;
@@ -1260,7 +1270,10 @@ void FontDownloadActivity::render(RenderLock&&) {
     renderUiApp(app_, uiTarget_);
     uiReady_ = true;
 
-    const char* confirmLabel = manifestFamilyCount_ == 0        ? ""
+    const int familyIndex = familyIndexFromList(selectedIndex_);
+    const bool nothingToDo = familyIndex >= static_cast<int>(manifestFamilyCount_) ||
+                             (familyIndex >= 0 && manifestFamilies_[familyIndex].scalableInstalled);
+    const char* confirmLabel = nothingToDo                      ? ""
                                : isSelectedFamilyDeletable()    ? tr(STR_DELETE)
                                : isUpdateAllRow(selectedIndex_) ? tr(STR_UPDATE)
                                                                 : tr(STR_DOWNLOAD);

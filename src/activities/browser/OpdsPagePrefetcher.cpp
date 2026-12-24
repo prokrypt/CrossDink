@@ -72,6 +72,7 @@ void OpdsPagePrefetcher::run() {
   HttpDownloader::DownloadOptions options;
   options.transport = HttpDownloader::Transport::WOLFSSL;
   options.authorizationOrigin = job.authorizationOrigin;
+  options.headers = &job.headers;
   options.connection = job.connection;
   options.shouldCancel = [this]() { return cancelRequested.load(std::memory_order_acquire); };
   // Feed pages are small: a silent socket is dead, not slow.

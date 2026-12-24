@@ -6,15 +6,29 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 #include "CrossPointSettings.h"
+#include "network/HttpRedirectPolicy.h"
 #include "util/OpdsDownloadFolder.h"
+#include "util/UrlUtils.h"
 
 namespace {
 constexpr char FILENAME_FORMAT_AUTHOR_TITLE[] = "author_title";
 constexpr char FILENAME_FORMAT_TITLE_AUTHOR[] = "title_author";
+constexpr size_t MAX_HEADER_BYTES = 160;  // isValidHttpHeader: name plus value
 constexpr char FILENAME_FORMAT_SERVER[] = "server_filename";
+
+// Beyond isValidHttpHeader: these would break resumed downloads or the transport.
+bool allowedOpdsHeader(const std::string_view name, const std::string_view value) {
+  if (name.empty()) return value.empty();
+  constexpr const char* TRANSPORT_HEADERS[] = {"range", "if-range", "user-agent", "accept-encoding",
+                                               "proxy-authorization"};
+  return isValidHttpHeader(name, value) &&
+         std::none_of(std::begin(TRANSPORT_HEADERS), std::end(TRANSPORT_HEADERS),
+                      [name](const char* header) { return HttpRedirectPolicy::equalsIgnoreCase(name, header); });
+}
 }  // namespace
 
 const char* opdsFilenameFormatToJson(const OpdsFilenameFormat format) {
@@ -55,6 +69,36 @@ bool applyOpdsDownloadFolder(JsonVariantConst object, std::string& folder) {
   return OpdsDownloadFolder::normalize(std::string_view(input.c_str(), input.size()), folder);
 }
 
+bool parseOpdsCustomHeader(const std::string_view line, HttpHeader& header) {
+  HttpHeader parsed;
+  if (!parseHttpHeaderLine(line, parsed) || !allowedOpdsHeader(parsed.name, parsed.value)) return false;
+  header = std::move(parsed);
+  return true;
+}
+
+bool opdsUrlKeepsOrigin(const std::string& before, const std::string& after) {
+  if (before.empty() || before == after) return true;
+  HttpRedirectPolicy::Url a, b;
+  return HttpRedirectPolicy::parseUrl(UrlUtils::ensureProtocol(before), a) &&
+         HttpRedirectPolicy::parseUrl(UrlUtils::ensureProtocol(after), b) && HttpRedirectPolicy::sameOrigin(a, b);
+}
+
+bool OpdsServer::setCustomHeader(const size_t slot, HttpHeader header) {
+  if (slot >= customHeaders.size() || !allowedOpdsHeader(header.name, header.value)) return false;
+  if (!header.name.empty() && HttpRedirectPolicy::equalsIgnoreCase(header.name, customHeaders[1 - slot].name))
+    return false;
+  customHeaders[slot] = std::move(header);
+  return true;
+}
+
+std::vector<std::pair<std::string, std::string>> OpdsServer::activeCustomHeaders() const {
+  std::vector<std::pair<std::string, std::string>> result;
+  for (const auto& header : customHeaders) {
+    if (!header.name.empty()) result.emplace_back(header.name, header.value);
+  }
+  return result;
+}
+
 void OpdsServerStore::toJson(JsonDocument& doc) const {
   JsonArray arr = doc["servers"].to<JsonArray>();
   for (const auto& server : servers) {
@@ -66,6 +110,13 @@ void OpdsServerStore::toJson(JsonDocument& doc) const {
     obj["filenameFormat"] = opdsFilenameFormatToJson(server.filenameFormat);
     if (server.useServerFilename) obj["useServerFilename"] = true;
     if (!server.downloadFolder.empty()) obj["downloadFolder"] = server.downloadFolder;
+    if (server.customHeaders[0].name.empty() && server.customHeaders[1].name.empty()) continue;
+    auto headers = obj["headers"].to<JsonArray>();
+    for (const auto& header : server.customHeaders) {
+      auto entry = headers.add<JsonObject>();
+      entry["name"] = header.name;
+      entry["value_obf"] = obfuscation::obfuscateToBase64(header.value);
+    }
   }
 }
 
@@ -105,6 +156,18 @@ bool OpdsServerStore::fromJson(JsonVariantConst doc) {
     }
     if (status == obfuscation::DecodeStatus::INVALID && server.password.empty()) {
       LOG_ERR("OPS", "Ignoring unreadable password for OPDS server: %s", server.name.c_str());
+    }
+    size_t slot = 0;
+    for (JsonObjectConst entry : obj["headers"].as<JsonArrayConst>()) {
+      if (slot == server.customHeaders.size()) break;
+      const char* name = entry["name"] | "";
+      obfuscation::DecodeStatus headerStatus = obfuscation::DecodeStatus::INVALID;
+      std::string value = obfuscation::deobfuscateFromBase64(entry["value_obf"] | "", MAX_HEADER_BYTES, &headerStatus);
+      if (headerStatus == obfuscation::DecodeStatus::INVALID || headerStatus == obfuscation::DecodeStatus::TOO_LONG ||
+          !server.setCustomHeader(slot, HttpHeader{name, std::move(value)})) {
+        LOG_ERR("OPS", "Ignoring unreadable custom header %zu for OPDS server: %s", slot + 1, server.name.c_str());
+      }
+      ++slot;
     }
     servers.push_back(std::move(server));
   }

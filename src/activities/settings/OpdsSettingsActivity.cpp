@@ -20,9 +20,11 @@
 namespace fui = freeink::ui;
 
 namespace {
-// Editable fields: Name, URL, Username, Password, Filename, Use Server Filename, Download Folder.
+// Editable fields: Name, URL, Username, Password, Filename, Use Server Filename, Download Folder,
+// Custom Header 1 and 2.
 // Existing servers also show a Delete option (BASE_ITEMS + 1).
-constexpr int BASE_ITEMS = 7;
+constexpr int HEADER_FIRST = 7;
+constexpr int BASE_ITEMS = 9;
 constexpr fui::ActionId ACTION_ROW = 1;
 }  // namespace
 
@@ -54,6 +56,7 @@ void OpdsSettingsActivity::onEnter() {
   isNewServer = (serverIndex < 0);
   showSaveError = false;
   showFolderError = false;
+  showHeaderError = false;
 
   if (!isNewServer) {
     // Edit flow: copy the selected server into local editable state.
@@ -172,8 +175,10 @@ void OpdsSettingsActivity::handleSelection() {
     auto handler = [this](const ActivityResult& result) {
       if (!result.isCancelled) {
         const auto& kb = std::get<KeyboardResult>(result.data);
+        const OpdsServer previous = editServer;
         editServer.url = (kb.text == "https://" || kb.text == "http://") ? "" : kb.text;
-        saveServer();
+        if (!opdsUrlKeepsOrigin(previous.url, editServer.url)) editServer.customHeaders = {};
+        if (!saveServer()) editServer = previous;
         requestUpdate();
       }
     };
@@ -237,6 +242,22 @@ void OpdsSettingsActivity::handleSelection() {
                                                                    editServer.downloadFolder,
                                                                    OpdsDownloadFolder::MAX_LENGTH, InputType::Text),
                            handler);
+  } else if (selectedIndex < BASE_ITEMS) {
+    showHeaderError = false;
+    const size_t slot = selectedIndex - HEADER_FIRST;
+    auto handler = [this, slot](const ActivityResult& result) {
+      if (result.isCancelled) return;
+      const HttpHeader previous = editServer.customHeaders[slot];
+      HttpHeader header;
+      showHeaderError = !parseOpdsCustomHeader(std::get<KeyboardResult>(result.data).text, header) ||
+                        !editServer.setCustomHeader(slot, std::move(header));
+      if (!showHeaderError && !saveServer()) editServer.customHeaders[slot] = previous;
+      requestUpdate();
+    };
+    startActivityForResult(std::make_unique<KeyboardEntryActivity>(
+                               renderer, mappedInput, slot == 0 ? tr(STR_CUSTOM_HEADER_1) : tr(STR_CUSTOM_HEADER_2),
+                               formatHttpHeaderLine(editServer.customHeaders[slot]), 162, InputType::Text),
+                           handler);
   } else if (selectedIndex == BASE_ITEMS && !isNewServer) {
     // Delete flow is only available for existing servers.
     if (!OPDS_STORE.removeServer(static_cast<size_t>(serverIndex))) {
@@ -282,7 +303,9 @@ void OpdsSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
                               StrId::STR_PASSWORD,
                               StrId::STR_FILENAME,
                               StrId::STR_USE_SERVER_FILENAME,
-                              StrId::STR_OPDS_DOWNLOAD_FOLDER};
+                              StrId::STR_OPDS_DOWNLOAD_FOLDER,
+                              StrId::STR_CUSTOM_HEADER_1,
+                              StrId::STR_CUSTOM_HEADER_2};
   const int menuItems = getMenuItemCount();
   const char* values[BASE_ITEMS] = {
       editServer.name.empty() ? tr(STR_NOT_SET) : editServer.name.c_str(),
@@ -292,6 +315,9 @@ void OpdsSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
       editServer.filenameFormat == OpdsFilenameFormat::TITLE_AUTHOR ? tr(STR_TITLE_AUTHOR) : tr(STR_AUTHOR_TITLE),
       nullptr,
       downloadFolderLabel.c_str(),
+      // Names only: the values may be credentials.
+      editServer.customHeaders[0].name.empty() ? tr(STR_NOT_SET) : editServer.customHeaders[0].name.c_str(),
+      editServer.customHeaders[1].name.empty() ? tr(STR_NOT_SET) : editServer.customHeaders[1].name.c_str(),
   };
 
   std::vector<fui::ListItem> items;
@@ -339,7 +365,9 @@ void OpdsSettingsActivity::render(RenderLock&&) {
       mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
-  if (showFolderError) {
+  if (showHeaderError) {
+    GUI.drawPopup(renderer, tr(STR_OPDS_INVALID_CUSTOM_HEADER));
+  } else if (showFolderError) {
     GUI.drawPopup(renderer, tr(STR_OPDS_INVALID_FOLDER));
   } else if (showSaveError) {
     GUI.drawPopup(renderer, tr(STR_ERROR_GENERAL_FAILURE));

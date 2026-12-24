@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <string>
+#include <vector>
 
 #include "network/HttpDownloader.h"
 #include "util/WorkerTask.h"
@@ -27,6 +28,7 @@ class OpdsBookDownloader {
     std::string username;
     std::string password;
     std::string authorizationOrigin;
+    std::vector<HttpDownloader::Header> headers;  // the server's custom headers, sent only to authorizationOrigin
     // Continue the .part file left by a failed attempt (HttpDownloader falls
     // back to byte 0 when the server ignores the Range request).
     bool resume = false;

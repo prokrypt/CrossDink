@@ -209,7 +209,7 @@ void OpdsBookBrowserActivity::onEnter() {
     if (pageCache) {
       opds_page_cache_handoff::restoreAfterRestart(*pageCache);
       preload = makeUniqueNoThrow<OpdsPreloadPool>(*pageCache, OPDS_PAGE_MAX_BYTES, server.username, server.password,
-                                                   UrlUtils::ensureProtocol(server.url));
+                                                   UrlUtils::ensureProtocol(server.url), server.activeCustomHeaders());
     }
     LOG_DBG("OPDS", "Page cache %s (budget %zu bytes)", pageCache ? "on" : "off", budget);
   }
@@ -1116,6 +1116,7 @@ bool OpdsBookBrowserActivity::loadFeed(const std::string& url, OpdsParser& parse
   // Keep the normalized server URL alive for the synchronous fetch so
   // HttpDownloader can scope Basic auth even for legacy scheme-less entries.
   const std::string authorizationOrigin = UrlUtils::ensureProtocol(server.url);
+  const auto customHeaders = server.activeCustomHeaders();
   LOG_DBG("OPDS", "Fetching: %s", UrlUtils::maskUserInfo(url).c_str());
   // Tee the response into PSRAM so this page is cached before the user moves
   // on; the parser still consumes it as it streams.
@@ -1126,6 +1127,7 @@ bool OpdsBookBrowserActivity::loadFeed(const std::string& url, OpdsParser& parse
     HttpDownloader::DownloadOptions downloadOptions;
     downloadOptions.transport = HttpDownloader::Transport::WOLFSSL;
     downloadOptions.authorizationOrigin = authorizationOrigin;
+    downloadOptions.headers = &customHeaders;
     downloadOptions.connection = feedConnectionForRequest();
     downloadOptions.shouldCancel = [this]() { return pollFetchCancel(); };
     HttpRequestDiagnostics diagnostics;
@@ -1564,6 +1566,7 @@ OpdsBookDownloader::Request OpdsBookBrowserActivity::bookRequest(const OpdsEntry
   request.username = server.username;
   request.password = server.password;
   request.authorizationOrigin = UrlUtils::ensureProtocol(server.url);
+  request.headers = server.activeCustomHeaders();
   return request;
 }
 

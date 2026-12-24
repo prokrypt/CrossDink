@@ -29,12 +29,14 @@ constexpr uint32_t FAILURE_BACKOFF_MS = 30 * 1000;
 }  // namespace
 
 OpdsPreloadPool::OpdsPreloadPool(OpdsPageCache& cache, const size_t pageMaxBytes, std::string username,
-                                 std::string password, std::string authorizationOrigin)
+                                 std::string password, std::string authorizationOrigin,
+                                 std::vector<HttpDownloader::Header> headers)
     : cache(cache),
       pageMaxBytes(pageMaxBytes),
       username(std::move(username)),
       password(std::move(password)),
-      authorizationOrigin(std::move(authorizationOrigin)) {
+      authorizationOrigin(std::move(authorizationOrigin)),
+      headers(std::move(headers)) {
   queue.reserve(16);
 }
 
@@ -69,17 +71,18 @@ bool OpdsPreloadPool::marksDue(uint32_t& pendingSinceMs) const {
   return true;
 }
 
-void OpdsPreloadPool::enqueue(const std::string& url, const bool front) { enqueue(url, front, "", "", ""); }
+void OpdsPreloadPool::enqueue(const std::string& url, const bool front) { enqueue(url, front, "", "", "", {}); }
 
 void OpdsPreloadPool::enqueue(const std::string& url, const bool front, std::string username, std::string password,
-                              std::string authorizationOrigin) {
+                              std::string authorizationOrigin, std::vector<HttpDownloader::Header> headers) {
   if (url.empty() || cache.contains(url) || running(url)) return;
   auto existing = std::find_if(queue.begin(), queue.end(), [&url](const QueuedPage& page) { return page.url == url; });
   if (existing != queue.end()) {
     if (!front) return;
     queue.erase(existing);
   }
-  QueuedPage page{url, front, false, std::move(username), std::move(password), std::move(authorizationOrigin)};
+  QueuedPage page{
+      url, front, false, std::move(username), std::move(password), std::move(authorizationOrigin), std::move(headers)};
   if (front) {
     queue.insert(queue.begin(), std::move(page));
   } else {
@@ -146,6 +149,7 @@ bool OpdsPreloadPool::startNext(Worker& worker) {
   request.username = own ? next.username : username;
   request.password = own ? next.password : password;
   request.authorizationOrigin = own ? next.authorizationOrigin : authorizationOrigin;
+  request.headers = own ? next.headers : headers;
 #if defined(FREEINK_NET_WOLFSSL)
   const unsigned long now = millis();
   if (worker.connection && now - worker.lastUseMs > PRELOAD_KEEPALIVE_MAX_IDLE_MS) worker.connection->end();

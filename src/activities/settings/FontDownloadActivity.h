@@ -89,6 +89,7 @@ class FontDownloadActivity : public Activity {
     size_t totalSize = 0;
     bool installed = false;
     bool hasUpdate = false;
+    bool scalableInstalled = false;  // an outline (TTF/OTF) family owns this name: neither Update nor Delete
   };
 
   State state_ = WIFI_SELECTION;
@@ -152,8 +153,8 @@ class FontDownloadActivity : public Activity {
   bool parseManifest(HalFile& manifestFile);
   bool internManifestString(const char* text, const char*& out);
   const SdCardFontFamilyInfo* findInstalledFamilyCandidate(const char* familyName) const;
-  bool installedFilesMatch(const ManifestFamily& family, bool& hasUpdate,
-                           std::string* resolvedFamilyName = nullptr) const;
+  bool installedFilesMatch(const ManifestFamily& family, bool& hasUpdate, std::string& resolvedFamilyName,
+                           bool& scalableInstalled) const;
   void resolveInstalledFamilyName(ManifestFamily& family) const;
   void clearManifestFamilies();
   void downloadFamily(ManifestFamily& family);

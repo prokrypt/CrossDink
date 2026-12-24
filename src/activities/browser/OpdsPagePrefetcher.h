@@ -6,8 +6,10 @@
 #include <cstddef>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "OpdsPageCache.h"
+#include "network/HttpDownloader.h"
 #include "util/WorkerTask.h"
 
 namespace freeink {
@@ -31,6 +33,7 @@ class OpdsPagePrefetcher {
     std::string username;
     std::string password;
     std::string authorizationOrigin;
+    std::vector<HttpDownloader::Header> headers;  // sent only to authorizationOrigin
     // The activity's kept-alive feed connection (may be null). The task owns
     // it until join(); the main loop never touches it while a job runs.
     freeink::SecureHttpClient* connection = nullptr;
