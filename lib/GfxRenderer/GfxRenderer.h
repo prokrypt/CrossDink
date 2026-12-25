@@ -263,7 +263,7 @@ class GfxRenderer {
   bool fontMeasuresWithoutSd(int fontId) const { return !isSdCardFont(fontId); }
   // Shared UI families fill missing characters themselves, so book titles and
   // file names draw with the UI font's own id.
-  int filenameFontId(int primaryFontId) const { return primaryFontId; }
+  static int filenameFontId(int primaryFontId) { return primaryFontId; }
   bool setFilenameFallback(int primaryFontId, const EpdFont* regular, const EpdFont* bold);
   // Clear all borrowed pointers before releasing faces.
   void clearFilenameFallbacks();
