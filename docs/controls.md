@@ -33,7 +33,8 @@ Note: Even though some actions assigned to the front buttons could be used globa
 - Layout
 - Orientation aware
 - Page Turn Directions (while Orientation aware is on)
-- Long-press action
+- Long-Press Duration and Double-Press Threshold
+- Short-Press, Long-Press and Double-Press for each button
 
 ### Taps & Gestures
 
@@ -183,14 +184,28 @@ pauses page-turn taps and swipes while reading without changing menu gestures
 or the saved **Next Page** / **Previous Page** choices; while it is on, those
 rows show **Disabled**. Trigger it again to turn page-turn gestures back on.
 
+## Side Button Double Press and Timing
+
+- **Double-Press** runs an action when a side button is pressed twice while
+  reading. It is `Ignore` by default. While a button has a double-press action,
+  its single press waits for the **Double-Press Threshold** before it acts. A
+  button without one acts as fast as before.
+- **Double-Press Threshold** (150 to 500 ms, 220 ms by default) is the longest
+  pause between the two presses.
+- **Long-Press Duration** (250 to 1200 ms, 700 ms by default) is how long to
+  hold a side button for its long-press action.
+
+These settings apply to the side buttons only. The Power button and the front
+buttons keep their own timing.
+
 ## Side Button Long-press Action
 
-When set to `Change Font Size`, hold a side button for about 2 seconds:
+When set to `Change Font Size`, hold a side button for the Long-Press Duration:
 
 - Up increases font size
 - Down decreases font size
 
-When set to `Orientation Change`, hold a side button for about 2 seconds:
+When set to `Orientation Change`, hold a side button for the Long-Press Duration:
 
 - Up cycles through the orientations in the following order: `Landscape CCW` -> `Inverted` -> `Landscape CW` -> `Portrait`
 - Down cycles through the orientations in the following order: `Landscape CW` -> `Inverted` -> `Landscape CCW` -> `Portrait`

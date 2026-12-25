@@ -267,10 +267,18 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
                                      "sideButtonUpShort"));
     add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::sideButtonUpLong,
                                      "sideButtonUpLong"));
+    add(buildSideButtonActionSetting(StrId::STR_DOUBLE_PRESS_ACTION, &CrossPointSettings::sideButtonUpDouble,
+                                     "sideButtonUpDouble"));
     add(buildSideButtonActionSetting(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::sideButtonDownShort,
                                      "sideButtonDownShort"));
     add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::sideButtonDownLong,
                                      "sideButtonDownLong"));
+    add(buildSideButtonActionSetting(StrId::STR_DOUBLE_PRESS_ACTION, &CrossPointSettings::sideButtonDownDouble,
+                                     "sideButtonDownDouble"));
+    add(SettingInfo::Value16(StrId::STR_LONG_PRESS_DURATION, &CrossPointSettings::sideButtonLongPressMs,
+                             {250, 1200, 50}, "sideButtonLongPressMs", StrId::STR_CAT_CONTROLS));
+    add(SettingInfo::Value16(StrId::STR_DOUBLE_PRESS_THRESHOLD, &CrossPointSettings::sideButtonDoublePressMs,
+                             {150, 500, 10}, "sideButtonDoublePressMs", StrId::STR_CAT_CONTROLS));
     add(SettingInfo::Enum(StrId::STR_ORIENTATION_AWARE, &CrossPointSettings::frontButtonOrientationAware,
                           {StrId::STR_NO, StrId::STR_NAV_BUTTONS, StrId::STR_ALL_BUTTONS},
                           "frontButtonOrientationAware", StrId::STR_CAT_CONTROLS));

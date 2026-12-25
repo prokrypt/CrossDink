@@ -716,7 +716,8 @@ class SimulatorSmokeTest {
     };
     verifyLibraryChoice("shortPwrBtn", ShortcutOptionCatalog::PowerButton);
     verifyLibraryChoice("longPwrBtn", ShortcutOptionCatalog::PowerButton);
-    for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonDownShort", "sideButtonDownLong"}) {
+    for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonUpDouble", "sideButtonDownShort",
+                            "sideButtonDownLong", "sideButtonDownDouble"}) {
       verifyLibraryChoice(key, ShortcutOptionCatalog::SideButton);
       const auto setting = std::find_if(allSettings.begin(), allSettings.end(),
                                         [key](const SettingInfo& candidate) { return settingKeyIs(candidate, key); });
@@ -799,7 +800,8 @@ class SimulatorSmokeTest {
     verifySleepChoice("powerChordAction", ShortcutOptionCatalog::ButtonChord);
     verifySleepChoice("longPressMenuAction", ShortcutOptionCatalog::LongPress);
     verifySleepChoice("longPressBackAction", ShortcutOptionCatalog::LongPress);
-    for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonDownShort", "sideButtonDownLong"}) {
+    for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonUpDouble", "sideButtonDownShort",
+                            "sideButtonDownLong", "sideButtonDownDouble"}) {
       const auto side = std::find_if(sideButtonSettings.begin(), sideButtonSettings.end(),
                                      [key](const SettingInfo& candidate) { return settingKeyIs(candidate, key); });
       if (side != sideButtonSettings.end()) {
@@ -841,7 +843,8 @@ class SimulatorSmokeTest {
     SETTINGS.trackReadingStats = 0;
     const auto statsDisabledSettings = getSettingsList();
     SETTINGS.trackReadingStats = savedTrackReadingStats;
-    for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonDownShort", "sideButtonDownLong"}) {
+    for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonUpDouble", "sideButtonDownShort",
+                            "sideButtonDownLong", "sideButtonDownDouble"}) {
       const auto setting = std::find_if(statsDisabledSettings.begin(), statsDisabledSettings.end(),
                                         [key](const SettingInfo& candidate) { return settingKeyIs(candidate, key); });
       if (setting == statsDisabledSettings.end() ||
@@ -886,9 +889,10 @@ class SimulatorSmokeTest {
 
     SETTINGS.fromJson(original.as<JsonVariantConst>());
     const auto sideSettings = buildControlsSideButtonSettingsList(getSettingsList());
-    const size_t expected = 7 + (deviceSupportsSideButtonChord(gpio) ? 1u : 0u);
+    const size_t expected = 11 + (deviceSupportsSideButtonChord(gpio) ? 1u : 0u);
     if (sideSettings.size() != expected) fail("Side-button menu row count mismatch");
-    for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonDownShort", "sideButtonDownLong"}) {
+    for (const char* key : {"sideButtonUpShort", "sideButtonUpLong", "sideButtonUpDouble", "sideButtonDownShort",
+                            "sideButtonDownLong", "sideButtonDownDouble"}) {
       if (std::find_if(sideSettings.begin(), sideSettings.end(),
                        [key](const SettingInfo& setting) { return settingKeyIs(setting, key); }) == sideSettings.end())
         fail("Side-button menu is missing an individual shortcut");
@@ -923,6 +927,8 @@ class SimulatorSmokeTest {
       fail("Side-button long release leaked into the next activity");
     mappedInputManager.simulatorClearInputFrame();
     if (shortcuts.update(mappedInputManager, 3000).triggered) fail("Side-button long action dispatched twice");
+    verifySideButtonDoublePress();
+    SETTINGS.fromJson(original.as<JsonVariantConst>());
 
     ButtonShortcutController lock;
     lock.toggleQuickLock(4000, QuickLockTrigger::SideUpShort);
@@ -941,6 +947,66 @@ class SimulatorSmokeTest {
         lock.isQuickLocked())
       fail("Side-button long Quick Lock did not unlock on a fresh hold");
     LOG_INF("SMOKE", "Side-button migration and press/release checks passed");
+  }
+
+  // No double-press action: the press fires at once. With one: a single press
+  // waits for the window, a second press inside it fires the double action.
+  static void verifySideButtonDoublePress() {
+    using B = MappedInputManager::Button;
+    using C = CrossPointSettings;
+    SETTINGS.sideButtonUpShort = C::PREVIOUS_PAGE;
+    SETTINGS.sideButtonUpLong = C::IGNORE;
+    SETTINGS.sideButtonUpDouble = C::IGNORE;
+    SETTINGS.sideButtonChordAction = C::CHORD_DISABLED;
+    SETTINGS.sideButtonDoublePressMs = 220;
+    ReaderButtonShortcuts shortcuts;
+    const auto pass = [&](const unsigned long now) {
+      const auto result = shortcuts.update(mappedInputManager, now);
+      mappedInputManager.simulatorClearInputFrame();
+      return result;
+    };
+    const auto pressUp = [&](const unsigned long now) {
+      mappedInputManager.simulatorInjectPress(B::Up);
+      return pass(now);
+    };
+    const auto releaseUp = [&](const unsigned long now) {
+      mappedInputManager.simulatorInjectRelease(B::Up);
+      return pass(now);
+    };
+
+    const auto instant = pressUp(10000);
+    if (!instant.triggered || instant.action != C::PREVIOUS_PAGE) fail("Side button waited without a double action");
+    if (releaseUp(10050).triggered || shortcuts.pending()) fail("Side button fired twice without a double action");
+
+    SETTINGS.sideButtonUpDouble = C::LIBRARY;
+    if (pressUp(11000).triggered || releaseUp(11050).triggered || !shortcuts.pending())
+      fail("Single press did not wait for its double-press window");
+    if (pass(11200).triggered) fail("Single press fired inside its double-press window");
+    const auto single = pass(11280);
+    if (!single.triggered || single.doublePress || single.action != C::PREVIOUS_PAGE || shortcuts.pending())
+      fail("Single press did not fire after its double-press window");
+
+    pressUp(12000);
+    releaseUp(12050);
+    const auto twice = pressUp(12200);
+    if (!twice.triggered || !twice.doublePress || twice.action != C::LIBRARY ||
+        ReaderButtonShortcuts::quickLockTrigger(twice) != QuickLockTrigger::SideUpDouble)
+      fail("Double press did not fire on the second press");
+    if (releaseUp(12250).triggered || pass(12600).triggered) fail("Double press also fired a single press");
+
+    // A second press that comes too late is a new single press; neither is lost.
+    pressUp(13000);
+    releaseUp(13050);
+    const auto late = pressUp(13400);
+    if (!late.triggered || late.doublePress || late.action != C::PREVIOUS_PAGE)
+      fail("Late second press lost the first");
+    releaseUp(13450);
+    if (!pass(13700).triggered) fail("Late second press was lost");
+
+    pressUp(14000);
+    releaseUp(14050);
+    if (pass(17000).triggered) fail("A press from before another screen fired on return");
+    LOG_INF("SMOKE", "Side-button double press checks passed");
   }
 
   // Orientation Aware side and front pairs: the short press follows the

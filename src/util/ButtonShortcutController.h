@@ -137,14 +137,16 @@ class ButtonShortcutController {
   }
   bool tryUnlockSide(uint32_t nowMs, bool upPressed, bool upPressEdge, bool upReleaseEdge, bool upHasLongAction,
                      bool downPressed, bool downPressEdge, bool downReleaseEdge, bool downHasLongAction,
-                     uint32_t longPressMs) {
+                     uint32_t longPressMs, uint32_t doublePressMs = 0) {
     if (!quickLockState_.isLocked() || quickLockTrigger_ == QuickLockTrigger::FrontLeftLong ||
         quickLockTrigger_ == QuickLockTrigger::FrontRightLong)
       return false;
     return tryUnlockOneSide(nowMs, upPressed, upPressEdge, upReleaseEdge, upHasLongAction, longPressMs,
-                            QuickLockTrigger::SideUpShort, QuickLockTrigger::SideUpLong, sideUpUnlock_) ||
+                            QuickLockTrigger::SideUpShort, QuickLockTrigger::SideUpLong, sideUpUnlock_,
+                            QuickLockTrigger::SideUpDouble, doublePressMs) ||
            tryUnlockOneSide(nowMs, downPressed, downPressEdge, downReleaseEdge, downHasLongAction, longPressMs,
-                            QuickLockTrigger::SideDownShort, QuickLockTrigger::SideDownLong, sideDownUnlock_);
+                            QuickLockTrigger::SideDownShort, QuickLockTrigger::SideDownLong, sideDownUnlock_,
+                            QuickLockTrigger::SideDownDouble, doublePressMs);
   }
   bool tryUnlockFront(uint32_t nowMs, bool leftPressed, bool leftEdge, bool leftReleased, bool rightPressed,
                       bool rightEdge, bool rightReleased, uint32_t longPressMs) {
@@ -183,13 +185,20 @@ class ButtonShortcutController {
     uint32_t pressedAt = 0;
     bool tracking = false;
     bool longHandled = false;
+    bool tapped = false;
+    uint32_t tapAt = 0;
   };
 
   bool tryUnlockOneSide(uint32_t nowMs, bool pressed, bool pressEdge, bool releaseEdge, bool hasLongAction,
                         uint32_t longPressMs, QuickLockTrigger shortTrigger, QuickLockTrigger longTrigger,
-                        SideUnlockState& state) {
+                        SideUnlockState& state, QuickLockTrigger doubleTrigger = QuickLockTrigger::None,
+                        uint32_t doublePressMs = 0) {
     if (pressEdge) {
-      state = {nowMs, true, false};
+      if (state.tapped && nowMs - state.tapAt < doublePressMs && quickLockTrigger_ == doubleTrigger) {
+        toggleQuickLock(nowMs, doubleTrigger);
+        return true;
+      }
+      state = {nowMs, true};
     }
     if (!state.tracking) return false;
     if (!state.longHandled && hasLongAction && nowMs - state.pressedAt >= longPressMs && (pressed || releaseEdge)) {
@@ -198,9 +207,13 @@ class ButtonShortcutController {
         toggleQuickLock(nowMs, longTrigger);
         return true;
       }
-    } else if (releaseEdge && !state.longHandled && quickLockTrigger_ == shortTrigger) {
-      toggleQuickLock(nowMs, shortTrigger);
-      return true;
+    } else if (releaseEdge && !state.longHandled) {
+      if (quickLockTrigger_ == shortTrigger) {
+        toggleQuickLock(nowMs, shortTrigger);
+        return true;
+      }
+      state.tapped = true;
+      state.tapAt = nowMs;
     }
     if (!pressed) state.tracking = false;
     return false;

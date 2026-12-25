@@ -285,6 +285,15 @@ void ControlsOptionsActivity::toggleCurrentSetting() {
     QuickActions::settingChanged(SETTINGS, setting.valuePtr);
     SETTINGS.saveToFile();
     refreshOrientationOptions(setting.valuePtr);
+  } else if (isSideButtonTimingSetting(setting)) {
+    startActivityForResult(makeSideButtonTimingPicker(renderer, mappedInput, setting, /*fromReader=*/true),
+                           [this, field = setting.value16Ptr](const ActivityResult& result) {
+                             if (!result.isCancelled) {
+                               SETTINGS.*field = static_cast<uint16_t>(std::get<IntervalResult>(result.data).value);
+                               SETTINGS.saveToFile();
+                             }
+                             requestUpdate();
+                           });
   } else if (setting.type == SettingType::VALUE && setting.valuePtr != nullptr) {
     const int8_t cur = SETTINGS.*(setting.valuePtr);
     if (cur + setting.valueRange.step > setting.valueRange.max) {
@@ -439,6 +448,8 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
     } else if (setting.type == SettingType::ENUM && setting.valuePtr != nullptr) {
       const uint8_t displayValue = enumDisplayIndexForRawValue(setting, SETTINGS.*(setting.valuePtr));
       values[i] = sideButtonOptionLabel(setting, displayValue < settingEnumOptionCount(setting) ? displayValue : 0);
+    } else if (isSideButtonTimingSetting(setting)) {
+      values[i] = sideButtonTimingText(setting);
     } else if (setting.type == SettingType::VALUE && setting.valuePtr != nullptr) {
       values[i] = std::to_string(SETTINGS.*(setting.valuePtr));
     }

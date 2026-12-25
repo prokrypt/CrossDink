@@ -3387,7 +3387,8 @@ void CrossPointWebServer::handleGetSettings() const {
     doc.clear();
     doc["key"] = s.key;
     if (isSideButtonActionSetting(s)) {
-      const bool up = settingKeyIs(s, "sideButtonUpShort") || settingKeyIs(s, "sideButtonUpLong");
+      const bool up = settingKeyIs(s, "sideButtonUpShort") || settingKeyIs(s, "sideButtonUpLong") ||
+                      settingKeyIs(s, "sideButtonUpDouble");
       doc["name"] = sideButtonGroupLabel(up) + " " + I18N.get(s.nameId);
     } else {
       doc["name"] = I18N.get(s.nameId);

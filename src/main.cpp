@@ -3842,7 +3842,10 @@ static void loopPass() {
             mappedInputManager.wasReleased(MappedInputManager::Button::Down),
             mappedInputManager.readerNavigationLongAction(MappedInputManager::Button::Down) !=
                 CrossPointSettings::IGNORE,
-            ReaderUtils::SKIP_HOLD_MS)) {
+            ReaderUtils::sideHoldMs(), SETTINGS.sideButtonDoublePressMs)) {
+      // A double press unlocks on the press: its release belongs to the unlock.
+      mappedInputManager.suppressNextSideRelease(MappedInputManager::Button::Up);
+      mappedInputManager.suppressNextSideRelease(MappedInputManager::Button::Down);
       notifyQuickLockChanged();
       lastActivityTime = millis();
       return;

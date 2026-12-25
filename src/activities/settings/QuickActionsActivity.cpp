@@ -25,10 +25,15 @@ std::string triggerLabel(const QuickActions::Trigger trigger) {
     return std::string(tr(STR_FRONT_BUTTONS)) + " " +
            (trigger == QuickActions::Trigger::FrontLeftLong ? tr(STR_DIR_LEFT) : tr(STR_DIR_RIGHT)) + " " +
            tr(STR_LONG_PRESS_ACTION);
-  const bool up = trigger == QuickActions::Trigger::SideUpShort || trigger == QuickActions::Trigger::SideUpLong;
+  const bool up = trigger == QuickActions::Trigger::SideUpShort || trigger == QuickActions::Trigger::SideUpLong ||
+                  trigger == QuickActions::Trigger::SideUpDouble;
+  const bool doublePress =
+      trigger == QuickActions::Trigger::SideUpDouble || trigger == QuickActions::Trigger::SideDownDouble;
   const bool longPress = trigger == QuickActions::Trigger::SideUpLong || trigger == QuickActions::Trigger::SideDownLong;
   return std::string(up ? tr(STR_DIR_LEFT) : tr(STR_DIR_RIGHT)) + "/" + (up ? tr(STR_DIR_UP) : tr(STR_DIR_DOWN)) + " " +
-         (longPress ? tr(STR_LONG_PRESS_ACTION) : tr(STR_SHORT_PWR_BTN));
+         (doublePress ? tr(STR_DOUBLE_PRESS_ACTION)
+          : longPress ? tr(STR_LONG_PRESS_ACTION)
+                      : tr(STR_SHORT_PWR_BTN));
 }
 
 std::vector<QuickActions::Trigger> availableTriggers() {
@@ -41,8 +46,10 @@ std::vector<QuickActions::Trigger> availableTriggers() {
 #endif
   triggers.push_back(QuickActions::Trigger::SideUpShort);
   triggers.push_back(QuickActions::Trigger::SideUpLong);
+  triggers.push_back(QuickActions::Trigger::SideUpDouble);
   triggers.push_back(QuickActions::Trigger::SideDownShort);
   triggers.push_back(QuickActions::Trigger::SideDownLong);
+  triggers.push_back(QuickActions::Trigger::SideDownDouble);
 #if CROSSDINK_APP_CAP_TOUCH
   if (!gpio.hasTouch()) {  // front buttons
     triggers.push_back(QuickActions::Trigger::FrontLeftLong);

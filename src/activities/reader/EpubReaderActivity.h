@@ -867,8 +867,10 @@ class EpubReaderActivity final : public Activity {
   std::unique_ptr<Page> takePrerenderedPage(uint32_t layoutKey);
   void prewarmNextPageFonts(const char* when);
   bool skipLoopDelay() override {
-    return sectionBuildWantsTick() && !backgroundBuildPausedForLowMemory && !buildWorker.task &&
-           !backgroundBuildYieldForInput.load(std::memory_order_relaxed);
+    // A press waiting for a possible second one fires on the fast tick.
+    return readerButtonShortcuts.pending() ||
+           (sectionBuildWantsTick() && !backgroundBuildPausedForLowMemory && !buildWorker.task &&
+            !backgroundBuildYieldForInput.load(std::memory_order_relaxed));
   }
   bool isReaderActivity() const override { return true; }
   bool isBookReaderActivity() const override { return true; }

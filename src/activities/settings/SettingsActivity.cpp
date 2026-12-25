@@ -237,7 +237,10 @@ bool isTimeOfDaySetting(const SettingInfo& setting) {
          setting.value16Ptr == &CrossPointSettings::darkModeOffAt;
 }
 
+void formatMilliseconds(const int value, char* const buf, const size_t len) { snprintf(buf, len, "%d ms", value); }
+
 std::string formatSettingValue(const SettingInfo& setting) {
+  if (isSideButtonTimingSetting(setting)) return sideButtonTimingText(setting);
   if (isTimeOfDaySetting(setting)) {
     const uint16_t timeOfDay = SETTINGS.*(setting.value16Ptr);
     const bool darkMode = setting.value16Ptr == &CrossPointSettings::darkModeOnAt ||
@@ -1427,6 +1430,23 @@ bool SettingsActivity::handleHomeGesture() {
   return true;
 }
 
+std::string sideButtonTimingText(const SettingInfo& setting) {
+  char value[16];
+  formatMilliseconds(SETTINGS.*(setting.value16Ptr), value, sizeof(value));
+  return value;
+}
+
+std::unique_ptr<Activity> makeSideButtonTimingPicker(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                                     const SettingInfo& setting, const bool fromReader) {
+  const auto& range = setting.valueRange;
+  return std::make_unique<IntervalSelectionActivity>(
+      renderer, mappedInput, "SideButtonTiming", setting.nameId, SETTINGS.*(setting.value16Ptr), range.min, range.max,
+      range.step, range.step * 2, StrId::STR_NONE_OPT, /*readerActivity=*/fromReader,
+      /*allowPowerAsConfirm=*/fromReader, /*ignoreInitialConfirmRelease=*/false, /*showPercentValue=*/false,
+      StrId::STR_NONE_OPT, /*overrideDisabledReaderTouchscreen=*/false, /*showTouchHeaderBackButton=*/true,
+      formatMilliseconds, /*tapStep=*/range.step, /*useReaderSlider=*/true);
+}
+
 void SettingsActivity::toggleCurrentSetting() {
   int selectedSetting = selectedSettingIndex - 1;
   if (selectedSetting < 0 || selectedSetting >= settingsCount) {
@@ -1467,6 +1487,17 @@ void SettingsActivity::toggleCurrentSetting() {
           }
           requestUpdate();
         });
+    return;
+  }
+  if (isSideButtonTimingSetting(setting)) {
+    startActivityForResult(makeSideButtonTimingPicker(renderer, mappedInput, setting, /*fromReader=*/false),
+                           [this, field = setting.value16Ptr](const ActivityResult& result) {
+                             if (!result.isCancelled) {
+                               SETTINGS.*field = static_cast<uint16_t>(std::get<IntervalResult>(result.data).value);
+                               SETTINGS.saveToFile();
+                             }
+                             requestUpdate();
+                           });
     return;
   }
   if (setting.valuePtr == &CrossPointSettings::ghostBusters) {
@@ -2153,6 +2184,7 @@ void SettingsActivity::render(RenderLock&&) {
                           &CrossPointSettings::screenMarginVertical ||
                       (*currentSettings)[selectedSettingIndex - 1].valuePtr ==
                           &CrossPointSettings::screenMarginHorizontal ||
+                      isSideButtonTimingSetting((*currentSettings)[selectedSettingIndex - 1]) ||
                       isTimeOfDaySetting((*currentSettings)[selectedSettingIndex - 1]))
                  ? tr(STR_SELECT)
                  : tr(STR_TOGGLE));

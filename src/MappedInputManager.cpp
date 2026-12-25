@@ -346,6 +346,10 @@ uint8_t MappedInputManager::readerNavigationLongAction(const Button button) cons
   return CrossPointSettings::IGNORE;
 }
 
+uint8_t MappedInputManager::readerSideDoubleAction(const Button button) const {
+  return mappedSideButtonFor(button) == HalGPIO::BTN_UP ? SETTINGS.sideButtonUpDouble : SETTINGS.sideButtonDownDouble;
+}
+
 uint8_t MappedInputManager::readerPageTurnAction(const Button button, const uint8_t originalAction) const {
   namespace Directions = PageTurnDirections;
   using enum Directions::Direction;
@@ -683,7 +687,7 @@ bool MappedInputManager::touchContactBeganBefore(const unsigned long sinceMs) co
   const bool released = gpio.wasTouchReleased();
   if (!released && !gpio.isTouchHeldAt(nx, ny)) return false;
   // A held contact is at least as old as its sample; a released one, by its held time.
-  const unsigned long startedBy = millis() - gpio.sampleAgeMs() - (released ? gpio.lastTouchHeldMs() : 0);
+  const unsigned long startedBy = sampleTimeMs() - (released ? gpio.lastTouchHeldMs() : 0);
   return static_cast<long>(startedBy - sinceMs) < 0;
 #endif
 }
@@ -1307,6 +1311,14 @@ bool MappedInputManager::wasAnyReleased() const {
   }
 #endif
   return gpio.wasAnyReleased();
+}
+
+unsigned long MappedInputManager::sampleTimeMs() const {
+#ifdef SIMULATOR
+  return millis();  // the simulator samples live
+#else
+  return millis() - gpio.sampleAgeMs();
+#endif
 }
 
 unsigned long MappedInputManager::getHeldTime() const {
