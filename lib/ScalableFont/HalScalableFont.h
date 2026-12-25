@@ -47,6 +47,8 @@ class ScalableFontWorkerLane {
   ScalableFontWorkerLane(const ScalableFontWorkerLane&) = delete;
   ScalableFontWorkerLane& operator=(const ScalableFontWorkerLane&) = delete;
   bool missed() const;
+  // This lane needs a face only the render lane can load.
+  static void noteMiss();
   static bool active();
 
  private:

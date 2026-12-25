@@ -63,6 +63,8 @@ class GfxRenderer {
 #endif
 
   enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
+  using FilenameFallbackLoader = void (*)(GfxRenderer& owner, const GfxRenderer& target, int fontId, const char* text,
+                                          uint32_t cp, EpdFontFamily::Style style);
 
   // Logical screen orientation from the perspective of callers
   enum Orientation {
@@ -170,8 +172,14 @@ class GfxRenderer {
   // as before, concentrated in a single pointer instead of four fields.
   mutable FontCacheManager* fontCacheManager_ = nullptr;
 
-  // Explicit filename-only font ids, with built-in glyphs as the primary face.
-  std::map<int, int> filenameFontMap_;
+  // UI fonts that currently borrow the UI Fallback Font's faces.
+  std::vector<int> filenameFontIds_;
+#if CROSSDINK_SCALABLE_FONTS
+  FilenameFallbackLoader filenameFontLoader_ = nullptr;
+  GfxRenderer* filenameFontOwner_ = nullptr;
+#endif
+  // Call with the text about to be measured or drawn (visual order, shaped), or one codepoint, before the font lookup.
+  void prepareFilenameText(int fontId, const char* text, EpdFontFamily::Style style, uint32_t cp = 0) const;
 
   void renderChar(const EpdFontFamily& fontFamily, uint32_t cp, int* x, int* y, bool pixelState,
                   EpdFontFamily::Style style) const;
@@ -253,11 +261,20 @@ class GfxRenderer {
   // card font), so a task other than the render task may lay out text with it
   // while the font registry stays unchanged.
   bool fontMeasuresWithoutSd(int fontId) const { return !isSdCardFont(fontId); }
-  // Shared UI families fill missing characters; legacy metadata aliases use
-  // the same composites. Clear all borrowed pointers before releasing faces.
-  int filenameFontId(int primaryFontId) const;
-  bool setFilenameFallback(int primaryFontId, int compositeFontId, const EpdFont* regular, const EpdFont* bold);
+  // Shared UI families fill missing characters themselves, so book titles and
+  // file names draw with the UI font's own id.
+  int filenameFontId(int primaryFontId) const { return primaryFontId; }
+  bool setFilenameFallback(int primaryFontId, const EpdFont* regular, const EpdFont* bold);
+  // Clear all borrowed pointers before releasing faces.
   void clearFilenameFallbacks();
+#if CROSSDINK_SCALABLE_FONTS
+  // Called before a font measures or draws text (nullptr: the one codepoint).
+  // `target` holds the fonts in use; faces are attached to `owner`.
+  void setFilenameFallbackLoader(FilenameFallbackLoader loader) {
+    filenameFontOwner_ = this;
+    filenameFontLoader_ = loader;
+  }
+#endif
   // Ensure SD card font glyph data is loaded for the given text. Called from layout code
   // (which holds a const GfxRenderer&) before measuring word widths. Safe to call on non-SD fonts (no-op).
   // styleMask: bitmask of styles to prepare (bit 0=regular, 1=bold, 2=italic, 3=bold-italic).

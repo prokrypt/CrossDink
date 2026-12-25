@@ -103,7 +103,7 @@ bool LibraryActivity::bookListReturn(PendingOverlayResume& resume) const {
 
 void LibraryActivity::onEnter() {
   RenderLock lock;
-  filenameFontSystem.ensureLoaded(renderer);
+  filenameFontSystem.refreshIfLoaded(renderer);
   Activity::onEnter();
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
   // The activity can be constructed while a landscape reader is still active.

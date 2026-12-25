@@ -455,9 +455,11 @@ void buildCarouselCacheKey(const std::vector<RecentBook>& recentBooks, const Gfx
                            uint64_t& keyHash) {
   key.clear();
   key.reserve(512);
+  // The family's name only: whether its files are open depends on what was drawn
+  // so far, and reading them here would load the font on every Home.
+  // shortcut: a replaced font under the same name shows in cached titles once
+  // the recent books change; add the file size if that matters.
   key += SETTINGS.filenameFallbackFont;
-  key += '\0';
-  key += std::to_string(filenameFontSystem.fingerprint());
   key += '\0';
   // Artwork includes Dark Mode's image-polarity correction. Progress, stats,
   // headers and menus are drawn live, so reading cannot invalidate this cache.
@@ -934,7 +936,7 @@ void HomeActivity::applyCoverJobs() {
 void HomeActivity::onEnter() {
   {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
 
   Activity::onEnter();

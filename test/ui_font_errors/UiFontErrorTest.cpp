@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "fontIds.h"
+
 // Scale policy and settings persistence are outside this font-loader test.
 uint8_t CrossPointSettings::defaultUiScale() { return UI_SCALE_SMALL; }
 
@@ -157,6 +159,51 @@ int main(int argc, char** argv) {
   }
   system.release(renderer);
   assert(system.lastError() == FontLoadError::None);
+
+  // On demand: only a character the UI font lacks loads the family, and one attempt counts.
+  static const EpdUnicodeInterval latin[] = {{0x20, 0x17F, 0}};
+  EpdFontData uiData{};
+  uiData.intervals = latin;
+  uiData.intervalCount = 1;
+  const EpdFont uiFont(&uiData);
+  renderer.fonts.emplace(UI_10_FONT_ID, EpdFontFamily(&uiFont));
+  renderer.fonts.emplace(1, EpdFontFamily(&uiFont));
+  auto& shared = filenameFontSystem;
+  shared.enableOnDemand(renderer);
+  const auto draw = [&](const char* text, const int fontId = UI_10_FONT_ID) {
+    renderer.loader(renderer, renderer, fontId, text, 0, EpdFontFamily::REGULAR);
+    return renderer.bindings == 3;
+  };
+  SETTINGS.filenameFallbackFont[0] = '\0';
+  shared.refreshIfLoaded(renderer);
+  assert(!draw("\xE4\xB8\x80"));  // nothing chosen
+  std::strcpy(SETTINGS.filenameFallbackFont, "Good");
+  shared.refreshIfLoaded(renderer);
+  assert(!draw("Plain caf\xC3\xA9\xE2\x80\x83\xEF\xB8\x8F"));  // Latin, em space, variation selector
+  assert(!draw("\xE4\xB8\x80", 1));                            // reader font
+  {
+    ScalableFontWorkerLane lane;
+    assert(!draw("\xE4\xB8\x80") && lane.missed());
+  }
+  shared.suspend(renderer);
+  assert(!draw("\xE4\xB8\x80"));
+  shared.resume();
+  renderer.loader(renderer, renderer, UI_10_FONT_ID, nullptr, 'A', EpdFontFamily::REGULAR);
+  assert(renderer.bindings == 0);
+  renderer.loader(renderer, renderer, UI_10_FONT_ID, nullptr, 0x4E00, EpdFontFamily::REGULAR);
+  assert(renderer.bindings == 3);
+  shared.refreshIfLoaded(renderer);  // the next screen keeps it
+  assert(draw("\xE4\xB8\x80"));
+  shared.release(renderer);
+  // A failed load is not retried by every string or screen.
+  failFontRead = true;
+  assert(!draw("\xE4\xB8\x80"));
+  failFontRead = false;
+  shared.refreshIfLoaded(renderer);
+  assert(!draw("\xE4\xB8\x80"));
+  shared.invalidate();
+  assert(draw("\xE4\xB8\x80"));
+  shared.release(renderer);
   std::filesystem::remove_all(testRoot);
   std::puts("UI font discovery, failure reasons, independent families and recovery passed");
 }

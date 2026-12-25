@@ -1,10 +1,12 @@
 #include "FilenameFontSystem.h"
 
+#include <Arduino.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <Utf8.h>
 #include <strings.h>
 
 #include <algorithm>
@@ -25,6 +27,8 @@ void FilenameFontSystem::invalidateForPath(const char* path) {
 #if CROSSDINK_SCALABLE_FONTS
 namespace {
 constexpr size_t MaxFamilies = 64;
+constexpr int UiFontIds[] = {SMALL_FONT_ID, UI_10_FONT_ID, UI_12_FONT_ID};
+constexpr uint8_t UiFontSizes[] = {8, 10, 12};
 struct ScanScratch {
   char directory[128];
   char path[256];
@@ -34,6 +38,11 @@ struct ScanScratch {
 bool validFamilyName(const char* name) {
   return name && name[0] && std::strlen(name) < 64 && !std::strchr(name, '/') && !std::strchr(name, '\\') &&
          std::strcmp(name, ".") != 0 && std::strcmp(name, "..") != 0;
+}
+bool lacksGlyph(const EpdFontFamily& font, const uint32_t cp, const EpdFontFamily::Style style) {
+  // Printable ASCII is in every UI font; spaces and variation selectors are never drawn from a font.
+  if (cp < 0x7F || utf8IsVariationSelector(cp) || syntheticGlyph::isBlankSpace(cp, true)) return false;
+  return !font.hasCodepoint(cp, style);
 }
 }  // namespace
 
@@ -197,6 +206,47 @@ void FilenameFontSystem::release(GfxRenderer& renderer) {
   invalidate();
 }
 
+void FilenameFontSystem::enableOnDemand(GfxRenderer& renderer) {
+#if CROSSDINK_SCALABLE_FONTS
+  renderer.setFilenameFallbackLoader([](GfxRenderer& owner, const GfxRenderer& target, const int fontId,
+                                        const char* text, uint32_t cp, const EpdFontFamily::Style style) {
+    auto& system = filenameFontSystem;
+    // Clear once a load was tried, even a failed one, until the selection or its files change.
+    if (!system.dirty_.load(std::memory_order_acquire) || !SETTINGS.filenameFallbackFont[0]) return;
+    if (std::find(std::begin(UiFontIds), std::end(UiFontIds), fontId) == std::end(UiFontIds)) return;
+    const auto font = target.getFontMap().find(fontId);
+    if (font == target.getFontMap().end()) return;
+    if (text) {
+      const auto* next = reinterpret_cast<const uint8_t*>(text);
+      do {
+        cp = utf8NextCodepoint(&next);
+      } while (cp && !lacksGlyph(font->second, cp, style));
+      if (!cp) return;
+    } else if (!lacksGlyph(font->second, cp, style)) {
+      return;
+    }
+    if (ScalableFontWorkerLane::active()) {
+      ScalableFontWorkerLane::noteMiss();
+      return;
+    }
+    ScalableFontAccess access;
+    if (!system.regular_ && !system.suspensionCount_) system.ensureLoaded(owner);
+  });
+#endif
+}
+
+void FilenameFontSystem::refreshIfLoaded(GfxRenderer& renderer) {
+#if CROSSDINK_SCALABLE_FONTS
+  ScalableFontAccess access;
+  const char* wanted = SETTINGS.filenameFallbackFont;
+  if (regular_ || !wanted[0]) {
+    ensureLoaded(renderer);
+  } else if (std::strcmp(attemptedFamily_, wanted) != 0) {
+    invalidate();
+  }
+#endif
+}
+
 bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
 #if CROSSDINK_SCALABLE_FONTS
   ScalableFontAccess access;
@@ -208,6 +258,7 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
   dirty_.store(false, std::memory_order_release);
   std::strncpy(attemptedFamily_, wanted, sizeof(attemptedFamily_) - 1);
   if (!wanted[0]) return true;
+  const unsigned long startedAt = millis();
   SdCardFontFamilyInfo family;
   lastError_ = scanFamily(wanted, family);
   if (lastError_ != FontLoadError::None) {
@@ -246,20 +297,21 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
       boldPath_ = boldFile->path;
     }
   }
-  static constexpr int primaryIds[] = {SMALL_FONT_ID, UI_10_FONT_ID, UI_12_FONT_ID};
-  static constexpr uint8_t sizes[] = {8, 10, 12};
-  for (size_t i = 0; i < 3; ++i) {
-    const auto regular = regular_->atSize(sizes[i]);
-    const auto bold = bold_ ? bold_->atSize(sizes[i]) : nullptr;
-    if (!renderer.setFilenameFallback(primaryIds[i], -101 - static_cast<int>(i), regular, bold)) {
+  for (size_t i = 0; i < std::size(UiFontIds); ++i) {
+    const auto regular = regular_->atSize(UiFontSizes[i]);
+    const auto bold = bold_ ? bold_->atSize(UiFontSizes[i]) : nullptr;
+    if (!renderer.setFilenameFallback(UiFontIds[i], regular, bold)) {
       const auto error = regular ? FontLoadError::Read : FontLoadError::Memory;
       LOG_ERR("FNFONT", "Cannot prepare filename font UI sizes");
       release(renderer);
       lastError_ = error;
+      dirty_.store(false, std::memory_order_release);
+      std::strncpy(attemptedFamily_, wanted, sizeof(attemptedFamily_) - 1);
       return false;
     }
   }
-  LOG_INF("FNFONT", "Loaded filename fallback %s (%s)", wanted, bold_ ? "regular/bold" : "regular");
+  LOG_INF("FNFONT", "Loaded filename fallback %s (%s) in %lu ms", wanted, bold_ ? "regular/bold" : "regular",
+          millis() - startedAt);
 #endif
   return true;
 }
@@ -277,13 +329,5 @@ void FilenameFontSystem::resume() {
   ScalableFontAccess access;
   if (suspensionCount_) --suspensionCount_;
   invalidate();
-#endif
-}
-
-uint32_t FilenameFontSystem::fingerprint() const {
-#if CROSSDINK_SCALABLE_FONTS
-  return (regular_ ? regular_->fingerprint() : 0) ^ (bold_ ? bold_->fingerprint() * 16777619u : 0);
-#else
-  return 0;
 #endif
 }

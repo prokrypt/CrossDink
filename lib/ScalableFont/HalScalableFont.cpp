@@ -405,6 +405,7 @@ ScalableFontAccess::~ScalableFontAccess() {
 ScalableFontWorkerLane::ScalableFontWorkerLane() : missesAtStart_(workerLaneMisses) { ++workerLaneDepth; }
 ScalableFontWorkerLane::~ScalableFontWorkerLane() { --workerLaneDepth; }
 bool ScalableFontWorkerLane::missed() const { return workerLaneMisses != missesAtStart_; }
+void ScalableFontWorkerLane::noteMiss() { ++workerLaneMisses; }
 bool ScalableFontWorkerLane::active() { return workerLaneDepth; }
 
 struct HalScalableFont::WorkerTwin {
