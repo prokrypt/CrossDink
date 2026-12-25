@@ -513,6 +513,7 @@ class EpubReaderActivity final : public Activity {
     HeapByteBuffer frame;                   // PSRAM scratch the decoder draws into
     TaskHandle_t task = nullptr;            // render task (and onExit) only
     SemaphoreHandle_t done = nullptr;
+    bool detail = false;  // all scans of progressive JPEGs whose first one is cached
     std::atomic<bool> cancel{false};
     std::atomic<bool> redraw{false};  // worker -> loop: caches ready, draw the page again
   };
@@ -520,22 +521,28 @@ class EpubReaderActivity final : public Activity {
   // Render task (or loop under RenderLock): true when the missing image caches
   // of `spine`/`pageIndex` are (still) being built in the background and that
   // page should draw placeholders for now.
-  bool startImageCacheWorker(const Page& page, int marginLeft, int marginTop, int spine, int pageIndex);
+  // detail (idle only): replaces first-scan caches of progressive JPEGs instead.
+  bool startImageCacheWorker(const Page& page, int marginLeft, int marginTop, int spine, int pageIndex,
+                             bool detail = false);
   // Idle: starts the worker on the next page (previous after a back turn;
   // both after an open or a jump) so turning onto it draws its images at once.
   // Past a chapter's end it is the next chapter's first page, before its start
   // the previous chapter's last page, when that section file is already on SD.
+  // After that, their progressive JPEGs and the shown page's get their detail.
   void prefetchImageCaches();
   const Section* imagePrefetchAnchorSection = nullptr;  // the page the tried bits belong to
   int imagePrefetchAnchorSpine = -1;
   int imagePrefetchAnchorPage = -1;
-  uint8_t imagePrefetchTried = 0;  // 1: next page, 2: previous page
+  uint8_t imagePrefetchTried = 0;   // 1: next page, 2: previous page
+  uint8_t imagePrefetchDetail = 0;  // same bits, 4: shown page; pages with images left to check for detail
+  bool shownPageHasImages = false;
   bool lastTurnBackward = false;
   int turnFromSpine = -1;  // where the last page turn started
   int turnFromPage = -1;
   static void imageCacheWorkerMain(void* param);
   // Joins a finished job (all of it when cancel), applying its failures.
-  // False while it still runs. Render task or onExit.
+  // False while it still runs. Render task or onExit; a detail job's caches are
+  // only taken over by the idle prefetch, so no page draw waits for the swap.
   bool joinImageCacheWorker(bool cancel);
 
   // The background section build runs on the UI core, so loop(), input and

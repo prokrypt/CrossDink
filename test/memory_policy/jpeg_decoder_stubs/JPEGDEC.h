@@ -40,6 +40,7 @@ inline int closeCalls = 0;
 inline int decodeOptions = -1;
 inline int width = 320;
 inline int height = 240;
+inline int type = 0;
 
 inline void reset() {
   openResult = 1;
@@ -48,6 +49,7 @@ inline void reset() {
   decodeOptions = -1;
   width = 320;
   height = 240;
+  type = 0;
 }
 }  // namespace jpegdec_test
 
@@ -72,7 +74,7 @@ class JPEGDEC {
   int getLastError() const { return 77; }
   int getWidth() const { return jpegdec_test::width; }
   int getHeight() const { return jpegdec_test::height; }
-  int getJPEGType() const { return 0; }
+  int getJPEGType() const { return jpegdec_test::type; }
   void setPixelType(int) {}
   void setUserPointer(void*) {}
   int decode(int, int, int options) {

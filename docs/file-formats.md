@@ -1867,7 +1867,8 @@ lengths/CRCs and resizes rows into `img_*.pxc.optimizer.tmp`. It checks size and
 syncs/closes before publishing. On filesystems that cannot rename over an existing
 file, `.optimizer.previous` retains the previous cache until publication succeeds;
 failed rollback leaves that backup available for recovery on the next attempt. PXC2 never needs a full raw source temporary file.
-The local raw PXC layout remains two `u16` dimensions plus packed rows. No section
+The local raw PXC layout remains two `u16` dimensions plus packed rows; one extra byte
+after the last row marks a progressive JPEG of which only the first scan is decoded. No section
 cache version change is required. Hardware heap and visual results remain device
 acceptance checks, not implied by host workspace accounting.
 

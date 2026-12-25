@@ -45,10 +45,16 @@ class ImageBlock final : public Block {
   // failure is reported back for rememberFailure() on the render task. While it
   // runs, render() draws this image's placeholder.
   enum class CacheBuild : uint8_t { Built, Failed, Cancelled };
-  void beginBackgroundCache() const;
+  void beginBackgroundCache(bool detail = false) const;
   CacheBuild buildCacheInBackground(GfxRenderer& target, int x, int y, void* context, ExtractFn extract,
-                                    SeedCacheFn seedCache, LoadFn load, const std::atomic<bool>& cancel) const;
+                                    SeedCacheFn seedCache, LoadFn load, const std::atomic<bool>& cancel,
+                                    bool detail = false) const;
   void rememberFailure() const;
+  // The cache holds only the first scan of a progressive JPEG. A `detail` build
+  // decodes all of them into a second file while render() keeps using the first;
+  // adoptDetailCache() then swaps them, where no render can run.
+  bool hasCoarseCache() const;
+  void adoptDetailCache() const;
 
   BlockType getType() override { return IMAGE_BLOCK; }
   bool isEmpty() override { return false; }

@@ -49,6 +49,9 @@ std::string getCachePath(const std::string& imagePath) {
   return imagePath.substr(0, dotPos) + (png ? "_v2.pxc" : ".pxc");
 }
 
+// All scans of a progressive JPEG, until adoptDetailCache().
+std::string detailPath(const std::string& cachePath) { return cachePath + ".full"; }
+
 // Half-open image-local bounds shared by retained and streamed PXC rendering.
 // Portrait strips restrict columns; landscape strips restrict rows.
 struct CachedImageClip {
@@ -85,6 +88,10 @@ CachedImageClip cachedImageClip(const GfxRenderer& renderer, int x, int y, int w
   return clip;
 }
 
+size_t cacheBytes(const uint16_t width, const uint16_t height) {
+  return 4 + static_cast<size_t>((width + 3) / 4) * height;
+}
+
 bool readValidCacheHeader(FsFile& cacheFile, const int expectedWidth, const int expectedHeight, uint16_t& cachedWidth,
                           uint16_t& cachedHeight) {
   if (cacheFile.read(&cachedWidth, 2) != 2 || cacheFile.read(&cachedHeight, 2) != 2) {
@@ -97,9 +104,7 @@ bool readValidCacheHeader(FsFile& cacheFile, const int expectedWidth, const int 
     return false;
   }
 
-  const size_t bytesPerRow = (cachedWidth + 3) / 4;
-  const size_t expectedSize = 4 + bytesPerRow * cachedHeight;
-  return cacheFile.size() >= expectedSize;
+  return cacheFile.size() >= cacheBytes(cachedWidth, cachedHeight);
 }
 
 // Pages are deserialized afresh on each visit. Keep a bounded, allocation-free
@@ -479,6 +484,25 @@ bool ImageBlock::hasValidCache() const {
   return valid;
 }
 
+bool ImageBlock::hasCoarseCache() const {
+  FsFile cacheFile;
+  if (!Storage.openFileForReadIfPresent("IMG", getCachePath(imagePath), cacheFile)) return false;
+  uint16_t cachedWidth, cachedHeight;
+  const bool coarse = readValidCacheHeader(cacheFile, width, height, cachedWidth, cachedHeight) &&
+                      cacheFile.size() > cacheBytes(cachedWidth, cachedHeight);
+  cacheFile.close();
+  return coarse;
+}
+
+void ImageBlock::adoptDetailCache() const {
+  const std::string cache = getCachePath(imagePath);
+  invalidateRetainedPxcPath(cache);
+  Storage.remove(cache.c_str());
+  if (!Storage.rename(detailPath(cache).c_str(), cache.c_str())) {
+    LOG_ERR("IMG", "Cannot replace image cache: %s", cache.c_str());
+  }
+}
+
 void ImageBlock::prepareCache() const {
   if (backgroundBuildOwns(imagePath)) return;
   if (hasValidCache()) {
@@ -506,8 +530,8 @@ bool ImageBlock::needsDecode() const {
   return backgroundBuildOwns(imagePath) || (!imageFailedThisSession(imagePath) && !hasValidCache());
 }
 
-void ImageBlock::beginBackgroundCache() const {
-  invalidateRetainedPxcPath(getCachePath(imagePath));
+void ImageBlock::beginBackgroundCache(const bool detail) const {
+  if (!detail) invalidateRetainedPxcPath(getCachePath(imagePath));
   // Creates the shared decoder here, so the worker never races its lazy init.
   ImageDecoderFactory::getDecoder(imagePath);
 }
@@ -516,20 +540,23 @@ void ImageBlock::rememberFailure() const { rememberImageFailure(imagePath); }
 
 ImageBlock::CacheBuild ImageBlock::buildCacheInBackground(GfxRenderer& target, const int x, const int y, void* context,
                                                           const ExtractFn extract, const SeedCacheFn seedCache,
-                                                          const LoadFn load, const std::atomic<bool>& cancel) const {
+                                                          const LoadFn load, const std::atomic<bool>& cancel,
+                                                          const bool detail) const {
   const std::string cache = getCachePath(imagePath);
-  backgroundBuildKey.store(backgroundKey(imagePath), std::memory_order_release);
+  if (!detail) backgroundBuildKey.store(backgroundKey(imagePath), std::memory_order_release);
   struct ClearKey {
     ~ClearKey() { backgroundBuildKey.store(0, std::memory_order_release); }
   } clearKey;
-  if (hasValidCache()) return CacheBuild::Built;
+  if (!detail && hasValidCache()) return CacheBuild::Built;
 
   HeapByteBuffer source;  // the image itself, held only for this decode
   size_t sourceSize = 0;
   if (!sourcePath.empty()) {
     Storage.remove((cache + ".optimizer.tmp").c_str());
     Storage.remove((cache + ".optimizer.source").c_str());
-    if (seedCache && seedCache(context, sourcePath.c_str(), width, height, cache.c_str())) return CacheBuild::Built;
+    if (!detail && seedCache && seedCache(context, sourcePath.c_str(), width, height, cache.c_str())) {
+      return CacheBuild::Built;
+    }
     // An SD copy left by older firmware is used as is.
     if (load && !Storage.exists(imagePath.c_str())) source = load(context, sourcePath.c_str(), sourceSize);
     if (cancel.load()) return CacheBuild::Cancelled;
@@ -550,7 +577,8 @@ ImageBlock::CacheBuild ImageBlock::buildCacheInBackground(GfxRenderer& target, c
   config.maxWidth = width;
   config.maxHeight = height;
   config.useExactDimensions = true;
-  config.cachePath = cache;
+  config.cachePath = detail ? detailPath(cache) : cache;
+  config.allScans = detail;
   config.cancel = &cancel;
   config.sourceData = source.get();
   config.sourceSize = sourceSize;
