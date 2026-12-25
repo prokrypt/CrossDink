@@ -20,4 +20,6 @@ enum class QuickLockTrigger : uint8_t {
   SideDownLong,
   FrontLeftLong,
   FrontRightLong,
+  SideUpDouble,
+  SideDownDouble,
 };

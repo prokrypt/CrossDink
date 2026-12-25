@@ -30,6 +30,13 @@ constexpr uint8_t STATUS_BAR_TEXT_PADDING = 3;
 // Gap between the top reader bar and the first line of book text.
 constexpr int8_t TOP_STATUS_BAR_TEXT_PADDING = 0;
 
+// Side buttons have their own hold setting; at its default the knob above still applies.
+inline unsigned long sideHoldMs() {
+  return SETTINGS.sideButtonLongPressMs == CrossPointSettings::SIDE_LONG_PRESS_MS_DEFAULT
+             ? SKIP_HOLD_MS
+             : SETTINGS.sideButtonLongPressMs;
+}
+
 inline bool isNavigationLongPressAction(const uint8_t action) {
   return action == CrossPointSettings::LONG_MENU_HOME_READER || action == CrossPointSettings::LONG_MENU_BACK_HOME ||
          action == CrossPointSettings::LONG_MENU_TOGGLE_PAGE_TURN_GESTURES;

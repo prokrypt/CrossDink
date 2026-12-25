@@ -429,10 +429,10 @@ void TxtReaderActivity::loop() {
     return;
   }
 
-  const auto side = readerButtonShortcuts.update(mappedInput, millis());
+  const auto side = readerButtonShortcuts.update(mappedInput, mappedInput.sampleTimeMs());
   if (ReaderButtonShortcuts::shouldConsume(side, mappedInput)) {
     if (side.triggered) {
-      if (side.longPress) {
+      if (side.longPress || side.doublePress) {
         if (side.front)
           mappedInput.suppressNextFrontRelease(side.up ? MappedInputManager::Button::Left
                                                        : MappedInputManager::Button::Right);
@@ -479,7 +479,7 @@ void TxtReaderActivity::loop() {
   (void)fromSideBtn;
   (void)fromTilt;
   if (!prevTriggered && !nextTriggered) {
-    indexWhenIdle();
+    if (!readerButtonShortcuts.pending()) indexWhenIdle();
     return;
   }
   // On the first page a previous turn does nothing, so next wins when both arrive.

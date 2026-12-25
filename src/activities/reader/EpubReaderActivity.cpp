@@ -4358,10 +4358,10 @@ void EpubReaderActivity::loop() {
     return;
   }
 
-  const auto side = readerButtonShortcuts.update(mappedInput, millis());
+  const auto side = readerButtonShortcuts.update(mappedInput, mappedInput.sampleTimeMs());
   if (ReaderButtonShortcuts::shouldConsume(side, mappedInput)) {
     if (side.triggered) {
-      if (side.longPress) {
+      if (side.longPress || side.doublePress) {
         if (side.front)
           mappedInput.suppressNextFrontRelease(side.up ? MappedInputManager::Button::Left
                                                        : MappedInputManager::Button::Right);
@@ -4419,7 +4419,9 @@ void EpubReaderActivity::loop() {
       }
     }
     // A consumed side release that queues no render must not leave indexing paused.
-    if (!side.triggered && !drainPendingManualPageTurn() && !mappedInput.isPressed(MappedInputManager::Button::Up) &&
+    // While a press waits for a possible second one, it stays paused for the turn that follows.
+    if ((!side.triggered || side.action == CrossPointSettings::IGNORE) && !readerButtonShortcuts.pending() &&
+        !drainPendingManualPageTurn() && !mappedInput.isPressed(MappedInputManager::Button::Up) &&
         !mappedInput.isPressed(MappedInputManager::Button::Down) &&
         !mappedInput.isPressed(MappedInputManager::Button::Left) &&
         !mappedInput.isPressed(MappedInputManager::Button::Right)) {
@@ -4474,7 +4476,7 @@ void EpubReaderActivity::loop() {
     if (drainPendingManualPageTurn()) {
       return;
     }
-    idlePrewarmNextPage();
+    if (!readerButtonShortcuts.pending()) idlePrewarmNextPage();
     return;
   }
 

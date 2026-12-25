@@ -230,6 +230,11 @@ inline bool settingShowsNavigationCaret(const SettingInfo& setting) {
          setting.action == SettingAction::TtfRendering;
 }
 
+// Side-button hold and double-press times: the row's value and its picker, shared with the reader's Controls.
+std::string sideButtonTimingText(const SettingInfo& setting);
+std::unique_ptr<Activity> makeSideButtonTimingPicker(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                                     const SettingInfo& setting, bool fromReader);
+
 class SettingsActivity final : public Activity {
  public:
   enum class View : uint8_t { Root, FileBrowser };

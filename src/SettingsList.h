@@ -110,7 +110,12 @@ inline bool isPageTurnDirectionSetting(const SettingInfo& setting) {
 
 inline bool isSideButtonActionSetting(const SettingInfo& setting) {
   return settingKeyIs(setting, "sideButtonUpShort") || settingKeyIs(setting, "sideButtonUpLong") ||
-         settingKeyIs(setting, "sideButtonDownShort") || settingKeyIs(setting, "sideButtonDownLong");
+         settingKeyIs(setting, "sideButtonUpDouble") || settingKeyIs(setting, "sideButtonDownShort") ||
+         settingKeyIs(setting, "sideButtonDownLong") || settingKeyIs(setting, "sideButtonDownDouble");
+}
+
+inline bool isSideButtonTimingSetting(const SettingInfo& setting) {
+  return settingKeyIs(setting, "sideButtonLongPressMs") || settingKeyIs(setting, "sideButtonDoublePressMs");
 }
 
 inline std::string sideButtonOptionLabel(const SettingInfo& setting, const uint8_t displayIndex) {
@@ -650,7 +655,7 @@ inline SettingInfo buildSideButtonActionSetting(const StrId nameId, uint8_t Cros
 // #1636) so the per-entry SettingInfo cost is paid once. Read-only consumers
 // can use it directly; mutable device UI lists use getSettingsList(), which
 // returns an owned copy and can add SD-card font and dictionary options.
-// 117 entries on every build, four edge gesture entries compiled only for
+// 121 entries on every build, four edge gesture entries compiled only for
 // touch devices, Publisher fonts on scalable-font builds, and the three tilt
 // page-turn entries (kept on every device so saved values survive a failed IMU
 // probe; hidden from the UI without one). The simulator smoke test fails if
@@ -664,7 +669,7 @@ inline constexpr size_t PUBLISHER_FONT_SETTINGS = 1;
 #else
 inline constexpr size_t PUBLISHER_FONT_SETTINGS = 0;
 #endif
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 132 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 136 + (CROSSDINK_APP_CAP_TOUCH ? 5 : 0) + PUBLISHER_FONT_SETTINGS + 4;
 
 // Main task, after a setting's SETTINGS field changed (Settings menu, remote
 // SET): applies what the device holds apart from SETTINGS (the light, the
@@ -1097,18 +1102,22 @@ inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::v
   std::vector<SettingInfo> settings;
   const bool hasChord = hasSideButtonChordSetting(allSettings);
   const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.sideButtonOrientationAware;
-  settings.reserve(7 + (hasChord ? 1u : 0u) + (showDirections ? 1u : 0u));
+  settings.reserve(11 + (hasChord ? 1u : 0u) + (showDirections ? 1u : 0u));
   addSettingByKey(settings, allSettings, "sideButtonOrientationAware");
   addPageTurnDirectionsSubmenu(settings, showDirections);
   if (hasChord) {
     addSettingByName(settings, allSettings, StrId::STR_SIDE_BUTTON_CHORD);
   }
+  addSettingByKey(settings, allSettings, "sideButtonLongPressMs");
+  addSettingByKey(settings, allSettings, "sideButtonDoublePressMs");
   settings.push_back(SettingInfo::SectionHeader(StrId::STR_DIR_LEFT));
   addSettingByKey(settings, allSettings, "sideButtonUpShort");
   addSettingByKey(settings, allSettings, "sideButtonUpLong");
+  addSettingByKey(settings, allSettings, "sideButtonUpDouble");
   settings.push_back(SettingInfo::SectionHeader(StrId::STR_DIR_RIGHT));
   addSettingByKey(settings, allSettings, "sideButtonDownShort");
   addSettingByKey(settings, allSettings, "sideButtonDownLong");
+  addSettingByKey(settings, allSettings, "sideButtonDownDouble");
   return settings;
 }
 

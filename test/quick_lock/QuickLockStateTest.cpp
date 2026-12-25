@@ -185,6 +185,32 @@ TEST(ButtonShortcutController, ModalConsumesPowerUpChordThroughBothReleases) {
   EXPECT_FALSE(controller.update(4U, false, false, false, false, Action::QuickLock, false).consumeInput);
 }
 
+TEST(ButtonShortcutController, SideDoublePressUnlocksOnlyInsideTheWindow) {
+  constexpr uint32_t kHoldMs = 700U;
+  constexpr uint32_t kDoubleMs = 220U;
+  ButtonShortcutController controller;
+  const auto up = [&](const uint32_t now, const bool pressed) {
+    return controller.tryUnlockSide(now, pressed, pressed, !pressed, true, false, false, false, true, kHoldMs,
+                                    kDoubleMs);
+  };
+  controller.toggleQuickLock(1U, QuickLockTrigger::SideUpDouble);
+
+  EXPECT_FALSE(up(100U, true));
+  EXPECT_FALSE(up(150U, false));
+  EXPECT_FALSE(up(400U, true));  // 250 ms after the release: too late
+  EXPECT_FALSE(up(450U, false));
+  EXPECT_TRUE(controller.isQuickLocked());
+  EXPECT_TRUE(up(600U, true));
+  EXPECT_FALSE(controller.isQuickLocked());
+
+  // The double press of one button does not release another trigger.
+  controller.toggleQuickLock(1000U, QuickLockTrigger::SideDownDouble);
+  EXPECT_FALSE(up(1100U, true));
+  EXPECT_FALSE(up(1150U, false));
+  EXPECT_FALSE(up(1200U, true));
+  EXPECT_TRUE(controller.isQuickLocked());
+}
+
 TEST(ButtonShortcutController, ModalConsumesPowerDownScreenshotChordThroughBothReleaseOrders) {
   for (const bool releasePowerFirst : {false, true}) {
     ButtonShortcutController controller;

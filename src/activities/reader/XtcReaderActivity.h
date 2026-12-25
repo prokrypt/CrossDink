@@ -141,6 +141,8 @@ class XtcReaderActivity final : public Activity {
     pluginEvents.flush(getCurrentBookPath());
   }
   void loop() override;
+  // A press waiting for a possible second one fires on the fast tick.
+  bool skipLoopDelay() override { return readerButtonShortcuts.pending(); }
   void render(RenderLock&&) override;
   bool handleTwoFingerSwipeAction(CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) override;
   bool prepareManualRefresh() override {

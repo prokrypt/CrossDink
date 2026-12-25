@@ -372,7 +372,7 @@ which status-bar items are shown.
   orientation awareness, and the reader-only **Long-Press Left**, **Long-Press
   Right**, **Long-Press Back**, and **Long-Press Menu** actions.
 
-- **Side Buttons**: Configure side-button layout, orientation awareness, and side-button long-press behavior.
+- **Side Buttons**: Configure side-button layout, orientation awareness, the short, long, and double press of each button, and the long-press and double-press times. See [Side Button Double Press and Timing](./controls.md#side-button-double-press-and-timing).
 
 - **Side Button Layout (reader)**: Swap the order of the up and down buttons from "Prev/Next" (default) to "Next/Prev" or "Next/Next". You can also disable them entirely. This change is only in effect when reading.
 

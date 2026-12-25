@@ -632,6 +632,14 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t sideButtonUpLong = SIDE_PREVIOUS_CHAPTER;
   uint8_t sideButtonDownShort = PAGE_TURN;
   uint8_t sideButtonDownLong = SIDE_NEXT_CHAPTER;
+  // A double press makes the button's single press wait sideButtonDoublePressMs, so none is set by default.
+  uint8_t sideButtonUpDouble = IGNORE;
+  uint8_t sideButtonDownDouble = IGNORE;
+  // Side buttons only: the Power button keeps POWER_BUTTON_LONG_PRESS_MS.
+  static constexpr uint16_t SIDE_LONG_PRESS_MS_DEFAULT = 700;
+  static constexpr uint16_t SIDE_DOUBLE_PRESS_MS_DEFAULT = 220;
+  uint16_t sideButtonLongPressMs = SIDE_LONG_PRESS_MS_DEFAULT;
+  uint16_t sideButtonDoublePressMs = SIDE_DOUBLE_PRESS_MS_DEFAULT;
   // Front button remap (logical -> hardware)
   // Used by MappedInputManager to translate logical buttons into physical front buttons.
   uint8_t frontButtonBack = FRONT_HW_BACK;

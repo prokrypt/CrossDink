@@ -289,9 +289,13 @@ class MappedInputManager {
   bool wasAnyPressed() const;
   bool wasAnyReleased() const;
   unsigned long getHeldTime() const;
+  // When this loop's input was sampled (millis()), so presses replayed after a stall keep their spacing.
+  unsigned long sampleTimeMs() const;
   bool isSideButtonSwapActive() const;
   // Resolve the long-press action for the physical key behind a reader navigation direction.
   uint8_t readerNavigationLongAction(Button button) const;
+  // The same for the double press of a side button.
+  uint8_t readerSideDoubleAction(Button button) const;
   // Resolve only short page turns; menu input and long-press shortcuts keep their mappings.
   uint8_t readerPageTurnAction(Button button, uint8_t originalAction) const;
   Label withBackArrow(const char* text) const;

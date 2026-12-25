@@ -34,6 +34,8 @@ enum class Trigger : uint8_t {
   SideDownLong,
   FrontLeftLong,
   FrontRightLong,
+  SideUpDouble,
+  SideDownDouble,
 };
 
 inline constexpr std::array<StrId, CrossPointSettings::QUICK_ACTION_SLOT_ACTION_COUNT> actionLabels = {
@@ -168,6 +170,8 @@ inline void synchronize(CrossPointSettings& settings, Trigger preferred = Trigge
   const bool sideDownLong = settings.sideButtonDownLong == CrossPointSettings::QUICK_ACTIONS;
   const bool frontLeftLong = settings.frontButtonLeftLong == CrossPointSettings::QUICK_ACTIONS;
   const bool frontRightLong = settings.frontButtonRightLong == CrossPointSettings::QUICK_ACTIONS;
+  const bool sideUpDouble = settings.sideButtonUpDouble == CrossPointSettings::QUICK_ACTIONS;
+  const bool sideDownDouble = settings.sideButtonDownDouble == CrossPointSettings::QUICK_ACTIONS;
 
   Trigger owner = preferred;
   if (owner == Trigger::None) {
@@ -201,6 +205,10 @@ inline void synchronize(CrossPointSettings& settings, Trigger preferred = Trigge
       owner = Trigger::FrontLeftLong;
     else if (frontRightLong)
       owner = Trigger::FrontRightLong;
+    else if (sideUpDouble)
+      owner = Trigger::SideUpDouble;
+    else if (sideDownDouble)
+      owner = Trigger::SideDownDouble;
   }
 
   if (owner != Trigger::ShortPower && shortPower) settings.shortPwrBtn = CrossPointSettings::IGNORE;
@@ -222,6 +230,8 @@ inline void synchronize(CrossPointSettings& settings, Trigger preferred = Trigge
   if (owner != Trigger::SideDownLong && sideDownLong) settings.sideButtonDownLong = CrossPointSettings::IGNORE;
   if (owner != Trigger::FrontLeftLong && frontLeftLong) settings.frontButtonLeftLong = CrossPointSettings::IGNORE;
   if (owner != Trigger::FrontRightLong && frontRightLong) settings.frontButtonRightLong = CrossPointSettings::IGNORE;
+  if (owner != Trigger::SideUpDouble && sideUpDouble) settings.sideButtonUpDouble = CrossPointSettings::IGNORE;
+  if (owner != Trigger::SideDownDouble && sideDownDouble) settings.sideButtonDownDouble = CrossPointSettings::IGNORE;
   settings.quickActionsTrigger = static_cast<uint8_t>(owner);
 }
 
@@ -261,6 +271,10 @@ inline void applyTrigger(CrossPointSettings& settings, const Trigger trigger) {
     settings.frontButtonLeftLong = CrossPointSettings::IGNORE;
   if (settings.frontButtonRightLong == CrossPointSettings::QUICK_ACTIONS)
     settings.frontButtonRightLong = CrossPointSettings::IGNORE;
+  if (settings.sideButtonUpDouble == CrossPointSettings::QUICK_ACTIONS)
+    settings.sideButtonUpDouble = CrossPointSettings::IGNORE;
+  if (settings.sideButtonDownDouble == CrossPointSettings::QUICK_ACTIONS)
+    settings.sideButtonDownDouble = CrossPointSettings::IGNORE;
 
   if (trigger == Trigger::ShortPower) settings.shortPwrBtn = CrossPointSettings::QUICK_ACTIONS;
   if (trigger == Trigger::LongPower) settings.longPwrBtn = CrossPointSettings::QUICK_ACTIONS;
@@ -277,6 +291,8 @@ inline void applyTrigger(CrossPointSettings& settings, const Trigger trigger) {
   if (trigger == Trigger::SideDownLong) settings.sideButtonDownLong = CrossPointSettings::QUICK_ACTIONS;
   if (trigger == Trigger::FrontLeftLong) settings.frontButtonLeftLong = CrossPointSettings::QUICK_ACTIONS;
   if (trigger == Trigger::FrontRightLong) settings.frontButtonRightLong = CrossPointSettings::QUICK_ACTIONS;
+  if (trigger == Trigger::SideUpDouble) settings.sideButtonUpDouble = CrossPointSettings::QUICK_ACTIONS;
+  if (trigger == Trigger::SideDownDouble) settings.sideButtonDownDouble = CrossPointSettings::QUICK_ACTIONS;
   settings.quickActionsTrigger = static_cast<uint8_t>(trigger);
 }
 
@@ -296,6 +312,8 @@ inline Trigger triggerForSetting(uint8_t CrossPointSettings::* member) {
   if (member == &CrossPointSettings::sideButtonDownLong) return Trigger::SideDownLong;
   if (member == &CrossPointSettings::frontButtonLeftLong) return Trigger::FrontLeftLong;
   if (member == &CrossPointSettings::frontButtonRightLong) return Trigger::FrontRightLong;
+  if (member == &CrossPointSettings::sideButtonUpDouble) return Trigger::SideUpDouble;
+  if (member == &CrossPointSettings::sideButtonDownDouble) return Trigger::SideDownDouble;
   return Trigger::None;
 }
 

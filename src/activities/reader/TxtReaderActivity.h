@@ -161,7 +161,9 @@ class TxtReaderActivity final : public Activity {
     renderer.setSmoothGray(SETTINGS.textAntiAliasing == CrossPointSettings::TEXT_AA_SMOOTH);  // see EpubReaderActivity
   }
   void loop() override;
-  bool skipLoopDelay() override { return firstPageShown && hasIndexWork() && !quickActionsPopup.isActive(); }
+  bool skipLoopDelay() override {
+    return readerButtonShortcuts.pending() || (firstPageShown && hasIndexWork() && !quickActionsPopup.isActive());
+  }
   void render(RenderLock&&) override;
   bool handleTwoFingerSwipeAction(CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) override;
   bool handleTwoFingerRotation(bool clockwise) override;
