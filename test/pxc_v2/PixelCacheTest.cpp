@@ -13,6 +13,15 @@ TEST(PixelCache, PaddedDecodeBlockCachesShortImage) {
   EXPECT_EQ(bytes[4], 0x55);
   EXPECT_EQ(bytes.back(), 0x55);
 }
+
+TEST(PixelCache, CoarseImageHasOneMoreByte) {
+  Storage.reset();
+  PixelCache cache;
+  ASSERT_TRUE(cache.begin("/coarse.pxc", 480, 67, 0, 0, 16));
+  ASSERT_TRUE(cache.finalize(/*coarse=*/true));
+  EXPECT_EQ(Storage.bytes("/coarse.pxc").size(), 4u + 120u * 67u + 1u);
+}
+
 TEST(PixelCache, RejectsDecodeBandAboveMemoryCeiling) {
   Storage.reset();
   PixelCache cache;

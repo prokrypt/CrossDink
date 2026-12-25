@@ -3349,32 +3349,37 @@ bool EpubReaderActivity::locateOldClippings() {
 
 void EpubReaderActivity::prefetchImageCaches() {
   auto& job = imageCacheWorker;
-  // The shown page's own job is left for its redraw; a finished prefetch is
-  // joined so the other side can start.
-  if (job.task && ((job.spine == currentSpineIndex && job.pageIndex == section->currentPage) ||
-                   !joinImageCacheWorker(/*cancel=*/false))) {
-    return;
-  }
   if (imagePrefetchAnchorSection != section.get() || imagePrefetchAnchorSpine != currentSpineIndex ||
       imagePrefetchAnchorPage != section->currentPage) {
     imagePrefetchAnchorSection = section.get();
     imagePrefetchAnchorSpine = currentSpineIndex;
     imagePrefetchAnchorPage = section->currentPage;
     imagePrefetchTried = 0;
+    imagePrefetchDetail = shownPageHasImages ? 4 : 0;
+    // The new page's neighbours come first.
+    if (job.task && job.detail) job.cancel.store(true);
+  }
+  // The shown page's own job is left for its redraw; a finished prefetch is
+  // joined so the other side can start.
+  if (job.task && ((!job.detail && job.spine == currentSpineIndex && job.pageIndex == section->currentPage) ||
+                   !joinImageCacheWorker(/*cancel=*/false))) {
+    return;
   }
   // A one-page turn gives the direction. After an open, a jump or a relayout
   // there is none: the next page, then the previous one.
   const bool turned =
       turnFromSpine == currentSpineIndex && turnFromPage == section->currentPage + (lastTurnBackward ? 1 : -1);
-  int steps[2] = {lastTurnBackward ? -1 : 1, 0};
+  int steps[3] = {lastTurnBackward ? -1 : 1, 0, 0};
   if (!turned) {
     steps[0] = 1;
     steps[1] = -1;
   }
-  for (const int step : steps) {
-    const uint8_t bit = step > 0 ? 1 : 2;
+  for (int i = 0; i < 6; ++i) {
+    const bool detail = i >= 3;  // once both sides can be drawn
+    const int step = steps[i % 3];
+    const uint8_t bit = step > 0 ? 1 : step < 0 ? 2 : 4;
     const int target = section->currentPage + step;
-    if (step == 0 || (imagePrefetchTried & bit)) continue;
+    if (detail ? !(imagePrefetchDetail & bit) : step == 0 || (imagePrefetchTried & bit)) continue;
     // Past either end: the neighbouring chapter's first (forward) or last (back) page.
     const bool otherChapter = target < 0 || target >= static_cast<int>(section->pageCount);
     const int spine = otherChapter ? currentSpineIndex + step : currentSpineIndex;
@@ -3384,6 +3389,7 @@ void EpubReaderActivity::prefetchImageCaches() {
       continue;
     }
     imagePrefetchTried |= bit;
+    imagePrefetchDetail &= ~bit;
     // One page read per idle pass; the other side waits for the next one.
     std::unique_ptr<Page> page;
     int pageIndex = target;
@@ -3401,10 +3407,14 @@ void EpubReaderActivity::prefetchImageCaches() {
     } else {
       page = section->loadPage(target);
     }
-    if (!page || !page->hasImagesNeedingDecode()) return;
+    if (!page || !page->hasImages()) return;
+    if (!detail) {
+      imagePrefetchDetail |= bit;
+      if (!page->hasImagesNeedingDecode()) return;
+    }
     const ReaderViewportLayout layout = computeReaderViewportLayout(renderer, automaticPageTurnActive);
-    if (startImageCacheWorker(*page, layout.marginLeft, layout.marginTop, spine, pageIndex)) {
-      LOG_DBG("ERS", "Prefetching image caches for spine %d page %d", spine, pageIndex);
+    if (startImageCacheWorker(*page, layout.marginLeft, layout.marginTop, spine, pageIndex, detail)) {
+      LOG_DBG("ERS", "Prefetching image %s for spine %d page %d", detail ? "detail" : "caches", spine, pageIndex);
     }
     return;
   }
@@ -8109,15 +8119,18 @@ void EpubReaderActivity::waitHomeThumbWorker() {
 
 // Render task or idle loop, RenderLock held.
 bool EpubReaderActivity::startImageCacheWorker(const Page& page, const int marginLeft, const int marginTop,
-                                               const int spine, const int pageIndex) {
+                                               const int spine, const int pageIndex, const bool detail) {
 #if defined(portNUM_PROCESSORS) && portNUM_PROCESSORS > 1
   auto& job = imageCacheWorker;
   if (!job.done || !section || !psramHeapAvailable() || !renderer.hasFrameBuffer()) return false;
+  const auto wanted = [detail](const ImageBlock& block) {
+    return detail ? block.hasCoarseCache() : block.needsDecode();
+  };
   const ImageBlock* first = nullptr;
   for (const auto& element : page.elements) {
     if (element->getTag() != TAG_PageImage) continue;
     const auto& block = static_cast<const PageImage&>(*element).getImageBlock();
-    if (block.needsDecode()) {
+    if (wanted(block)) {
       first = &block;
       break;
     }
@@ -8125,7 +8138,7 @@ bool EpubReaderActivity::startImageCacheWorker(const Page& page, const int margi
   if (!first) return false;
   if (job.task) {
     // Same page drawn again (overlay closed, repeat render): still loading.
-    if (!joinImageCacheWorker(/*cancel=*/false) && job.count > 0 &&
+    if (!job.detail && !joinImageCacheWorker(/*cancel=*/false) && job.count > 0 &&
         job.items[0].block->getImagePath() == first->getImagePath()) {
       job.spine = spine;
       job.pageIndex = pageIndex;
@@ -8143,7 +8156,7 @@ bool EpubReaderActivity::startImageCacheWorker(const Page& page, const int margi
   for (const auto& element : page.elements) {
     if (element->getTag() != TAG_PageImage) continue;
     const auto& block = static_cast<const PageImage&>(*element).getImageBlock();
-    if (!block.needsDecode()) continue;
+    if (!wanted(block)) continue;
     const int x = element->xPos + marginLeft;
     const int y = element->yPos + marginTop;
     if (count == ImageCacheWorker::MAX_IMAGES || x < 0 || y < 0 || x + block.getWidth() > screenWidth ||
@@ -8181,8 +8194,9 @@ bool EpubReaderActivity::startImageCacheWorker(const Page& page, const int margi
   }
   job.renderer->syncOffscreenFrom(renderer, job.frame.get());
   job.renderer->setRenderMode(GfxRenderer::BW);
-  for (uint8_t i = 0; i < count; ++i) job.items[i].block->beginBackgroundCache();
+  for (uint8_t i = 0; i < count; ++i) job.items[i].block->beginBackgroundCache(detail);
   job.count = count;
+  job.detail = detail;
   job.spine = spine;
   job.pageIndex = pageIndex;
   job.cancel.store(false);
@@ -8225,15 +8239,15 @@ void EpubReaderActivity::imageCacheWorkerMain(void* param) {
   };
   for (uint8_t i = 0; i < job.count && !job.cancel.load(); ++i) {
     auto& item = job.items[i];
-    item.result =
-        item.block->buildCacheInBackground(*job.renderer, item.x, item.y, self, extract, seed, load, job.cancel);
+    item.result = item.block->buildCacheInBackground(*job.renderer, item.x, item.y, self, extract, seed, load,
+                                                     job.cancel, job.detail);
   }
   const bool cancelled = job.cancel.load();
   LOG_DBG("ERS", "Image caches %s: %u in %lums, stack left %u", cancelled ? "cancelled" : "done",
           static_cast<unsigned>(job.count), millis() - start,
           static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
-  // Built or failed, the page draws differently now.
-  if (!cancelled) job.redraw.store(true);
+  // Built or failed, the page draws differently now. Detail waits for the next visit: no second refresh.
+  if (!cancelled && !job.detail) job.redraw.store(true);
   powerManager.endBackgroundWork();
   // The activity may be destroyed as soon as this is given.
   xSemaphoreGive(job.done);
@@ -8251,7 +8265,11 @@ bool EpubReaderActivity::joinImageCacheWorker(const bool cancel) {
   // The render that joins draws the result; no second redraw.
   job.redraw.store(false);
   for (uint8_t i = 0; i < job.count; ++i) {
-    if (job.items[i].result == ImageBlock::CacheBuild::Failed) job.items[i].block->rememberFailure();
+    if (job.detail) {
+      if (!cancel && job.items[i].result == ImageBlock::CacheBuild::Built) job.items[i].block->adoptDetailCache();
+    } else if (job.items[i].result == ImageBlock::CacheBuild::Failed) {
+      job.items[i].block->rememberFailure();
+    }
     job.items[i].block.reset();
   }
   job.count = 0;
@@ -8595,6 +8613,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
   // change what the next page should look like.
   clearPrerenderedPage();
   const bool pageHasImages = page->hasImages();
+  if (updatePanel) shownPageHasImages = pageHasImages;
   // Night Mode pictures in gray (knob, off): their grays fill in over the held page, without a full-screen flash.
   // shortcut: off by default, those grays are not calibrated and the picture blinks once when the page is left;
   // default on once tried on a UC8179 panel.
@@ -8743,7 +8762,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     imageCacheWorker.cancel.store(true);
   }
   // A finished background job's caches (or failures) apply to this render.
-  joinImageCacheWorker(/*cancel=*/false);
+  if (!imageCacheWorker.detail) joinImageCacheWorker(/*cancel=*/false);
   bool pageHasImagesNeedingDecode =
       !useKeptPage && !deferImageLoading && pageHasImages && page->hasImagesNeedingDecode();
   // Missing image caches are built off this task; the page shows placeholders

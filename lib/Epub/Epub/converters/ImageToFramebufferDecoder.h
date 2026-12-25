@@ -24,6 +24,8 @@ struct RenderConfig {
   // If set, the decoder reads the image from this in-memory copy (PSRAM) instead of opening imagePath.
   const uint8_t* sourceData = nullptr;
   size_t sourceSize = 0;
+  // Progressive JPEG: decode every scan (seconds) instead of only the first, 1/8 size one.
+  bool allScans = false;
   // If set and turned true, the decode stops at its next output block and fails.
   const std::atomic<bool>* cancel = nullptr;
 };

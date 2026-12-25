@@ -2,7 +2,10 @@
 
 #include "lib/Epub/Epub/blocks/ImageBlock.cpp"
 
-ImageToFramebufferDecoder* ImageDecoderFactory::getDecoder(const std::string&) { return nullptr; }
+namespace {
+ImageToFramebufferDecoder* decoder = nullptr;
+}
+ImageToFramebufferDecoder* ImageDecoderFactory::getDecoder(const std::string&) { return decoder; }
 
 namespace {
 
@@ -212,6 +215,52 @@ TEST_F(RetainedPxcCacheTest, RegeneratingTheSamePathInvalidatesRetainedPixels) {
   EXPECT_NE(renderer.bw, stalePixels);
   EXPECT_EQ(Storage.data("image.pxc").readBytes - bytesBeforeReload,
             4u + static_cast<size_t>((width + 3) / 4) * height);
+}
+
+// Writes seed 0 marked as a progressive JPEG's first scan, or seed 1 for all scans.
+struct ProgressiveDecoder final : ImageToFramebufferDecoder {
+  bool decodeToFramebuffer(const std::string&, GfxRenderer&, const RenderConfig& config) override {
+    auto bytes = cache(config.maxWidth, config.maxHeight, config.allScans ? 1 : 0);
+    if (!config.allScans) bytes.push_back(0);
+    Storage.put(config.cachePath, bytes);
+    return true;
+  }
+  bool getDimensions(const std::string&, ImageDimensions&) const override { return false; }
+  const char* getFormatName() const override { return "test"; }
+};
+
+TEST_F(RetainedPxcCacheTest, DetailReplacesTheFirstScanOnlyWhenAdopted) {
+  constexpr int width = 200;
+  constexpr int height = 120;
+  ProgressiveDecoder progressive;
+  decoder = &progressive;
+  Storage.put("p.jpg", {1});
+  const ImageBlock block("p.jpg", "", width, height);
+  GfxRenderer renderer(800, 480);
+  const std::atomic<bool> cancel{false};
+  const auto build = [&](const bool detail) {
+    block.beginBackgroundCache(detail);
+    return block.buildCacheInBackground(renderer, 0, 0, nullptr, nullptr, nullptr, nullptr, cancel, detail);
+  };
+
+  ASSERT_EQ(build(false), ImageBlock::CacheBuild::Built);
+  EXPECT_FALSE(block.needsDecode());
+  EXPECT_TRUE(block.hasCoarseCache());
+  render(renderer, "p.pxc", width, height);
+  const auto coarse = renderer.bw;
+
+  ASSERT_EQ(build(true), ImageBlock::CacheBuild::Built);
+  EXPECT_FALSE(block.needsDecode());
+  render(renderer, "p.pxc", width, height);
+  EXPECT_EQ(renderer.bw, coarse);
+
+  block.adoptDetailCache();
+  EXPECT_FALSE(block.hasCoarseCache());
+  EXPECT_FALSE(block.needsDecode());
+  render(renderer, "p.pxc", width, height);
+  EXPECT_NE(renderer.bw, coarse);
+  EXPECT_FALSE(Storage.exists("p.pxc.full"));
+  decoder = nullptr;
 }
 
 TEST_F(RetainedPxcCacheTest, ChangedDimensionsBypassThePreviousPathEntry) {

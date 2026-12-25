@@ -5,6 +5,11 @@
 #include <MemoryBudget.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <fstream>
+#include <iterator>
+#include <vector>
+
 class JpegDecoderPolicyTest : public testing::Test {
  protected:
   void SetUp() override {
@@ -128,4 +133,74 @@ TEST_F(JpegDecoderPolicyTest, RejectsWideJpegsOutsideDownsampleLimits) {
   config.maxWidth = 0;
   config.maxHeight = 0;
   expectRejected(4638, 289);  // Full-size decode.
+}
+
+class ProgressiveJpegPolicyTest : public JpegDecoderPolicyTest {
+ protected:
+  void SetUp() override {
+    JpegDecoderPolicyTest::SetUp();
+    fakeheap::internal.free = fakeheap::internal.largest = 256 * 1024;
+    fakeheap::external.free = fakeheap::external.largest = 6 * 1024 * 1024;
+    std::ifstream file(JPEG_FIXTURE_DIR "/luma-420.jpg", std::ios::binary);
+    jpeg.assign(std::istreambuf_iterator<char>(file), {});
+    ASSERT_FALSE(jpeg.empty());
+    Storage.put("image.jpg", jpeg);
+    jpegdec_test::type = JPEG_MODE_PROGRESSIVE;
+    jpegdec_test::width = 24;
+    jpegdec_test::height = 40;
+    config.useExactDimensions = true;
+    config.maxWidth = 24;
+    config.maxHeight = 40;
+  }
+
+  bool decode() { return converter.decodeToFramebuffer("image.jpg", renderer, config); }
+
+  std::vector<uint8_t> jpeg;
+  std::atomic<bool> cancel{false};
+  RenderConfig config{};
+  GfxRenderer renderer;
+  JpegToFramebufferConverter converter;
+};
+
+TEST_F(ProgressiveJpegPolicyTest, DetailJobDecodesEveryScan) {
+  config.cancel = &cancel;
+  config.allScans = true;
+  EXPECT_TRUE(decode());
+  EXPECT_EQ(jpegdec_test::decodeOptions, -1);  // JPEGDEC drew nothing
+  EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
+
+  config.sourceData = jpeg.data();
+  config.sourceSize = jpeg.size();
+  EXPECT_TRUE(decode());
+  EXPECT_EQ(jpegdec_test::decodeOptions, -1);
+}
+
+TEST_F(ProgressiveJpegPolicyTest, EverythingElseStaysOnTheFastDecode) {
+  config.cancel = &cancel;
+  EXPECT_TRUE(decode());
+  EXPECT_EQ(jpegdec_test::decodeOptions, JPEG_SCALE_EIGHTH);
+}
+
+TEST_F(ProgressiveJpegPolicyTest, DamagedFileOrShortMemoryFallsBack) {
+  config.cancel = &cancel;
+  config.allScans = true;
+  Storage.put("image.jpg", {jpeg.begin(), jpeg.begin() + jpeg.size() / 2});
+  EXPECT_TRUE(decode());
+  EXPECT_EQ(jpegdec_test::decodeOptions, JPEG_SCALE_EIGHTH);
+  EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
+
+  Storage.put("image.jpg", jpeg);
+  jpegdec_test::decodeOptions = -1;
+  fakeheap::external.free = 1024 * 1024;
+  EXPECT_TRUE(decode());
+  EXPECT_EQ(jpegdec_test::decodeOptions, JPEG_SCALE_EIGHTH);
+}
+
+TEST_F(ProgressiveJpegPolicyTest, CancelStopsWithoutTheFallback) {
+  config.cancel = &cancel;
+  config.allScans = true;
+  cancel = true;
+  EXPECT_FALSE(decode());
+  EXPECT_EQ(jpegdec_test::decodeOptions, -1);
+  EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
 }

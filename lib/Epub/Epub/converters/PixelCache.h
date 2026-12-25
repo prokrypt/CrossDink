@@ -155,8 +155,9 @@ struct PixelCache {
     return true;
   }
 
-  bool finalize() {
-    if (!ok || !flushThrough(height)) {
+  // coarse: a byte past the last row marks pixels of a progressive JPEG's first scan only.
+  bool finalize(const bool coarse = false) {
+    if (!ok || !flushThrough(height) || (coarse && file.write(zeroRow, 1) != 1)) {
       abort();
       return false;
     }
