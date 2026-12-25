@@ -940,9 +940,9 @@ void ActivityManager::processPendingActivities() {
         mappedInput.setMenuMode(currentActivity->usesMenuButtonOrientation());
         restoredActivityNeedsRender = true;
 
-        // A file-transfer child may have released UI fonts. Restore them for
-        // any parent (including Settings) before its first measurement/redraw.
-        filenameFontSystem.ensureLoaded(renderer);
+        // Reopen a loaded face whose files a child changed. One that file
+        // transfer released loads again when this screen first needs it.
+        filenameFontSystem.refreshIfLoaded(renderer);
 
         if (closedFrontlightPanel) currentActivity->onFrontlightPanelClosed();
 

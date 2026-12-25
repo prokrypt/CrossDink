@@ -394,7 +394,7 @@ bool FileBrowserActivity::bookListReturn(PendingOverlayResume& resume) const {
 void FileBrowserActivity::onEnter() {
   {
     RenderLock lock(*this);
-    filenameFontSystem.ensureLoaded(renderer);
+    filenameFontSystem.refreshIfLoaded(renderer);
   }
 
   Activity::onEnter();

@@ -325,6 +325,10 @@ void GfxRenderer::syncOffscreenFrom(const GfxRenderer& source, uint8_t* buffer) 
   orientation = source.orientation;
   viewableInsets = source.viewableInsets;
   fadingFix = source.fadingFix;
+#if CROSSDINK_SCALABLE_FONTS
+  filenameFontLoader_ = source.filenameFontLoader_;
+  filenameFontOwner_ = source.filenameFontOwner_;
+#endif
   // Fonts copied earlier may have been reloaded or removed since.
   ruledFontCached_ = false;
   for (auto it = fontMap.begin(); it != fontMap.end();) {
@@ -483,34 +487,39 @@ void GfxRenderer::removeFont(const int fontId) {
   sdCardFonts_.erase(fontId);
 }
 
-int GfxRenderer::filenameFontId(const int primaryFontId) const {
-  const auto it = filenameFontMap_.find(primaryFontId);
-  return it == filenameFontMap_.end() ? primaryFontId : it->second;
+void GfxRenderer::prepareFilenameText(const int fontId, const char* text, const EpdFontFamily::Style style,
+                                      const uint32_t cp) const {
+#if CROSSDINK_SCALABLE_FONTS
+  if (filenameFontLoader_) filenameFontLoader_(*filenameFontOwner_, *this, fontId, text, cp, style);
+#else
+  (void)fontId;
+  (void)text;
+  (void)style;
+  (void)cp;
+#endif
 }
 
-bool GfxRenderer::setFilenameFallback(const int primaryFontId, const int compositeFontId, const EpdFont* regular,
-                                      const EpdFont* bold) {
+bool GfxRenderer::setFilenameFallback(const int primaryFontId, const EpdFont* regular, const EpdFont* bold) {
   const auto it = fontMap.find(primaryFontId);
-  if (it == fontMap.end() || !regular || fontMap.count(compositeFontId)) {
-    LOG_ERR("GFX", "Cannot register filename fallback %d", compositeFontId);
+  if (it == fontMap.end() || !regular) {
+    LOG_ERR("GFX", "Cannot register filename fallback for %d", primaryFontId);
     return false;
   }
-  insertFont(compositeFontId, it->second.withFallbackFonts(regular, bold));
-  filenameFontMap_[primaryFontId] = compositeFontId;
-  // Attach to the shared UI family too: every renderer path (including SDK
+  // Attach to the shared UI family: every renderer path (including SDK
   // widgets) then measures and draws the same per-glyph fallback. Reader font
-  // registrations are separate and retain their own glyphs.
+  // registrations are separate and retain their own glyphs. The map itself must
+  // not change here: a worker may be looking up reader fonts in it.
   it->second = it->second.withFallbackFonts(regular, bold);
+  filenameFontIds_.push_back(primaryFontId);
   return true;
 }
 
 void GfxRenderer::clearFilenameFallbacks() {
-  for (const auto& entry : filenameFontMap_) {
-    const auto primary = fontMap.find(entry.first);
+  for (const int id : filenameFontIds_) {
+    const auto primary = fontMap.find(id);
     if (primary != fontMap.end()) primary->second = primary->second.withFallbackFonts(nullptr);
-    removeFont(entry.second);
   }
-  filenameFontMap_.clear();
+  filenameFontIds_.clear();
 }
 
 // Translate logical (x,y) coordinates to physical panel coordinates based on current orientation
@@ -1252,6 +1261,7 @@ int GfxRenderer::getTextWidth(const int fontId, const char* text, const EpdFontF
   }
   std::string visualBuffer;
   const char* textCursor = resolveVisualText(text, visualBuffer, baseDir);
+  prepareFilenameText(fontId, textCursor, style);
   if ((style & EpdFontFamily::SMALL_CAPS) != 0) {
     return getTextAdvanceX(resolvedFontId, textCursor, style);
   }
@@ -1403,12 +1413,15 @@ void GfxRenderer::drawOrMeasureText(const int fontId, const int x, const int y, 
     // text here left those visual glyphs cold and produced replacement diamonds
     // when the SD font's on-demand path was under memory pressure.
     std::string visualBuffer;
-    fontCacheManager_->recordText(resolveVisualText(text, visualBuffer, baseDir), resolvedFontId, style);
+    const char* visual = resolveVisualText(text, visualBuffer, baseDir);
+    prepareFilenameText(fontId, visual, style);
+    fontCacheManager_->recordText(visual, resolvedFontId, style);
     return;
   }
 
   std::string visualBuffer;
   const char* textCursor = resolveVisualText(text, visualBuffer, baseDir);
+  prepareFilenameText(fontId, textCursor, style);
 
   const auto fontIt = fontMap.find(resolvedFontId);
   if (fontIt == fontMap.end()) {
@@ -3086,6 +3099,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFo
   // right margin.
   std::string visual;
   text = resolveVisualText(text, visual, BidiUtils::BidiBaseDir::AUTO);
+  prepareFilenameText(fontId, text, style);
 
   // Advance table fast-path for SD card fonts during layout.
   // Only positive kerning is needed to stop words drawing wider than their slots.
@@ -3266,6 +3280,7 @@ bool GfxRenderer::getCodepointMetrics(const int fontId, const uint32_t cp, const
 #if CROSSDINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
+  prepareFilenameText(fontId, nullptr, style, cp);
   const auto fontIt = fontMap.find(fontId);
   if (fontIt == fontMap.end()) return false;
   const auto sd = sdCardFonts_.find(fontId);
@@ -3286,6 +3301,7 @@ bool GfxRenderer::getCodepointMetrics(const int fontId, const uint32_t cp, const
 int GfxRenderer::drawScaledCodepoint(const int fontId, const uint32_t cp, const EpdFontFamily::Style style, const int x,
                                      const int baselineY, const int scale256, const bool pixelState) const {
   if (scale256 <= 0 || scale256 > 4096) return 0;
+  prepareFilenameText(fontId, nullptr, style, cp);
   if (fontCacheManager_ && fontCacheManager_->isScanning()) {
     char utf8[5] = {};
     utf8AppendCodepoint(utf8, cp);
@@ -3391,6 +3407,7 @@ void GfxRenderer::drawTextRotated90CW(const int fontId, const int x, const int y
     return;
   }
 
+  prepareFilenameText(fontId, text, style);
   const int resolvedFontId = fontId;
   const auto fontIt = fontMap.find(resolvedFontId);
   if (fontIt == fontMap.end()) {

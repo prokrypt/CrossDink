@@ -25,6 +25,10 @@ class FilenameFontSystem {
   FontLoadError lastError() const { return lastError_; }
 #endif
   static constexpr const char* FONT_DIR = "/.crossdink/languages/fonts";
+  // The first UI character the built-in fonts lack loads the chosen family, once.
+  void enableOnDemand(GfxRenderer& renderer);
+  // On entering a screen: reopens a loaded family whose files changed. An unused one stays unloaded.
+  void refreshIfLoaded(GfxRenderer& renderer);
   bool ensureLoaded(GfxRenderer& renderer);
   void release(GfxRenderer& renderer);
   // File-transfer screens can replace fonts or hand the SD card to the host.
@@ -33,7 +37,6 @@ class FilenameFontSystem {
   void resume();
   void invalidate() { dirty_.store(true, std::memory_order_release); }
   void invalidateForPath(const char* path);
-  uint32_t fingerprint() const;
 
  private:
   std::atomic<bool> dirty_{true};
