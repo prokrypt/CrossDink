@@ -9,10 +9,12 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 #include "Epub/BookMetadataCache.h"
+#include "Epub/EpubBodyTextSize.h"
 #include "Epub/css/CssParser.h"
 #include "Epub/image/PxcV2.h"
 
@@ -116,6 +118,11 @@ class Epub {
   bool xLocationsLoaded = false;
   OpenFailure lastLoadFailure = OpenFailure::None;
   bool sourceSpineMapDeclared = false;
+  std::atomic<bool> bodyTextMeasured_{false};
+  std::array<uint16_t, EpubBodyTextSize::LOOKUPS> bodyTextScales_{256, 256};
+  void measureBodyTextScales();
+  bool sampleBodyText(int spineIndex, size_t sampleBytes, EpubBodyTextSize& size, bool& reachedEnd) const;
+  bool optimizerChoseBodyTextSize();
   enum class CssParseStatus : uint8_t {
     Failed,
     Partial,
@@ -132,6 +139,7 @@ class Epub {
   CssParseStatus parseCssFiles(bool forceRebuild = false, bool preserveExistingPartialOnFailure = false) const;
   void discoverCssFilesFromZip(ZipFile* sharedZip = nullptr);
   void releaseCssFileList();
+  std::unique_ptr<CssParser> loadLinkedCss(std::vector<std::string> sheets) const;
   bool parseChapterSheet(CssParser& parser, const std::string& cssPath, const std::string& tmpPath) const;
   void recordBookPath() const;
 
@@ -288,6 +296,11 @@ class Epub {
   // chapter or its rules cannot be read or stored.
   std::unique_ptr<CssParser> loadChapterCss(const std::string& htmlPath, const std::string& chapterHref,
                                             HtmlInflateStream* stream = nullptr) const;
+  // The same for the start of a chapter held in memory.
+  std::unique_ptr<CssParser> loadSampleCss(std::string_view html, const std::string& chapterHref) const;
+  // Size most of the book's prose is styled at (see EpubBodyTextSize), 256 when there is nothing to
+  // correct. The first call reads the answer from the book's cache, or measures the book once ever.
+  uint16_t bodyTextScale(EpubRenderMode mode);
   // Load or build the CSS rule cache on demand when the reader enables
   // publisher styles after opening a book with CSS loading skipped.
   bool ensureCssCache();

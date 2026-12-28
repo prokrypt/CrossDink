@@ -1155,6 +1155,27 @@ Binary layout:
 - `[41-68]` `dayOfWeekSeconds[7]` (`uint32_t` LE each)
 - `[69-72]` `estimatedTimeLeftSeconds` (`uint32_t` LE, `0` means unavailable)
 
+## `body_text.bin`
+
+The size most of a book's prose is styled at. It is measured once per book, when the
+first chapter is laid out, from the start of up to three chapters near the middle.
+Protected books and readers without PSRAM are not measured. 12 bytes, little-endian:
+
+- `u32` magic `0x42545300` (the low byte is the record version)
+- `u32` CSS cache version
+- `u16` size for CrossDink Default mode
+- `u16` size for Balanced mode, which ignores some CSS rules
+
+The low 15 bits of a size are 1-2048, where 256 is the reader's own size. The high bit
+marks a book whose `html` size is smaller than that. Layout divides the book's sizes by
+this one, so the main text gets the size chosen in the reader and headings and notes
+keep their proportions. Both sizes are 256 when no size is used for most of the prose,
+when measuring failed, or when the optimizer manifest holds a boolean
+`features.normalizeBodyFontSize`, on or off.
+
+Any change that measures a different size must raise the record version together with
+the section version: chapter layouts do not name the size they were built for.
+
 ## SD bitmap content-size identity
 
 SD `.cpfont` families with optional EPUB sizes include content-layout revision `2`
@@ -1173,6 +1194,10 @@ retired sentinels. The forced-indent `bool` is now a `u8` with the whole Paragra
 Indentation choice (0 Book's Style, 1 Auto, 2-7 zero to five spaces). All sections
 rebuild once, because Extra Paragraph Spacing no longer hides the book's own indents
 and the line after a `<br>` starts at the margin.
+
+With Embedded Style on and outside Light mode, text is also laid out relative to the
+book's main text size from `body_text.bin`. That size is not in the header, because it
+never changes for a book within one section version.
 
 ### Version 114
 
