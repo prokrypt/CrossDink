@@ -1714,6 +1714,20 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
     return false;
   }
 
+  // A reset can cut the write short, and an existing cover is never made again.
+  const std::string coverPath = getCoverBmpPath(cropped, imageLevels);
+  const std::string tmpPath = coverPath + ".tmp";
+  // The converters write row by row without checking; the write buffer makes
+  // those writes few and reports a failed one (a full card) at close.
+  constexpr size_t COVER_WRITE_BUFFER_BYTES = 4096;
+  const auto publish = [&](FsFile& source, FsFile& coverBmp, const bool converted) {
+    source.close();
+    if (coverBmp.close() && converted && Storage.rename(tmpPath.c_str(), coverPath.c_str())) return true;
+    LOG_ERR("EBP", "Failed to generate BMP from cover image");
+    Storage.remove(tmpPath.c_str());
+    return false;
+  };
+
   if (FsHelpers::hasJpgExtension(coverImageHref)) {
     std::string coverJpgPath;
     if (!ensureCachedCoverImage(coverImageHref, coverJpgPath)) {
@@ -1726,21 +1740,14 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
     }
 
     FsFile coverBmp;
-    if (!Storage.openFileForWrite("EBP", getCoverBmpPath(cropped, imageLevels), coverBmp)) {
+    if (!Storage.openFileForWrite("EBP", tmpPath, coverBmp)) {
       coverJpg.close();
       return false;
     }
+    coverBmp.enableWriteBuffer(COVER_WRITE_BUFFER_BYTES);
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover JPG decode");
-    const bool success = JpegToBmpConverter::jpegFileToBmpStream(coverJpg, coverBmp, cropped, imageLevels);
-    // Explicitly close() files before leaving the converter path.
-    coverJpg.close();
-    coverBmp.close();
-
-    if (!success) {
-      LOG_ERR("EBP", "Failed to generate BMP from cover image");
-      Storage.remove(getCoverBmpPath(cropped, imageLevels).c_str());
-    }
-    return success;
+    return publish(coverJpg, coverBmp,
+                   JpegToBmpConverter::jpegFileToBmpStream(coverJpg, coverBmp, cropped, imageLevels));
   }
 
   if (FsHelpers::hasPngExtension(coverImageHref)) {
@@ -1755,21 +1762,13 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
     }
 
     FsFile coverBmp;
-    if (!Storage.openFileForWrite("EBP", getCoverBmpPath(cropped, imageLevels), coverBmp)) {
+    if (!Storage.openFileForWrite("EBP", tmpPath, coverBmp)) {
       coverPng.close();
       return false;
     }
+    coverBmp.enableWriteBuffer(COVER_WRITE_BUFFER_BYTES);
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover PNG decode");
-    const bool success = PngToBmpConverter::pngFileToBmpStream(coverPng, coverBmp, cropped, imageLevels);
-    // Explicitly close() files before leaving the converter path.
-    coverPng.close();
-    coverBmp.close();
-
-    if (!success) {
-      LOG_ERR("EBP", "Failed to generate BMP from PNG cover image");
-      Storage.remove(getCoverBmpPath(cropped, imageLevels).c_str());
-    }
-    return success;
+    return publish(coverPng, coverBmp, PngToBmpConverter::pngFileToBmpStream(coverPng, coverBmp, cropped, imageLevels));
   }
 
   if (FsHelpers::hasGifExtension(coverImageHref)) {
@@ -1784,20 +1783,13 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
     }
 
     FsFile coverBmp;
-    if (!Storage.openFileForWrite("EBP", getCoverBmpPath(cropped, imageLevels), coverBmp)) {
+    if (!Storage.openFileForWrite("EBP", tmpPath, coverBmp)) {
       coverGif.close();
       return false;
     }
+    coverBmp.enableWriteBuffer(COVER_WRITE_BUFFER_BYTES);
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover GIF decode");
-    const bool success = GifToBmpConverter::gifFileToBmpStream(coverGif, coverBmp, cropped, imageLevels);
-    coverGif.close();
-    coverBmp.close();
-
-    if (!success) {
-      LOG_ERR("EBP", "Failed to generate BMP from GIF cover image");
-      Storage.remove(getCoverBmpPath(cropped, imageLevels).c_str());
-    }
-    return success;
+    return publish(coverGif, coverBmp, GifToBmpConverter::gifFileToBmpStream(coverGif, coverBmp, cropped, imageLevels));
   }
 
   LOG_ERR("EBP", "Cover image is not a supported format, skipping");

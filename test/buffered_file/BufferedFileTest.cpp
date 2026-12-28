@@ -124,6 +124,20 @@ TEST(BufferedFile, ShortDeviceReadsAreAssembledUntilRequestIsSatisfied) {
   EXPECT_EQ(reader.position(), 5U);
 }
 
+TEST(BufferedFile, SmallWritesLeaveInFullBuffers) {
+  HalFile file;
+  BufferedFileWriter writer(file, 8);
+  for (int i = 0; i < 6; ++i) writer.write("abc", 3);
+  EXPECT_EQ(file.writes, 2U);
+  EXPECT_EQ(file.bytes.size(), 16U);
+  writer.write("0123456789abcdefghijk", 21);
+  // Tops up the buffer, then sends the whole blocks in one transfer.
+  EXPECT_EQ(file.writes, 4U);
+  EXPECT_EQ(file.bytes.size(), 32U);
+  ASSERT_TRUE(writer.flush());
+  EXPECT_EQ(std::string(file.bytes.begin(), file.bytes.end()), "abcabcabcabcabcabc0123456789abcdefghijk");
+}
+
 TEST(BufferedFile, BufferedSerializationMatchesExistingWireFormat) {
   HalFile file;
   {

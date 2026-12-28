@@ -1143,6 +1143,7 @@ bool TxtReaderActivity::saveProgress(const int page, const bool hold) {
   if (!txt || resumeFailed) {  // never over a saved position that could not be reached
     return false;
   }
+  if (progressSaveDebouncer.preservesFallback(static_cast<uint32_t>(page))) return true;
   // 6-byte format: page(2 bytes LE) + file offset(4 bytes LE)
   // The offset lets drawCurrentPageToBuffer render without requiring index.bin.
   const uint32_t offset = pageFileOffset(page);
@@ -1195,8 +1196,14 @@ bool TxtReaderActivity::flushQueuedProgress(const bool hold) {
 
 void TxtReaderActivity::loadProgress() {
   uint8_t data[6]{};
-  const int bytes = HeldWrites::readFile("TRS", txt->getCachePath() + "/progress.bin", data, sizeof(data));
-  if (bytes >= 2) currentPage = data[0] | (data[1] << 8);
+  const std::string path = txt->getCachePath() + "/progress.bin";
+  const int bytes = HeldWrites::readFile("TRS", path, data, sizeof(data));
+  if (bytes >= 2) {
+    currentPage = data[0] | (data[1] << 8);
+  } else if (Storage.exists(path.c_str())) {
+    progressSaveDebouncer.protectFallback(static_cast<uint32_t>(currentPage));
+    LOG_ERR("TRS", "Saved page unreadable; keeping its file until the reader moves");
+  }
   // The byte offset outlives a layout change; the page number does not.
   const uint32_t offset = static_cast<uint32_t>(data[2]) | (static_cast<uint32_t>(data[3]) << 8) |
                           (static_cast<uint32_t>(data[4]) << 16) | (static_cast<uint32_t>(data[5]) << 24);

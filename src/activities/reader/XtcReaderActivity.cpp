@@ -1536,6 +1536,7 @@ bool XtcReaderActivity::saveProgress(const uint32_t page, const bool hold) {
   if (!xtc) {
     return false;
   }
+  if (progressSaveDebouncer.preservesFallback(page)) return true;
   uint8_t data[4];
   data[0] = page & 0xFF;
   data[1] = (page >> 8) & 0xFF;
@@ -1612,13 +1613,17 @@ bool XtcReaderActivity::flushQueuedProgress(const bool hold) {
 
 void XtcReaderActivity::loadProgress() {
   uint8_t data[4];
-  if (HeldWrites::readFile("XTR", xtc->getCachePath() + "/progress.bin", data, sizeof(data)) == 4) {
+  const std::string path = xtc->getCachePath() + "/progress.bin";
+  if (HeldWrites::readFile("XTR", path, data, sizeof(data)) == 4) {
     currentPage = data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24);
 
     // Validate page number
     if (currentPage >= xtc->getPageCount()) {
       currentPage = 0;
     }
+  } else if (Storage.exists(path.c_str())) {
+    progressSaveDebouncer.protectFallback(currentPage);
+    LOG_ERR("XTR", "Saved page unreadable; keeping its file until the reader moves");
   }
 }
 
