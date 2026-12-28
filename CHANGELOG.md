@@ -282,6 +282,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - With a **UI Fallback Font** chosen, the reader starts without loading it. The font loads the first time a title or file name needs a character the built-in fonts lack, so that first list or screen can pause once.
 - Pages with bold, italic or several fonts draw and lay out faster. Scalable fonts now keep more letter pairs and letter shapes ready, and the built-in fonts load without being checked byte by byte.
 - Version 1.7.0. Release bins for the X4 Pro, X4 Classic and Sticky come from this repository's [releases page](https://github.com/prokrypt/CrossDink/releases); a reader on 1.6.0 gets them with Settings > System > Check for Updates. The X4 Classic and Sticky builds are untested on real devices.
+- **Paragraph Indentation** replaces Force Paragraph Indents for EPUBs: Book's Style, Auto (adds missing indents, as the old setting did) or 0 to 5 spaces, for all books or one book. Extra Paragraph Spacing no longer hides the book's own indents; choose 0 to start every paragraph at the margin. Books lay out again once after the update.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
