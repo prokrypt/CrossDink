@@ -89,6 +89,7 @@ class ActivityManager {
   std::unique_ptr<Activity> pendingActivity;
   enum class PendingAction { None, Push, Pop, Replace };
   PendingAction pendingAction = PendingAction::None;
+  bool crashReportShown = false;  // the next Home is the built-in one, whatever the Home launcher
   // Set when an overlay is closed specifically to hand control back to the
   // reader's menu. It must wait until the reader is current again.
   int16_t pendingReaderMenuAction = -1;
@@ -238,7 +239,7 @@ class ActivityManager {
   void goToFullScreenMessage(StrId title, StrId message);
   void goToCrashReport();
   void goHome(HomeMenuItem initialMenuItem = HomeMenuItem::NONE,
-              HalDisplay::RefreshMode initialRefreshMode = HalDisplay::FAST_REFRESH);
+              HalDisplay::RefreshMode initialRefreshMode = HalDisplay::FAST_REFRESH, bool builtIn = false);
 
   // This will move current activity to stack instead of deleting it
   void pushActivity(std::unique_ptr<Activity>&& activity);

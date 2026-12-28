@@ -41,7 +41,7 @@ bool meetsRequirements(JsonVariantConst value) {
 }
 }  // namespace
 
-bool isInstalledDessenApp(const std::string& path) {
+bool isInstalledDessenApp(const std::string& path, const bool requireHome) {
   if (!dessenpath::canonical(path) || !path.ends_with(APP_FILE) || !regularAppFile(path)) return false;
   const std::string directory = path.substr(0, path.size() - APP_FILE.size());
   const std::string name = directory.substr(directory.rfind('/') + 1);
@@ -50,9 +50,19 @@ bool isInstalledDessenApp(const std::string& path) {
   if (!Storage.readFileToString("HOME", directory + "/manifest.json", MAX_MANIFEST_SIZE, raw)) return false;
   JsonDocument filter;
   filter["requires"] = true;
+  filter["home"] = true;
   JsonDocument doc;
   return deserializeJson(doc, raw, DeserializationOption::Filter(filter)) == DeserializationError::Ok &&
-         meetsRequirements(doc["requires"]);
+         meetsRequirements(doc["requires"]) && (!requireHome || doc["home"] == true);
+}
+
+std::vector<HomeApp> scanHomeApps() {
+  std::vector<HomeApp> apps;
+  for (const PluginLocations::Entry& plugin : PluginLocations::scanPlugins()) {
+    const std::string appPath = plugin.dir + "/app.bin";
+    if (plugin.hasManifest && isInstalledDessenApp(appPath, true)) apps.push_back({plugin.name, appPath});
+  }
+  return apps;
 }
 
 #endif  // CROSSPOINT_DESSEN_APPS

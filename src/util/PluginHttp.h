@@ -78,8 +78,11 @@ bool validHeaders(const Headers& headers);
 // (repeated handshakes permanently fragment the heap); pass nullptr to use a
 // per-call stack client.
 
+constexpr int RESPONSE_TOO_BIG = -2;
+
 // Collects one checked DRAM buffer, capped at maxResponse. Returns HTTP status
-// (including OAuth polling's 4xx bodies), or -1 on OOM, truncation, or transport failure.
+// (including OAuth polling's 4xx bodies), RESPONSE_TOO_BIG past maxResponse,
+// or -1 on OOM, truncation, or transport failure.
 // responseHeaders (optional) receives the response headers in receive order,
 // duplicates kept. shouldAbort (optional) is polled in every wait loop.
 int request(freeink::SecureHttpClient* session, const std::string& url, const std::string& method,

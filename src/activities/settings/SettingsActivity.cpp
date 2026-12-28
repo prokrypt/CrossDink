@@ -65,6 +65,7 @@
 #include "util/BuildInfo.h"
 #include "util/DictionaryRegistry.h"
 #include "util/FrontlightSchedule.h"
+#include "util/HomeApps.h"
 
 namespace fui = freeink::ui;
 
@@ -369,6 +370,10 @@ void SettingsActivity::rebuildSettingsLists() {
   const auto allSettings = getSettingsList(needsFonts ? &sdFontSystem.registry() : nullptr, &dictionaryRegistry);
   displaySettings = buildGroupedDisplaySettingsList(allSettings);
   addThemePackSetting();
+#if CROSSPOINT_DESSEN_APPS
+  if (SETTINGS.pluginsEnabled)
+    displaySettings.push_back(SettingInfo::Action(StrId::STR_HOME_LAUNCHER, SettingAction::HomeLauncher));
+#endif
 #ifndef SIMULATOR
   if (BoardConfig::isX4Pro() || CROSSDINK_APP_DEVICE_X4CLASSIC) {
     displaySettings.erase(
@@ -1682,6 +1687,26 @@ void SettingsActivity::toggleCurrentSetting() {
         requestUpdate();
         return;
       }
+#if CROSSPOINT_DESSEN_APPS
+      case SettingAction::HomeLauncher: {
+        auto apps = scanHomeApps();
+        std::vector<std::string> options{tr(STR_DEFAULT_VALUE)};
+        options.reserve(apps.size() + 1);
+        int current = 0;
+        for (const HomeApp& homeApp : apps) {
+          if (homeApp.appPath == SETTINGS.customHomeApp) current = static_cast<int>(options.size());
+          options.push_back(homeApp.name);
+        }
+        optionPopup.show(StrId::STR_HOME_LAUNCHER, options, current, [apps = std::move(apps)](const int idx) {
+          const std::string path = idx > 0 ? apps[idx - 1].appPath : std::string();
+          if (path.size() >= sizeof(SETTINGS.customHomeApp)) return;
+          strcpy(SETTINGS.customHomeApp, path.c_str());
+          SETTINGS.saveToFile();
+        });
+        requestUpdate();
+        return;
+      }
+#endif
       case SettingAction::OPDSBrowser:
         startActivityForResult(std::make_unique<OpdsServerListActivity>(renderer, mappedInput), resultHandler);
         break;
@@ -1930,6 +1955,13 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) {
     const std::string& folder = APP_STATE.chargePreparationFolder;
     if (folder.empty()) return tr(STR_STATE_OFF);
     return folder == "/" ? folder : folder.substr(folder.rfind('/') + 1);
+  }
+  if (setting.action == SettingAction::HomeLauncher) {
+    // <plugin root>/<folder>/app.bin
+    const std::string path = SETTINGS.customHomeApp;
+    if (path.empty()) return tr(STR_DEFAULT_VALUE);
+    const std::string folder = path.substr(0, path.rfind('/'));
+    return folder.substr(folder.rfind('/') + 1);
   }
   if (setting.action == SettingAction::Plugins) return SETTINGS.pluginsEnabled ? tr(STR_ENABLED) : tr(STR_DISABLED);
   if (isPageGestureSettingDisabled(setting)) return tr(STR_DISABLED);

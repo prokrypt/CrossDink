@@ -19,6 +19,7 @@
 #include <Xtc.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -50,6 +51,8 @@
 #include "network/UsbDriveActivity.h"
 #include "network/WifiBackgroundJoin.h"
 #include "platform/InputTask.h"
+#include "platform/PendingFirmwareBoot.h"
+#include "plugins/DessenAppActivity.h"
 #include "reader/BookReadingStats.h"
 #include "reader/BookStatsActivity.h"
 #include "reader/BookStatsTracking.h"
@@ -64,6 +67,7 @@
 #include "util/BugReport.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
+#include "util/HomeApps.h"
 #include "util/SwipeAdjustment.h"
 #include "util/TransferLightPulse.h"
 #include "util/TwoFingerSwipe.h"
@@ -1507,7 +1511,8 @@ void ActivityManager::goToFullScreenMessage(StrId title, StrId message) {
   replaceActivity(std::make_unique<FullScreenMessageActivity>(renderer, mappedInput, title, message));
 }
 
-void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::RefreshMode initialRefreshMode) {
+void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::RefreshMode initialRefreshMode,
+                             const bool builtIn) {
   std::string initialBookPath;
   if (returningHomeThroughSettings) {
     initialBookPath = std::move(preferredHomeBookPath);
@@ -1533,10 +1538,28 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::Ref
       initialMenuItem = HomeMenuItem::SETTINGS_MENU;
     }
   }
+#if CROSSPOINT_DESSEN_APPS
+  // The built-in Home follows a crash, and shows that a new firmware works.
+  const bool afterCrash = std::exchange(crashReportShown, false);
+  if (!builtIn && SETTINGS.customHomeApp[0] && SETTINGS.pluginsEnabled && !afterCrash &&
+      !pending_firmware_boot::pending() && isInstalledDessenApp(SETTINGS.customHomeApp, true)) {
+    if (auto launcher = makeUniqueNoThrow<DessenAppActivity>(renderer, mappedInput, SETTINGS.customHomeApp, true,
+                                                             initialRefreshMode)) {
+      replaceActivity(std::move(launcher));
+      return;
+    }
+    LOG_ERR("ACT", "OOM: Home launcher");
+  }
+#else
+  (void)builtIn;
+#endif
   replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInput, initialMenuItem, initialRefreshMode,
                                                  std::move(initialBookPath)));
 }
-void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }
+void ActivityManager::goToCrashReport() {
+  crashReportShown = true;
+  replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput));
+}
 
 void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
   if (pendingActivity) {

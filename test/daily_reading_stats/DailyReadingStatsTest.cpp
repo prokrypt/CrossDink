@@ -726,3 +726,20 @@ TEST_F(DailyReading, CleanupRequiresAcknowledgmentsToCoverBothCopies) {
   EXPECT_TRUE(Storage.exists(monthFile("2026-08", 'a').c_str()));
   EXPECT_TRUE(Storage.exists(monthFile("2026-08", 'b').c_str()));
 }
+TEST_F(DailyReading, RangeSpansMonthsAndIncludesUnsavedTime) {
+  const uint32_t today = dateDay(2024, 3);  // the 1st or later of a month after a leap February
+  ASSERT_TRUE(write(today - 28, {80, 0}));
+  ASSERT_TRUE(write(today - 27, {257, 0}));
+  ASSERT_TRUE(write(today - 1, {7200, 0}));
+  ASSERT_TRUE(record(today, 42));
+  uint32_t seconds[28];
+  ASSERT_TRUE(secondsForRange(today - 27, seconds, 28));
+  for (uint32_t i = 0; i < 28; i++) {
+    uint32_t expected = 0;
+    ASSERT_TRUE(secondsFor(today - 27 + i, expected));
+    EXPECT_EQ(seconds[i], expected) << i;
+  }
+  EXPECT_EQ(seconds[0], 257u);
+  EXPECT_EQ(seconds[26], 7200u);
+  EXPECT_EQ(seconds[27], 42u);
+}

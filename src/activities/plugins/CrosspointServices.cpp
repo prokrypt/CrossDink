@@ -7,6 +7,7 @@
 #include <Crypto.h>  // freeink::content::Crypto, RsaKeyPairDer
 #include <DeviceSecret.h>
 #include <DownloadFileSwap.h>
+#include <Epub.h>
 #include <FreeInkUICore.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -17,10 +18,12 @@
 #include <JpegToBmpConverter.h>
 #include <LibraryBuilder.h>
 #include <LibraryFileTypes.h>
+#include <LibraryIndexFile.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <PngToBmpConverter.h>
 #include <TrustedTime.h>
+#include <Utf8.h>
 #include <WiFi.h>
 #include <WolfsslCrypto.h>
 #include <sdk/dessen_abi.h>
@@ -28,15 +31,20 @@
 #include <time.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <iterator>
 #include <string_view>
 #include <utility>
 
 #include "MappedInputManager.h"
+#include "RecentBooksStore.h"
+#include "activities/home/RecentBookProgress.h"
 #include "activities/reader/KOSyncAuto.h"
 #include "components/UITheme.h"
+#include "components/icons/cover.h"
 #include "network/HttpDownloader.h"
 #include "network/WifiBackgroundJoin.h"
 #include "network/WifiUtils.h"
@@ -96,7 +104,95 @@ bool publishPart(const std::string& path, const bool complete) {
   Storage.remove((path + ".part").c_str());
   return false;
 }
+
+// Appends "path\ttitle\tauthor\tpercent\n" at out + used. False when it does not fit.
+bool appendShelfRow(char* out, const uint32_t cap, uint32_t& used, const std::string& path, const std::string& title,
+                    const std::string& author, const int percent) {
+  constexpr size_t TEXT_MAX = 200;  // what Dessen's text calls accept
+  char number[8];
+  const int digits = snprintf(number, sizeof number, "\t%d\n", percent);
+  const auto text = [](const std::string& field) {
+    if (field.size() <= TEXT_MAX) return std::string_view(field);
+    return std::string_view(field).substr(0, utf8SafeTruncateBuffer(field.data(), TEXT_MAX));
+  };
+  const std::string_view titleText = text(title), authorText = text(author);
+  if (path.size() + titleText.size() + authorText.size() + 2 + digits > cap - used) return false;
+  char* pos = std::copy(path.begin(), path.end(), out + used);
+  for (const std::string_view field : {titleText, authorText}) {
+    *pos++ = '\t';
+    pos = std::transform(field.begin(), field.end(), pos,
+                         [](const char c) { return static_cast<uint8_t>(c) < 0x20 || c == 0x7f ? ' ' : c; });
+  }
+  pos = std::copy(number, number + digits, pos);
+  used = static_cast<uint32_t>(pos - out);
+  return true;
+}
+
+// bookCover's bitmap header: u16 width, u16 height, then w x h bits set to white.
+// Returns its size, or an error when it does not fit.
+int startCover(uint8_t* out, const uint32_t cap, const int w, const int h) {
+  const uint32_t size = 4 + static_cast<uint32_t>((w + 7) / 8 * h);
+  if (size > cap) return DSN_ERR_TOO_BIG;
+  const uint8_t header[4] = {static_cast<uint8_t>(w), static_cast<uint8_t>(w >> 8), static_cast<uint8_t>(h),
+                             static_cast<uint8_t>(h >> 8)};
+  memcpy(out, header, sizeof header);
+  memset(out + 4, 0, size - 4);
+  return static_cast<int>(size);
+}
+
+// The firmware's fallback cover: a white band with the book icon over a black body.
+int placeholderCover(uint8_t* out, const uint32_t cap, const int h) {
+  constexpr int ICON = 32;
+  const int w = h * 3 / 5, stride = (w + 7) / 8, top = h / 3;
+  const int size = startCover(out, cap, w, h);
+  if (size < 0) return size;
+  uint8_t* const bits = out + 4;
+  const auto ink = [bits, stride](const int x, const int y) { bits[y * stride + x / 8] |= 0x80 >> (x % 8); };
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++)
+      if (y >= top || y == 0 || y == h - 1 || x == 0 || x == w - 1) ink(x, y);
+  if (w < ICON + 4 || top < ICON + 4) return size;
+  for (int y = 0; y < ICON; y++)
+    for (int x = 0; x < ICON; x++)
+      if (!(CoverIcon[y * (ICON / 8) + x / 8] & (0x80 >> (x % 8)))) ink((w - ICON) / 2 + x, (top - ICON) / 2 + y);
+  return size;
+}
 }  // namespace
+
+// recentShelf's rows, read once per app launch: the opened books, then the
+// Library's newest first without those.
+struct CrosspointServices::Shelf {
+  std::vector<RecentBook> opened;
+  library::LibraryIndexFile index;
+  std::vector<uint16_t> hidden;  // newest-first Library rows of the opened books, ascending
+
+  bool load(const std::string& appDir) {
+    const auto& stored = RECENT_BOOKS.getBooks();
+    opened.reserve(stored.size());
+    hidden.reserve(stored.size());
+    std::copy_if(stored.begin(), stored.end(), std::back_inserter(opened), [&appDir](const RecentBook& book) {
+      return dessenpath::allowed(book.path.c_str(), appDir, false, DSN_BOOK_PATH_MAX) &&
+             !RecentBooksStore::isMissing(book);
+    });
+    if (!index.open(library::libraryIndexPath())) return !Storage.exists(library::libraryIndexPath());
+    index.loadIntoMemory();  // else it reads from the card
+    constexpr size_t BATCH = 8;
+    for (size_t first = 0; first < opened.size(); first += BATCH) {
+      const size_t count = std::min(BATCH, opened.size() - first);
+      library::BookIdentity books[BATCH];
+      uint16_t rows[BATCH];
+      for (size_t i = 0; i < count; i++) {
+        const std::string& path = opened[first + i].path;
+        books[i] = {library::clixPathHash(path.data(), path.size()), 0};
+      }
+      if (!index.recentRowsFor(books, count, rows)) return false;
+      for (size_t i = 0; i < count; i++)
+        if (rows[i] < index.bookCount()) hidden.push_back(index.bookCount() - 1 - rows[i]);
+    }
+    std::sort(hidden.begin(), hidden.end());
+    return true;
+  }
+};
 
 CrosspointServices::CrosspointServices(std::string appName, std::string appDir, GfxRenderer& renderer,
                                        MappedInputManager& input)
@@ -163,6 +259,7 @@ int CrosspointServices::locale(char* out, uint32_t cap) {
   const size_t n = strlen(code);
   if (n + 1 > cap) return DSN_ERR_TOO_BIG;
   memcpy(out, code, n + 1);
+  for (char* c = out; *c && *c != '-'; c++) *c = static_cast<char>(tolower(*c));  // "EN" is "en" to an app
   return static_cast<int>(n);
 }
 
@@ -170,6 +267,7 @@ int CrosspointServices::locale(char* out, uint32_t cap) {
 // The binding checks the basic path grammar; every path also passes the FAT and
 // protected-path policy before it reaches storage.
 int CrosspointServices::fsRead(const char* path, uint8_t* out, uint32_t cap) {
+  if (strcmp(path, DessenReadingStats::PATH) == 0) return readingStats_.read(out, cap);
   if (!dessenpath::allowed(path, appDir_, false)) return DSN_ERR_DENIED;
   HalFile f;
   if (!Storage.openFileForReadIfPresent("DSN", path, f)) return DSN_ERR_IO;
@@ -275,6 +373,97 @@ int CrosspointServices::imageConvert(const char* src, const char* dest, uint32_t
   in.close();
   const bool closed = out.close();
   return publishPart(target, ok && closed) ? 0 : DSN_ERR_FORMAT;
+}
+
+// ---- launcher / home ----
+int CrosspointServices::recents(char* out, uint32_t cap) {
+  uint32_t used = 0;
+  for (const RecentBook& book : RECENT_BOOKS.getBooks()) {
+    if (!dessenpath::allowed(book.path.c_str(), appDir_, false, DSN_BOOK_PATH_MAX)) continue;
+    const int percent = static_cast<int>(RecentBookProgress::loadCachedEpubPercent(book));
+    if (!appendShelfRow(out, cap, used, book.path, book.title, book.author, percent)) return DSN_ERR_TOO_BIG;
+  }
+  return static_cast<int>(used);
+}
+
+int CrosspointServices::recentShelf(uint32_t first, uint32_t count, char* out, uint32_t cap) {
+  if (count > DSN_SHELF_PAGE_MAX) return DSN_ERR_INVALID;
+  if (!shelf_) {
+    auto shelf = makeUniqueNoThrow<Shelf>();
+    if (!shelf || !shelf->load(appDir_)) return DSN_ERR_IO;
+    shelf_ = std::move(shelf);
+  }
+  uint32_t used = 0;
+  for (; count && first < shelf_->opened.size(); first++, count--) {
+    const RecentBook& book = shelf_->opened[first];
+    if (!appendShelfRow(out, cap, used, book.path, book.title, book.author, -1))
+      return used ? static_cast<int>(used) : DSN_ERR_TOO_BIG;
+  }
+  if (!count) return static_cast<int>(used);
+
+  library::LibraryIndexFile& index = shelf_->index;
+  uint32_t row = first - shelf_->opened.size();
+  // cppcheck-suppress useStlAlgorithm ; each step compares against the row so far
+  for (const uint16_t hidden : shelf_->hidden) row += hidden <= row;
+  std::string path, title, author;
+  for (; count && row < index.bookCount(); row++) {
+    if (std::binary_search(shelf_->hidden.begin(), shelf_->hidden.end(), row)) continue;
+    count--;
+    library::ClixRecord record{};
+    const uint16_t ordinal = index.ordinalForRow(library::SortOrder::RecentDesc, static_cast<uint16_t>(row));
+    const bool read = index.readRecord(ordinal, record) && index.readPath(record, path) &&
+                      index.readDisplayText(record, title, author);
+    if (index.ioFailed()) return DSN_ERR_IO;
+    bool fits;
+    if (read && dessenpath::allowed(path.c_str(), appDir_, false, DSN_BOOK_PATH_MAX)) {
+      fits = appendShelfRow(out, cap, used, path, title, author, -1);
+    } else {
+      fits = used < cap;  // an unreadable row is a blank line
+      if (fits) out[used++] = '\n';
+    }
+    if (!fits) return used ? static_cast<int>(used) : DSN_ERR_TOO_BIG;
+  }
+  return static_cast<int>(used);
+}
+
+int CrosspointServices::bookProgress(const char* path) {
+  if (!dessenpath::allowed(path, appDir_, false, DSN_BOOK_PATH_MAX)) return -1;
+  RecentBook book;
+  book.path = path;
+  return static_cast<int>(RecentBookProgress::loadPercent(book));
+}
+
+// The book's cover from the thumbnail cache, made on first use (slow), dithered
+// to 1 bit. A book without a usable cover gets the placeholder.
+int CrosspointServices::bookCover(const char* path, uint32_t height, uint8_t* out, uint32_t cap) {
+  if (!dessenpath::allowed(path, appDir_, false, DSN_BOOK_PATH_MAX)) return DSN_ERR_INVALID;
+  if (height < 16 || height > 512) return DSN_ERR_INVALID;
+  const int size = static_cast<int>(height);
+  if (!FsHelpers::hasEpubExtension(std::string_view(path))) return placeholderCover(out, cap, size);
+  Epub epub(path, "/.crossdink");
+  const std::string thumb = epub.getThumbBmpPath(0, size);
+  if (!Storage.exists(thumb.c_str()) && !(epub.load(false, true) && epub.generateThumbBmp(0, size)))
+    return placeholderCover(out, cap, size);
+  HalFile file;
+  if (!Storage.openFileForRead("DSN", thumb, file)) return placeholderCover(out, cap, size);
+  Bitmap image(file);
+  const bool header = image.parseHeaders() == BmpReaderError::Ok;
+  const int w = image.getWidth(), h = image.getHeight();
+  if (!header || w <= 0 || h <= 0 || w > 512 || h > 512) return placeholderCover(out, cap, size);
+  const int bytes = startCover(out, cap, w, h);
+  if (bytes < 0) return bytes;
+  static constexpr uint8_t BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  auto gray = makeUniqueNoThrow<uint8_t[]>(w);
+  auto rowBuffer = makeUniqueNoThrow<uint8_t[]>(image.getRowBytes());
+  if (!gray || !rowBuffer) return DSN_ERR_IO;
+  for (int y = 0; y < h; y++) {
+    if (image.readRowGray(y, gray.get(), rowBuffer.get()) != BmpReaderError::Ok)
+      return placeholderCover(out, cap, size);
+    uint8_t* const bits = out + 4 + (w + 7) / 8 * y;
+    for (int x = 0; x < w; x++)
+      if (gray[x] < BAYER[y % 4][x % 4] * 16 + 8) bits[x / 8] |= 0x80 >> (x % 8);
+  }
+  return bytes;
 }
 
 // ---- crypto ----
@@ -445,8 +634,9 @@ int CrosspointServices::poll() {
   return result_;
 }
 
-// Back or Home stops a transfer. Read whenever the client waits or reads, so a
-// silent server is left at once; once seen, the stop holds for this transfer.
+// Back or Home stops a transfer. Read between the client's reads, so a silent
+// server is left after at most two read polls; once seen, the stop holds for this
+// transfer.
 bool CrosspointServices::cancelled() {
   if (stopped_) return true;
   input_.update();
@@ -472,7 +662,8 @@ int CrosspointServices::runNet() {
   const int status = pluginhttp::request(nullptr, url, method, body, headers, response, limit, nullptr,
                                          [this] { return cancelled(); });
   if (stopped_) return DSN_ERR_CANCELLED;
-  if (status < 0 || response.length() > limit) return DSN_ERR_IO;
+  if (status == pluginhttp::RESPONSE_TOO_BIG) return DSN_ERR_TOO_BIG;
+  if (status < 0) return DSN_ERR_IO;
   out_[0] = (status >> 8) & 0xff;
   out_[1] = status & 0xff;
   out_[2] = out_[3] = 0;

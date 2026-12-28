@@ -24,6 +24,9 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr unsigned long FORCE_QUIT_HOLD_MS = 1000;
+// Where a header's back button is: held in a Home launcher, it opens the built-in Home.
+constexpr int LEAVE_CORNER_WIDTH = 88;
+constexpr int LEAVE_CORNER_HEIGHT = 72;
 // Yield to firmware input regularly even if an app never waits for an event;
 // the next loop requests another pass.
 constexpr uint32_t STEP_BUDGET = 50000;
@@ -46,12 +49,17 @@ dessen::FreeInkHost::Swipe appSwipe(const MappedInputManager::SwipeDir direction
 }
 }  // namespace
 
-DessenAppActivity::DessenAppActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string appPath)
-    : Activity("DessenApp", renderer, mappedInput), appPath(std::move(appPath)), uiTarget(makeUiTarget(renderer)) {}
+DessenAppActivity::DessenAppActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string appPath,
+                                     const bool homeLauncher, const HalDisplay::RefreshMode firstRefresh)
+    : Activity("DessenApp", renderer, mappedInput),
+      appPath(std::move(appPath)),
+      homeLauncher(homeLauncher),
+      firstRefresh(firstRefresh),
+      uiTarget(makeUiTarget(renderer)) {}
 
 bool DessenAppActivity::loadApp() {
   HalFile file;
-  if (!isInstalledDessenApp(appPath) || !Storage.openFileForRead("DSN", appPath, file)) return false;
+  if (!isInstalledDessenApp(appPath, homeLauncher) || !Storage.openFileForRead("DSN", appPath, file)) return false;
   const size_t size = file.fileSize();
   uint32_t header[2] = {};  // magic and memory size; host.load() checks the whole header
   file.read(header, sizeof(header));
@@ -109,7 +117,10 @@ void DessenAppActivity::leaveApp(const bool failed) {
     releaseGuest();
     if (failed) Toast::show(renderer, tr(STR_APP_FAILED));
   }
-  finish();
+  if (homeLauncher)
+    activityManager.goHome(HomeMenuItem::NONE, HalDisplay::FAST_REFRESH, /*builtIn=*/true);
+  else
+    finish();
 }
 
 void DessenAppActivity::showFrame() {
@@ -118,7 +129,7 @@ void DessenAppActivity::showFrame() {
     memcpy(savedFrame.get(), renderer.getFrameBuffer(), renderer.getBufferSize());
     frameStored = true;
   }
-  renderer.displayBuffer();
+  renderer.displayBuffer(std::exchange(firstRefresh, HalDisplay::FAST_REFRESH));
 }
 
 void DessenAppActivity::openKeyboard() {
@@ -194,6 +205,13 @@ void DessenAppActivity::loop() {
   }
 
   fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
+  if (homeLauncher && snap.longPress) {
+    const fui::Rect safe = uiTarget.deviceContext().safeRect();
+    if (fui::Rect{safe.x, safe.y, LEAVE_CORNER_WIDTH, LEAVE_CORNER_HEIGHT}.contains(snap.touchX, snap.touchY)) {
+      leaveApp();
+      return;
+    }
+  }
   snap.confirm = mappedInput.wasReleased(Button::Confirm);
   snap.back = mappedInput.wasReleased(Button::Back);
   const bool left = mappedInput.wasReleased(Button::Left);
@@ -219,7 +237,7 @@ void DessenAppActivity::loop() {
       startedWifi = services->startedWifi();
       const bool home = services->takeHome();
       lock.unlock();
-      if (home) onGoHome();
+      if (home && !homeLauncher) onGoHome();
       return;
     }
     if (state == dessen::State::Waiting) {
