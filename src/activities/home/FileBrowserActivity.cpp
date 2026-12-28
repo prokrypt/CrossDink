@@ -410,9 +410,10 @@ void FileBrowserActivity::onEnter() {
   selectorIndex = 0;
   showFileSelection = true;
 
-  // If Confirm was held while this activity opened (typical when launched from a menu), ignore
-  // its release — otherwise we'd immediately auto-open whatever is at index 0.
-  lockNextConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
+  // Ignore the release of a Confirm held while this activity opened, or it would open index 0.
+  // Shared with OptionPopup, which may have armed it already: a local latch would then miss that
+  // release and swallow the next Open instead.
+  if (mappedInput.isPressed(MappedInputManager::Button::Confirm)) mappedInput.suppressNextConfirmRelease();
 
   auto root = Storage.open(basepath.c_str());
   if (!root) {
@@ -936,10 +937,6 @@ void FileBrowserActivity::openSettings() {
 }
 
 void FileBrowserActivity::activateSelected() {
-  if (lockNextConfirmRelease) {
-    lockNextConfirmRelease = false;
-    return;
-  }
   if (entryCount() == 0) return;
 
   const std::string entry = entryNameAt(selectorIndex);

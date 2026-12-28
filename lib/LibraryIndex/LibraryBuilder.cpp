@@ -5,13 +5,13 @@
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <HiddenItems.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <Utf8.h>
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -337,21 +337,6 @@ bool isBookName(const std::string& name) { return fileTypeFor(name) != 0; }
 // these (FileBrowserActivity isMacOSMetadataEntry); the shelf must agree, or a
 // card written on a Mac shows every book twice.
 bool isHiddenOrSidecar(const char* name) { return name[0] == '.'; }
-
-bool isSystemDirectory(const char* name) {
-  // FAT names are case-insensitive. Match whole directory names, never book
-  // basenames or prefixes such as XTCacheArchive. No temporary strings needed.
-  for (const char* system : {"XTCache", "System Volume Information"}) {
-    const char* candidate = name;
-    while (*candidate && *system &&
-           std::tolower(static_cast<unsigned char>(*candidate)) == std::tolower(static_cast<unsigned char>(*system))) {
-      ++candidate;
-      ++system;
-    }
-    if (!*candidate && !*system) return true;
-  }
-  return false;
-}
 
 std::string stemOf(const std::string& name) {
   const size_t dot = name.find_last_of('.');
@@ -701,7 +686,7 @@ int findPrior(WalkState& st, const uint64_t pathHash) {
   // An absent author is a fact, not a gap to fill: the row joins the Unknown
   // group rather than borrowing a name from its surroundings.
   const std::string folded = reuseSortKeys ? std::string() : fold(title);
-  const std::string key = reuseSortKeys ? std::string() : authorKey(author);
+  const std::string displayAuthor = cleanPersonName(author);
 
   entry.record.fileSize = fileSize;
   entry.record.modificationTime = modificationTime;
@@ -732,15 +717,26 @@ int findPrior(WalkState& st, const uint64_t pathHash) {
   if (!reuseSortKeys) {
     const size_t foldBytes = std::min(folded.size(), CLIX_FOLD_BYTES);
     entry.record.foldLen = static_cast<uint8_t>(utf8SafeTruncateBuffer(folded.data(), static_cast<int>(foldBytes)));
-    entry.record.authorKeyLen = static_cast<uint8_t>(std::min(key.size(), CLIX_AUTHOR_KEY_BYTES));
     memset(entry.record.fold, 0, sizeof(entry.record.fold));
     memset(entry.record.authorKey, 0, sizeof(entry.record.authorKey));
     memcpy(entry.record.fold, folded.data(), entry.record.foldLen);
-    memcpy(entry.record.authorKey, key.data(), entry.record.authorKeyLen);
+    entry.record.authorKeyLen = 0;
+    // The source spelling may already have been clipped by a prior index.
+    // A UTF-8 cut can leave up to three unused bytes, so decline to merge
+    // near-capacity spellings rather than guess from an incomplete author.
+    const std::string key = displayAuthor.size() < STAGE_AUTHOR_BYTES - 3 ? authorKey(displayAuthor) : std::string();
+    if (!key.empty()) {
+      // Keep the 128-byte record stride and fixed-size sort run. A non-FF
+      // marker separates every fingerprint from the missing-author sentinel.
+      static_assert(CLIX_AUTHOR_KEY_BYTES >= 1 + sizeof(uint64_t));
+      entry.record.authorKey[0] = 1;
+      const uint64_t fingerprint = clixPathHash(key.data(), key.size());
+      memcpy(entry.record.authorKey + 1, &fingerprint, sizeof(fingerprint));
+      entry.record.authorKeyLen = 1 + sizeof(fingerprint);
+    }
   }
   memcpy(entry.name, name.data(), entry.record.nameLen);
 
-  const std::string displayAuthor = cleanPersonName(author);
   entry.authorLen = static_cast<uint8_t>(utf8SafeTruncateBuffer(
       displayAuthor.data(), static_cast<int>(std::min(displayAuthor.size(), STAGE_AUTHOR_BYTES))));
   memcpy(entry.author, displayAuthor.data(), entry.authorLen);
@@ -852,7 +848,7 @@ void walk(WalkState& st, HalFile& dir, const std::string& path, const int depth)
     const uint32_t size = isDir ? 0 : static_cast<uint32_t>(entry.fileSize());
     const uint32_t creationTime = isDir ? 0 : entry.creationTime();
     const uint32_t modificationTime = isDir ? 0 : entry.modificationTime();
-    if (st.nameBuf[0] == '\0' || isHiddenOrSidecar(st.nameBuf) || (isDir && isSystemDirectory(st.nameBuf))) {
+    if (st.nameBuf[0] == '\0' || isHiddenOrSidecar(st.nameBuf) || (isDir && FsHelpers::isHiddenItem(st.nameBuf))) {
       entry.close();
       continue;
     }
@@ -1174,6 +1170,8 @@ bool emitIndex(Stage& records, Stage& folders, WalkState& st, const uint16_t* or
         // many books they wrote, so this holds a handful of short strings instead
         // of one per book.
         uint8_t spellingCount = 0;
+        std::string identity;
+        bool sameAuthor = true;
 
         for (uint16_t a = runStart; a < runEnd; a++) {
           serviceBuilder(serviceUnits);
@@ -1182,12 +1180,19 @@ bool emitIndex(Stage& records, Stage& folders, WalkState& st, const uint16_t* or
           if (!readStageAt(static_cast<uint64_t>(order[ord]) * STAGE_STRIDE + offsetof(StagedEntry, authorLen), &len,
                            sizeof(len)))
             break;
-          if (len == 0) continue;
 
           char buf[STAGE_AUTHOR_BYTES];
           const size_t want = std::min<size_t>(len, sizeof(buf));
           if (!readStageAt(static_cast<uint64_t>(order[ord]) * STAGE_STRIDE + offsetof(StagedEntry, author), buf, want))
             break;
+          // The fingerprint only proposes a group. Compare the full names, and
+          // on a collision or a clipped name leave every book its own spelling.
+          std::string candidate = want < STAGE_AUTHOR_BYTES - 3 ? authorKey({buf, want}) : std::string();
+          if (candidate.empty() || (a != runStart && candidate != identity)) {
+            sameAuthor = false;
+            break;
+          }
+          if (a == runStart) identity = std::move(candidate);
           bool merged = false;
           for (uint8_t i = 0; i < spellingCount; i++) {
             SpellingSlot& sp = spellingScratch[i];
@@ -1225,7 +1230,7 @@ bool emitIndex(Stage& records, Stage& folders, WalkState& st, const uint16_t* or
             bestOrdinal = sp.ordinal;
           }
         }
-        for (uint16_t a = runStart; a < runEnd; a++) {
+        for (uint16_t a = runStart; sameAuthor && a < runEnd; a++) {
           serviceBuilder(serviceUnits);
           canonicalFrom[authorSort[a].ordinal] = bestOrdinal;
         }

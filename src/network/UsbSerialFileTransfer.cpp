@@ -21,6 +21,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "ProtectedPaths.h"
 #include "SerialRemote.h"
 #include "UsbProgressSync.h"
 #include "activities/Activity.h"
@@ -61,7 +62,6 @@ constexpr uint32_t BULK_WRITE_BUDGET_MS = 3000;
 constexpr unsigned long IDLE_EVERY_MS = 100;
 constexpr const char* TEMP_UPLOAD_PATH = "/.crossdink/usb-upload.tmp";
 constexpr const char* INTERNAL_DIR = "/.crossdink";
-constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTCache"};
 
 #ifndef CROSSDINK_FIRMWARE_DEVICE_TYPE
 #define CROSSDINK_FIRMWARE_DEVICE_TYPE "unknown"
@@ -233,42 +233,11 @@ bool normalizeSerialPath(const char* inputPath, char* output, size_t outputSize)
 }
 
 bool isProtectedPathSegment(const char* name) {
-  return (!SETTINGS.showHiddenFiles && name[0] == '.') ||
-         std::any_of(HIDDEN_ITEMS, HIDDEN_ITEMS + std::size(HIDDEN_ITEMS),
-                     [name](const char* item) { return strcmp(name, item) == 0; });
+  return protectedpaths::isProtectedName(name, SETTINGS.showHiddenFiles);
 }
 
 bool isProtectedPath(const char* path) {
-  if (!path) return true;
-
-  int start = 0;
-  const int length = strlen(path);
-  while (start < length) {
-    if (path[start] == '/') {
-      start++;
-      continue;
-    }
-
-    int end = start;
-    while (end < length && path[end] != '/') {
-      end++;
-    }
-
-    char segment[PATH_BUFFER_SIZE];
-    const int segmentLen = end - start;
-    if (segmentLen <= 0 || static_cast<size_t>(segmentLen) >= sizeof(segment)) {
-      return true;
-    }
-    memcpy(segment, path + start, segmentLen);
-    segment[segmentLen] = '\0';
-
-    if (isProtectedPathSegment(segment)) {
-      return true;
-    }
-
-    start = end + 1;
-  }
-  return false;
+  return !path || protectedpaths::hasProtectedName(path, SETTINGS.showHiddenFiles);
 }
 
 bool parentPath(const char* path, char* output, size_t outputSize) {
