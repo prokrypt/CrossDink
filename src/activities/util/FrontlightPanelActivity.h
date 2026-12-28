@@ -50,9 +50,8 @@ class FrontlightPanelActivity final : public Activity {
   freeink::ui::Rect drawerHandleRect{};
   std::vector<std::string> readerTitleLines;
   std::vector<std::string> readerProgressLines;
-  // Cleared by computePanelBottom() when the chapter line cannot fit beside
-  // the controls.
-  bool showChapterLine = false;
+  // Prepared once for each draw, so height and drawing use the same lines.
+  std::vector<std::string> readerChapterLines;
 
   static void panelScreen(UiApp::ScreenType& screen, void* user);
   static void onBrightnessEvent(const freeink::ui::ActionEvent& event, void* user);
@@ -85,7 +84,7 @@ class FrontlightPanelActivity final : public Activity {
   void openGlobalSettings();
   void drawHeader();
   bool showsBookProgress() const;
-  const char* bookSummaryChapter() const;
+  void prepareChapterLines(int maxLines);
   std::string formatChapterLabel(int font, int width) const;
   int bookSummaryHeight() const;
   void drawBookProgress();
@@ -106,4 +105,11 @@ class FrontlightPanelActivity final : public Activity {
   // it dismisses the overlay back to the current screen.
   bool handleHomeGesture() override;
   bool requiresFreshBackdrop() const override { return true; }
+
+#ifdef SIMULATOR
+  const std::vector<std::string>& simulatorChapterLines(const int maxLines) {
+    prepareChapterLines(maxLines);
+    return readerChapterLines;
+  }
+#endif
 };

@@ -404,12 +404,10 @@ void SettingsActivity::rebuildSettingsLists() {
   controlsTapsGesturesSettings = buildControlsTapsGesturesSettingsList(allSettings);
   controlsTwoFingerSwipeSettings = buildControlsTwoFingerSwipeSettingsList(allSettings);
   controlsEdgeGestureSettings = buildControlsEdgeGestureSettingsList(allSettings);
-  const bool hasPageTurnDirections = deviceSupportsPageTurnDirections(gpio);
-  const size_t expectedSideButtonCount = controlsSideButtonBaseCount +
-                                         (hasPageTurnDirections && SETTINGS.sideButtonOrientationAware ? 1u : 0u) +
+  const size_t expectedSideButtonCount = controlsSideButtonBaseCount + (SETTINGS.sideButtonOrientationAware ? 1u : 0u) +
                                          (hasSideButtonChordSetting(allSettings) ? 1u : 0u);
-  if (hasPageTurnDirections) pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
-  const size_t frontDirectionCount = hasPageTurnDirections && SETTINGS.frontButtonOrientationAware ? 1u : 0u;
+  pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
+  const size_t frontDirectionCount = SETTINGS.frontButtonOrientationAware ? 1u : 0u;
 #if CROSSDINK_APP_CAP_TOUCH
   if (!gpio.hasTouch()) {
     controlsFrontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);

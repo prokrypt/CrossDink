@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <string_view>
+#include <utility>
 
 #include "CrossPointSettings.h"
 #include "FilenameFontSystem.h"
@@ -46,6 +48,7 @@ constexpr int HEADER_ICON_SIZE = 24;
 constexpr int HEADER_BUTTON_WIDTH = 64;
 constexpr int HEADER_CONTENT_BOTTOM_GAP = 8;
 constexpr int ACTION_BAR_HEIGHT = 58;
+constexpr char CHAPTER_SEPARATOR[] = " \xE2\x86\x92 ";  // rightwards arrow
 
 uint8_t percentFromPermille(const int16_t permille) {
   int value = (static_cast<int>(permille) * 100 + 500) / 1000;
@@ -381,13 +384,18 @@ Rect FrontlightPanelActivity::homeButtonRect() const {
 }
 
 int FrontlightPanelActivity::computePanelBottom() {
-  showChapterLine = showsBookProgress() && !context.bookDetails.chapter.empty();
-  const int bottom = panelBottomFor();
-  // The chapter line is the only optional content; give it up before the
-  // handle would be pushed off screen (e.g. landscape at Large scale).
-  if (!showChapterLine || bottom <= renderer.getScreenHeight()) return bottom;
-  showChapterLine = false;
-  return panelBottomFor();
+  // The chapter title is the only flexible content: two lines, then one, then
+  // (beside the light controls) none, before the handle would be pushed off
+  // screen (e.g. landscape at Large scale).
+  const int minLines = context.showReaderDetails ? 1 : 0;
+  int maxLines = 2;
+  prepareChapterLines(maxLines);
+  int bottom = panelBottomFor();
+  while (bottom > renderer.getScreenHeight() && maxLines > minLines) {
+    prepareChapterLines(--maxLines);
+    bottom = panelBottomFor();
+  }
+  return bottom;
 }
 
 int FrontlightPanelActivity::panelBottomFor() const {
@@ -402,9 +410,9 @@ int FrontlightPanelActivity::panelBottomFor() const {
     y += tokens.spaceLg * 2;
     y += titleLh * static_cast<int>(readerTitleLines.size());
     if (!readerTitleLines.empty()) y += tokens.spaceLg;
-    if (!context.bookDetails.chapter.empty() || !context.bookDetails.author.empty()) {
-      y += lh + tokens.spaceLg;
-    }
+    const int subtitleLines = context.bookDetails.chapter.empty() ? (context.bookDetails.author.empty() ? 0 : 1)
+                                                                  : static_cast<int>(readerChapterLines.size());
+    if (subtitleLines > 0) y += lh * subtitleLines + tokens.spaceLg;
     y += lh * std::max(1, static_cast<int>(readerProgressLines.size()));
     y += tokens.spaceLg * 3 + ACTION_BAR_HEIGHT;
     const auto sheet = frontlightSheetProps();
@@ -454,15 +462,18 @@ void FrontlightPanelActivity::drawReaderDetails(UiApp::ScreenType& screen) {
   }
   if (!readerTitleLines.empty()) screen.spacer(theme.spaceLg);
 
-  const int bodyFont = renderer.filenameFontId(uiScaleSpec().bodyFontId);
-  const int subtitleWidth = screen.body().width - sideInset.left - sideInset.right;
-  const std::string subtitle =
-      !context.bookDetails.chapter.empty() ? formatChapterLabel(bodyFont, subtitleWidth) : context.bookDetails.author;
   fui::TextStyle body = theme.bodyText;
   body.align = fui::TextAlign::Center;
   const int16_t bodyLh = screen.target().lineHeight(body.font);
-  if (!subtitle.empty()) {
-    const std::string visible = renderer.truncatedText(bodyFont, subtitle.c_str(), subtitleWidth);
+  if (!readerChapterLines.empty()) {
+    for (const std::string& line : readerChapterLines) {
+      screen.target().text(screen.takeTop(bodyLh).inset(sideInset), line.c_str(), body);
+    }
+    screen.spacer(theme.spaceLg);
+  } else if (context.bookDetails.chapter.empty() && !context.bookDetails.author.empty()) {
+    const std::string visible =
+        renderer.truncatedText(renderer.filenameFontId(uiScaleSpec().bodyFontId), context.bookDetails.author.c_str(),
+                               screen.body().width - sideInset.left - sideInset.right);
     screen.target().text(screen.takeTop(bodyLh, theme.spaceLg).inset(sideInset), visible.c_str(), body);
   }
 
@@ -625,8 +636,39 @@ bool FrontlightPanelActivity::showsBookProgress() const {
   return context.activeReaderBook && !context.showReaderDetails && !context.bookDetails.title.empty();
 }
 
-const char* FrontlightPanelActivity::bookSummaryChapter() const {
-  return showChapterLine ? context.bookDetails.chapter.c_str() : nullptr;
+void FrontlightPanelActivity::prepareChapterLines(const int maxLines) {
+  readerChapterLines.clear();
+  if (maxLines <= 0 || context.bookDetails.chapter.empty()) return;
+  if (!showsBookProgress() && !context.showReaderDetails) return;
+
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const int font = renderer.filenameFontId(context.showReaderDetails ? uiScaleSpec().bodyFontId : UI_10_FONT_ID);
+  const int padding = context.showReaderDetails ? uiThemeTokens(uiTarget).spaceLg * 2
+                                                : UITheme::getInstance().getMetrics().contentSidePadding;
+  const int width = safe.width - padding * 2;
+  if (maxLines > 1 && !context.bookDetails.chapterParent.empty()) {
+    // The whole part and chapter name, when two lines can show it.
+    const std::string full = context.bookDetails.chapterParent + CHAPTER_SEPARATOR + context.bookDetails.chapter;
+    auto lines = renderer.wrappedText(font, full.c_str(), width, maxLines);
+    if (lines.size() == 2 && lines[0] + " " + lines[1] == full) {
+      readerChapterLines = std::move(lines);
+      return;
+    }
+  }
+  const std::string label = formatChapterLabel(font, width);
+  readerChapterLines = renderer.wrappedText(font, label.c_str(), width, maxLines);
+  // The word wrapper cuts an overlong first word at once. Let such a title
+  // (e.g. CJK text without spaces) go on in the second line; the cut is
+  // between code points.
+  constexpr std::string_view ellipsis = "\xE2\x80\xA6";
+  if (maxLines > 1 && readerChapterLines.size() == 1 && readerChapterLines[0].ends_with(ellipsis)) {
+    const size_t prefix = readerChapterLines[0].size() - ellipsis.size();
+    if (prefix > 0 && prefix < label.size() && label.compare(0, prefix, readerChapterLines[0], 0, prefix) == 0 &&
+        renderer.getTextWidth(font, label.c_str()) > width) {
+      readerChapterLines[0].resize(prefix);
+      readerChapterLines.push_back(renderer.truncatedText(font, label.c_str() + prefix, width));
+    }
+  }
 }
 
 std::string FrontlightPanelActivity::formatChapterLabel(const int font, const int width) const {
@@ -634,14 +676,14 @@ std::string FrontlightPanelActivity::formatChapterLabel(const int font, const in
   const auto& parent = context.bookDetails.chapterParent;
   if (chapter.empty() || parent.empty()) return chapter;
 
-  constexpr char separator[] = " \xE2\x86\x92 ";  // rightwards arrow
   constexpr char ellipsis[] = "\xE2\x80\xA6";
-  const int parentWidth = width - renderer.getTextWidth(font, chapter.c_str()) - renderer.getTextWidth(font, separator);
+  const int parentWidth =
+      width - renderer.getTextWidth(font, chapter.c_str()) - renderer.getTextWidth(font, CHAPTER_SEPARATOR);
   // The chapter itself always stays whole; a part name cut to nothing is left out.
   if (parentWidth <= renderer.getTextWidth(font, ellipsis)) return chapter;
   std::string label = renderer.truncatedText(font, parent.c_str(), parentWidth);
   if (label.empty() || label == ellipsis) return chapter;
-  label += separator;
+  label += CHAPTER_SEPARATOR;
   label += chapter;
   return renderer.getTextWidth(font, label.c_str()) <= width ? label : chapter;
 }
@@ -653,7 +695,8 @@ int FrontlightPanelActivity::bookSummaryHeight() const {
                            context.bookDetails.chapterPageCount, context.bookDetails.chapterPageCountEstimated,
                            context.bookDetails.progressPercent);
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  return ReaderBookSummary::height(renderer, bookSummaryChapter(), progress, context.bookDetails.timeLeft, safe.width);
+  return ReaderBookSummary::heightForChapterLines(renderer, static_cast<int>(readerChapterLines.size()), progress,
+                                                  context.bookDetails.timeLeft, safe.width);
 }
 
 void FrontlightPanelActivity::drawBookProgress() {
@@ -664,11 +707,8 @@ void FrontlightPanelActivity::drawBookProgress() {
                            context.bookDetails.chapterPageCount, context.bookDetails.chapterPageCountEstimated,
                            context.bookDetails.progressPercent);
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int chapterWidth = safe.width - UITheme::getInstance().getMetrics().contentSidePadding * 2;
-  const std::string chapter =
-      showChapterLine ? formatChapterLabel(renderer.filenameFontId(UI_10_FONT_ID), chapterWidth) : std::string{};
-  ReaderBookSummary::draw(renderer, Rect{safe.x, y, safe.width, 0}, chapter.c_str(), progress,
-                          context.bookDetails.timeLeft);
+  ReaderBookSummary::drawChapterLines(renderer, Rect{safe.x, y, safe.width, 0}, readerChapterLines, progress,
+                                      context.bookDetails.timeLeft);
 }
 
 void FrontlightPanelActivity::addStepSlider(UiApp::ScreenType& screen, const fui::Rect& row, const uint8_t value,

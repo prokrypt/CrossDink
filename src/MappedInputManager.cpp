@@ -51,19 +51,14 @@ bool shouldSwapSideButtonsForLayout(const GfxRenderer::Orientation orientation, 
 bool shouldSwapReaderSideButtons(const bool readerMode, const HalGPIO& gpio) {
   if (!readerMode || !SETTINGS.sideButtonOrientationAware) return false;
   const auto orientation = static_cast<GfxRenderer::Orientation>(SETTINGS.orientation);
-  if (deviceSupportsPageTurnDirections(gpio)) {
-    return shouldSwapSideButtonsForLayout(orientation, deviceUsesHorizontalSideButtonsForMenus(gpio));
-  }
-  return orientation != GfxRenderer::Portrait;
+  return shouldSwapSideButtonsForLayout(orientation, deviceUsesHorizontalSideButtonsForMenus(gpio));
 }
 
-bool shouldSwapReaderFrontNavButtons(const CrossPointSettings::FRONT_BUTTON_ORIENTATION_AWARE orientationMode,
-                                     const HalGPIO& gpio) {
+bool shouldSwapReaderFrontNavButtons(const CrossPointSettings::FRONT_BUTTON_ORIENTATION_AWARE orientationMode) {
   if (orientationMode == CrossPointSettings::FRONT_ORIENTATION_AWARE_OFF) {
     return false;
   }
-  return (!deviceSupportsPageTurnDirections(gpio) && SETTINGS.orientation == CrossPointSettings::LANDSCAPE_CW) ||
-         SETTINGS.orientation == CrossPointSettings::LANDSCAPE_CCW ||
+  return SETTINGS.orientation == CrossPointSettings::LANDSCAPE_CCW ||
          (orientationMode == CrossPointSettings::FRONT_ORIENTATION_AWARE_NAV_BUTTONS &&
           SETTINGS.orientation == CrossPointSettings::INVERTED);
 }
@@ -84,8 +79,7 @@ ButtonIndex invertFrontButtonPosition(const ButtonIndex button) {
 }
 
 ButtonIndex mapFrontButtonForReaderOrientation(const ButtonIndex button, const ButtonIndex leftButton,
-                                               const ButtonIndex rightButton, const bool readerMode,
-                                               const HalGPIO& gpio) {
+                                               const ButtonIndex rightButton, const bool readerMode) {
   if (!readerMode) {
     return button;
   }
@@ -98,7 +92,7 @@ ButtonIndex mapFrontButtonForReaderOrientation(const ButtonIndex button, const B
     return invertFrontButtonPosition(button);
   }
 
-  if (shouldSwapReaderFrontNavButtons(orientationMode, gpio)) {
+  if (shouldSwapReaderFrontNavButtons(orientationMode)) {
     if (button == leftButton) {
       return rightButton;
     }
@@ -303,10 +297,10 @@ uint8_t MappedInputManager::mappedFrontButtonFor(const Button button) const {
         return kNoButton;
     }
   }
-  const ButtonIndex mappedBack = mapFrontButtonForReaderOrientation(btnBack, btnLeft, btnRight, readerMode, gpio);
-  const ButtonIndex mappedConfirm = mapFrontButtonForReaderOrientation(btnConfirm, btnLeft, btnRight, readerMode, gpio);
-  const ButtonIndex mappedLeft = mapFrontButtonForReaderOrientation(btnLeft, btnLeft, btnRight, readerMode, gpio);
-  const ButtonIndex mappedRight = mapFrontButtonForReaderOrientation(btnRight, btnLeft, btnRight, readerMode, gpio);
+  const ButtonIndex mappedBack = mapFrontButtonForReaderOrientation(btnBack, btnLeft, btnRight, readerMode);
+  const ButtonIndex mappedConfirm = mapFrontButtonForReaderOrientation(btnConfirm, btnLeft, btnRight, readerMode);
+  const ButtonIndex mappedLeft = mapFrontButtonForReaderOrientation(btnLeft, btnLeft, btnRight, readerMode);
+  const ButtonIndex mappedRight = mapFrontButtonForReaderOrientation(btnRight, btnLeft, btnRight, readerMode);
 
   switch (button) {
     case Button::Back:
@@ -360,7 +354,7 @@ uint8_t MappedInputManager::readerPageTurnAction(const Button button, const uint
   };
   if ((originalAction != previous && originalAction != next) || !readerMode ||
       SETTINGS.orientation == CrossPointSettings::PORTRAIT ||
-      (navigationContext.load(std::memory_order_relaxed) & MENU_MODE) || !deviceSupportsPageTurnDirections(gpio)) {
+      (navigationContext.load(std::memory_order_relaxed) & MENU_MODE)) {
     return originalAction;
   }
 
@@ -373,7 +367,7 @@ uint8_t MappedInputManager::readerPageTurnAction(const Button button, const uint
     }
     const bool first = mappedSideButtonFor(button) == HalGPIO::BTN_UP;
     physicalAssignment = first ? SETTINGS.sideButtonUpShort : SETTINGS.sideButtonDownShort;
-    portrait = first ? Left : Right;
+    portrait = deviceUsesHorizontalSideButtonsForMenus(gpio) ? (first ? Left : Right) : (first ? Up : Down);
   } else if (button == Button::Left || button == Button::Right) {
     // cppcheck-suppress knownConditionTrueFalse ; constant per board
     if (!hasLeftRightButtonsHardware() ||
