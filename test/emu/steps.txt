@@ -51,6 +51,10 @@ cmd GOTO home
 waitlog SER. GOTO home
 cmd WAITIDLE 30000
 shot home-recent
+# The book just closed opens on its kept page: that early refresh must end by itself
+cmd OPEN /books/test_reader_rendering_matrix.epub
+waitlog Early ink matches the first page
+cmd WAITIDLE 5000
 cmd SET uiTheme 6
 cmd GOTO home
 waitlog SER. GOTO home
