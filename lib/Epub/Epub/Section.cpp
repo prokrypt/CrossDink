@@ -884,6 +884,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   } else {
     visitor.setRuled(spec.ruled);
     visitor.setAutoFitLineSpacing(spec.autoFitLineSpacing);
+    visitor.setPaginateNavigationLinks(buildOptions.paginateNavigationLinks);
     visitor.setPublisherFonts(spec.publisherFonts);
     success = visitor.beginParse();
   }
@@ -1292,6 +1293,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   build_->parser->setDeferAdvancePrewarm(buildOptions.deferAdvancePrewarm);
   build_->parser->setRuled(spec.ruled);
   build_->parser->setAutoFitLineSpacing(spec.autoFitLineSpacing);
+  build_->parser->setPaginateNavigationLinks(buildOptions.paginateNavigationLinks);
   build_->parser->setPublisherFonts(spec.publisherFonts);
   build_->parser->setPageBreakAt(pageBreakAt_);
   if (buildOptions.passageOffset) {

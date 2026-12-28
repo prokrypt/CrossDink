@@ -16,6 +16,7 @@
 #include <strings.h>
 
 #include <algorithm>
+#include <bitset>
 #include <cerrno>
 #include <climits>
 #include <cmath>
@@ -5644,11 +5645,32 @@ void ChapterHtmlSlimParser::addLineToPage(std::shared_ptr<TextBlock> line, const
     currentPageNextY = std::max<int>(currentPageNextY, previousLineGlyphBottom() - (lineHeight - tallestImage));
   }
 
+  // A page keeps a limited number of links. A contents page breaks early instead of losing the rest.
+  bool linksFull = false;
+  if (paginateNavigationLinks && !currentPage->elements.empty()) {
+    std::bitset<256> seen;
+    for (const auto& note : currentPage->footnotes) seen.set(note.linkId);
+    size_t count = currentPage->footnotes.size();
+    const auto countLink = [&](const uint8_t id) {
+      if (id == 0 || seen.test(id)) return;
+      seen.set(id);
+      ++count;
+    };
+    for (uint16_t i = 0; i < line->wordCount(); ++i) countLink(line->wordLinkId(i));
+    for (const auto& pending : pendingInlineImages) {
+      if (std::any_of(lineImages.begin(), lineImages.end(),
+                      [&pending](const auto& image) { return image.id == pending.id; })) {
+        countLink(pending.linkId);
+      }
+    }
+    linksFull = count > Page::MAX_FOOTNOTES_PER_PAGE;
+  }
+
   if (currentPage->elements.empty()) {
     // A first-line top inset can use only the space left after fitting its contents.
     currentPageNextY = std::min<int>(currentPageNextY, std::max(0, viewportHeight - contentHeight));
-  } else if (currentPageNextY + contentHeight > viewportHeight) {
-    completeCurrentPage(/*allowAutoFit=*/true);
+  } else if (linksFull || currentPageNextY + contentHeight > viewportHeight) {
+    completeCurrentPage(/*allowAutoFit=*/!linksFull);
     completedPageCount++;
     stopPreviewIfPageLimitReached();
     if (previewStopRequested) {
