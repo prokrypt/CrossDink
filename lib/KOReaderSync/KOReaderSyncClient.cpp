@@ -57,6 +57,17 @@ std::string formatHttpStatusMessage(int httpCode) {
   return std::string(buffer);
 }
 
+#ifndef SIMULATOR
+// SecureHttpClient reports every transport failure as -1; only a TLS connection
+// that ran out of memory can be told apart.
+constexpr int TRANSPORT_OUT_OF_MEMORY = -2;
+
+int transportError(const freeink::SecureHttpClient& http, const int httpCode) {
+  if (httpCode > 0) return 0;
+  return http.outOfMemory() ? TRANSPORT_OUT_OF_MEMORY : httpCode;
+}
+#endif
+
 std::string networkErrorMessage() {
 #ifdef SIMULATOR
   switch (KOReaderSyncClient::lastTransportError) {
@@ -71,9 +82,8 @@ std::string networkErrorMessage() {
       return tr(STR_KOREADER_SYNC_NETWORK_ERROR);
   }
 #else
-  // SecureHttpClient reports transport failures as a bare -1 (no granular
-  // error codes), so there is nothing finer to translate on device.
-  return tr(STR_KOREADER_SYNC_NETWORK_ERROR);
+  return KOReaderSyncClient::lastTransportError == TRANSPORT_OUT_OF_MEMORY ? tr(STR_KOREADER_SYNC_LOW_MEMORY)
+                                                                           : tr(STR_KOREADER_SYNC_NETWORK_ERROR);
 #endif
 }
 
@@ -280,7 +290,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::authenticate() {
     return true;
   });
   lastHttpCode = httpCode;
-  lastTransportError = (httpCode < 0) ? httpCode : 0;
+  lastTransportError = transportError(http, httpCode);
 
   LOG_DBG("KOSync", "Auth response: %d", httpCode);
 
@@ -320,6 +330,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::authenticate() {
 
 KOReaderSyncClient::Error KOReaderSyncClient::createUser() {
   lastHttpCode = 0;
+  lastTransportError = 0;
   if (!KOREADER_STORE.hasCredentials()) {
     LOG_DBG("KOSync", "No credentials configured");
     return NO_CREDENTIALS;
@@ -348,6 +359,9 @@ KOReaderSyncClient::Error KOReaderSyncClient::createUser() {
   const int httpCode = http.sendRequest("POST", body);
   http.end();
   lastHttpCode = httpCode;
+#ifndef SIMULATOR
+  lastTransportError = transportError(http, httpCode);
+#endif
 
   LOG_DBG("KOSync", "Create user response: %d", httpCode);
 
@@ -445,7 +459,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   applyAuthHeaders(http);
   const int httpCode = http.GET();
   lastHttpCode = httpCode;
-  lastTransportError = (httpCode < 0) ? httpCode : 0;
+  lastTransportError = transportError(http, httpCode);
 
   LOG_DBG("KOSync", "Get progress response: %d", httpCode);
 
@@ -576,6 +590,7 @@ int putJson(const std::string& url, const std::string& body) {
 
   const int httpCode = http.PUT(body.c_str());
   http.end();
+  KOReaderSyncClient::lastTransportError = (httpCode < 0) ? httpCode : 0;
 #else
   freeink::SecureHttpClient localHttp;
   freeink::SecureHttpClient& http = sessionClientOr(localHttp);
@@ -591,9 +606,9 @@ int putJson(const std::string& url, const std::string& body) {
   http.addHeader("Content-Type", "application/json");
   const int httpCode = http.sendRequest("PUT", body);
   releaseClient(http, httpCode);
+  KOReaderSyncClient::lastTransportError = transportError(http, httpCode);
 #endif
   KOReaderSyncClient::lastHttpCode = httpCode;
-  KOReaderSyncClient::lastTransportError = (httpCode < 0) ? httpCode : 0;
   return httpCode;
 }
 
@@ -862,7 +877,7 @@ KOReaderSyncClient::Error getAndParse(const std::string& url, const Parse& parse
   applyAuthHeaders(http);
   const int httpCode = http.GET();
   Client::lastHttpCode = httpCode;
-  Client::lastTransportError = (httpCode < 0) ? httpCode : 0;
+  Client::lastTransportError = transportError(http, httpCode);
   if (httpCode <= 0) {
     http.end();
     return Client::NETWORK_ERROR;
