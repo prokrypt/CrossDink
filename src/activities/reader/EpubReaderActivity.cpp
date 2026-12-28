@@ -60,6 +60,7 @@
 #include "FocusReadingText.h"
 #include "GlobalActions.h"
 #include "HeldWrites.h"
+#include "ImageZoomActivity.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderSyncActivity.h"
 #include "KOSyncAuto.h"
@@ -2807,6 +2808,7 @@ void EpubReaderActivity::openReaderMenu() {
   bool isBookCompleted;
   bool previewActive = false;
   bool hasFootnotes = false;
+  bool canZoomImage = false;
   uint16_t fittedSpacing = 0;
   // Only the button menu has a book header to show it in.
   const bool showChapterTitle = !mappedInput.hasTouchHardware();
@@ -2817,6 +2819,7 @@ void EpubReaderActivity::openReaderMenu() {
     RenderLock lock(*this);
     previewActive = activeFootnotePreview;
     if (!previewActive) fittedSpacing = currentPageFittedSpacing;
+    canZoomImage = !previewActive && !imageTargets.empty();
     hasFootnotes = !previewActive && std::popcount(navigationLinks) < static_cast<int>(currentPageFootnotes.size());
     totalPages = section ? section->estimatedTotalPages() : 0;
     chapterPageCount = totalPages;
@@ -2883,6 +2886,7 @@ void EpubReaderActivity::openReaderMenu() {
     return;
   }
   menuActivity->setFittedSpacing(fittedSpacing);
+  menuActivity->setCanZoomImage(canZoomImage);
   menuActivity->setChapterTitle(std::move(chapterTitle));
   menuActivity->setBookWordHoldAction(bookSettings.wordHoldAction, [](void* context, const uint8_t action) {
     const auto& cachePath = static_cast<EpubReaderActivity*>(context)->epub->getCachePath();
@@ -4334,6 +4338,13 @@ void EpubReaderActivity::loop() {
     return;
   }
 
+  // An unassigned Menu hold opens the page's picture, if it has one.
+  if (!endOfBookMenuOpen && SETTINGS.longPressMenuAction == CrossPointSettings::LONG_MENU_OFF &&
+      (confirmReleased || mappedInput.isPressed(MappedInputManager::Button::Confirm)) &&
+      mappedInput.getHeldTime() >= longPressMenuMs && openImageZoom(/*automatic=*/true)) {
+    return;
+  }
+
   // Enter reader menu activity.
   if (!endOfBookMenuOpen && (confirmReleased || ReaderUtils::isTouchMenuGesture(mappedInput))) {
     openReaderMenu();
@@ -4521,6 +4532,9 @@ bool EpubReaderActivity::handleTwoFingerSwipeAction(const CrossPointSettings::TW
   if (!epub) return false;
 
   switch (action) {
+    case CrossPointSettings::TWO_FINGER_SWIPE_ZOOM_IMAGE:
+      openImageZoom();
+      return true;
     case CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
       return true;
@@ -4735,8 +4749,61 @@ bool EpubReaderActivity::handleTouchDictionaryLookup() {
     return false;
   }
 
+  if (openImageZoom(/*automatic=*/true, touchX, touchY)) return true;
   touchDictionaryLookupHandled = true;
   openWordSelect(/*framebufferContainsPage=*/true, touchX, touchY, /*autoLookupInitialWord=*/true);
+  return true;
+}
+
+bool EpubReaderActivity::openImageZoom(const bool automatic, const int x, const int y) {
+  const bool pointed = x >= 0 && y >= 0;
+  std::unique_ptr<ImageZoomActivity> viewer;
+  {
+    RenderLock lock(*this, automatic ? RenderLock::Mode::Try : RenderLock::Mode::Blocking);
+    if (!lock.ownsLock()) return pointed;  // the held touch tries again
+    const ImageBlock* selected = nullptr;
+    for (const auto& [left, top, picture] : imageTargets) {
+      if (pointed && (x < left || x >= left + picture.getWidth() || y < top || y >= top + picture.getHeight()))
+        continue;
+      if (!selected || picture.getWidth() * picture.getHeight() > selected->getWidth() * selected->getHeight())
+        selected = &picture;
+    }
+    if (!selected || activeFootnotePreview) {
+      if (automatic) return false;
+      Toast::show(renderer, tr(STR_NO_IMAGE_ON_PAGE), ReaderUtils::readerForegroundBlack());
+      requestUpdate();
+      return true;
+    }
+    viewer = makeUniqueNoThrow<ImageZoomActivity>(renderer, mappedInput, *selected);
+    if (!viewer) {
+      LOG_ERR("ERS", "OOM allocating the image viewer");
+      Toast::show(renderer, tr(STR_MEMORY_ERROR), ReaderUtils::readerForegroundBlack());
+      requestUpdate();
+      return true;
+    }
+  }
+  if (pointed) mappedInput.suppressCurrentTouchContact();
+  // The button that opened the viewer must not also operate it on release.
+  using Button = MappedInputManager::Button;
+  if (mappedInput.isPressed(Button::Back)) mappedInput.suppressNextBackRelease();
+  if (mappedInput.isPressed(Button::Confirm)) mappedInput.suppressNextConfirmRelease();
+  for (const auto button : {Button::Left, Button::Right})
+    if (mappedInput.isPressed(button)) mappedInput.suppressNextFrontRelease(button);
+  for (const auto button : {Button::Up, Button::Down})
+    if (mappedInput.isPressed(button)) mappedInput.suppressNextSideRelease(button);
+  if (mappedInput.isPressed(Button::Power)) suppressPowerShortcutRelease();
+  pauseReadingPaceTimer("image_zoom");
+  startActivityForResult(std::move(viewer), [this](const ActivityResult&) {
+    resumeReadingPaceTimer("image_zoom_return");
+    lastPageTurnTime = millis();
+    {
+      // The viewer's picture is on the panel now, with its gray residue.
+      RenderLock lock(*this);
+      grayImageOnPanel = {};
+      if (!renderer.shouldSkipImageBlanking()) pagesUntilFullRefresh = 1;
+    }
+    requestUpdate();
+  });
   return true;
 }
 
@@ -5478,6 +5545,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
           });
       break;
     }
+    case EpubReaderMenuAction::ZOOM_IMAGE:
+      openImageZoom();
+      break;
     case EpubReaderMenuAction::VIEW_CLIPPINGS: {
       pauseReadingPaceTimer("clipping_list");
       startActivityForResult(std::make_unique<EpubReaderClippingListActivity>(renderer, mappedInput),
@@ -6066,6 +6136,9 @@ void EpubReaderActivity::executeReaderQuickAction(CrossPointSettings::LONG_PRESS
     case CrossPointSettings::LONG_MENU_TOGGLE_PAGE_TURN_GESTURES:
       handleGlobalPowerButtonAction(CrossPointSettings::TOGGLE_PAGE_TURN_GESTURES);
       break;
+    case CrossPointSettings::LONG_MENU_ZOOM_IMAGE:
+      openImageZoom();
+      break;
     case CrossPointSettings::LONG_MENU_SELECT_CHAPTER:
       if (epub) {
         mappedInput.suppressNextConfirmRelease();
@@ -6118,6 +6191,9 @@ bool EpubReaderActivity::handleShortcutAction(const uint8_t rawAction) {
       return handleTwoFingerRotation(action == CrossPointSettings::SHORT_PWRBTN::ROTATE_CW);
     case CrossPointSettings::SHORT_PWRBTN::ROTATE_FLIP:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_ROTATE_FLIP);
+      return true;
+    case CrossPointSettings::SHORT_PWRBTN::ZOOM_IMAGE:
+      openImageZoom();
       return true;
     case CrossPointSettings::SHORT_PWRBTN::SELECT_CHAPTER:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
@@ -6223,6 +6299,9 @@ bool EpubReaderActivity::handleShortcutAction(const CrossPointSettings::SHORT_PW
       return handleTwoFingerRotation(action == CrossPointSettings::SHORT_PWRBTN::ROTATE_CW);
     case CrossPointSettings::SHORT_PWRBTN::ROTATE_FLIP:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_ROTATE_FLIP);
+      return true;
+    case CrossPointSettings::SHORT_PWRBTN::ZOOM_IMAGE:
+      openImageZoom();
       return true;
     case CrossPointSettings::SHORT_PWRBTN::SELECT_CHAPTER:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
@@ -7117,6 +7196,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   if (renderQuickActionsPopup()) {
     return;
   }
+  imageTargets.clear();
 
   const auto showPendingSyncSaveError = [this]() {
     if (!pendingSyncSaveError) return;
@@ -8642,6 +8722,19 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
   clearPrerenderedPage();
   const bool pageHasImages = page->hasImages();
   if (updatePanel) shownPageHasImages = pageHasImages;
+  if (updatePanel && pageHasImages && !activeFootnotePreview &&
+      SETTINGS.imageRendering != CrossPointSettings::IMAGES_PLACEHOLDER &&
+      SETTINGS.imageRendering != CrossPointSettings::IMAGES_SUPPRESS) {
+    // Ornaments keep the usual reader controls.
+    const int minSide = std::min(renderer.getScreenWidth(), renderer.getScreenHeight()) / 8;
+    for (const auto& element : page->elements) {
+      if (element->getTag() != TAG_PageImage) continue;
+      const auto& item = static_cast<const PageImage&>(*element);
+      const ImageBlock& block = item.getImageBlock();
+      if (item.isInlineImage() || std::min(block.getWidth(), block.getHeight()) < minSide) continue;
+      imageTargets.push_back({orientedMarginLeft + item.xPos, orientedMarginTop + item.yPos, block});
+    }
+  }
   // Night Mode pictures in gray (knob, off): their grays fill in over the held page, without a full-screen flash.
   // shortcut: off by default, those grays are not calibrated and the picture blinks once when the page is left;
   // default on once tried on a UC8179 panel.

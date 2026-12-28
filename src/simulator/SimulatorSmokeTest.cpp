@@ -3,12 +3,14 @@
 #include "SimulatorSmokeTest.h"
 
 #include <Epub.h>
+#include <Epub/blocks/ImageBlock.h>
 #include <HalStorage.h>
 #include <LibraryBuilder.h>
 #include <LibraryIndexFile.h>
 #include <Logging.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -24,6 +26,7 @@
 #include "util/WordSelectNavigator.h"
 #endif
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "CrossPointSettings.h"
@@ -752,8 +755,13 @@ class SimulatorSmokeTest {
         !offers("longPressBackAction", CrossPointSettings::LONG_MENU_ROTATE_CCW) ||
         !QuickActions::isQuickActionSlotActionAvailable(CrossPointSettings::ROTATE_CW))
       fail("Rotate Page CW/CCW is missing from a shortcut picker");
+    if (!offers("longPressMenuAction", CrossPointSettings::LONG_MENU_ZOOM_IMAGE) ||
+        !QuickActions::isQuickActionSlotActionAvailable(CrossPointSettings::ZOOM_IMAGE))
+      fail("Zoom Image is missing from a shortcut picker");
     if (offers("shortPwrBtn", CrossPointSettings::ROTATE_CW) || offers("longPwrBtn", CrossPointSettings::ROTATE_CW) ||
-        offers("powerChordAction", CrossPointSettings::CHORD_ROTATE_CW))
+        offers("powerChordAction", CrossPointSettings::CHORD_ROTATE_CW) ||
+        offers("shortPwrBtn", CrossPointSettings::ZOOM_IMAGE) || offers("longPwrBtn", CrossPointSettings::ZOOM_IMAGE) ||
+        offers("powerChordAction", CrossPointSettings::CHORD_ZOOM_IMAGE))
       fail("The Power button choices changed");
     verifyLibraryChoice("longPressMenuAction", ShortcutOptionCatalog::LongPress);
     verifyLibraryChoice("longPressBackAction", ShortcutOptionCatalog::LongPress);
@@ -1109,6 +1117,49 @@ class SimulatorSmokeTest {
     renderer.setOrientation(originalOrientation);
     renderer.clearScreen();
     LOG_INF("SMOKE", "Loading popup preserves backdrop in all orientations");
+  }
+
+  // The picture viewer's decode: a 16x16 image, left half black and right half white, enlarged to 45x45 levels.
+  static void verifyImageZoomDecode() {
+    static constexpr uint8_t PNG[] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49,
+                                      0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10, 0x08, 0x00,
+                                      0x00, 0x00, 0x00, 0x3A, 0x98, 0xA0, 0xBD, 0x00, 0x00, 0x00, 0x14, 0x49, 0x44,
+                                      0x41, 0x54, 0x78, 0xDA, 0x63, 0x64, 0x80, 0x82, 0xFF, 0x50, 0x9A, 0x89, 0x01,
+                                      0x0D, 0x8C, 0x2C, 0x01, 0x00, 0x18, 0x18, 0x01, 0x1F, 0x89, 0xA7, 0x0E, 0x55,
+                                      0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82};
+    // Padded: JPEGDEC refuses a file under 256 bytes.
+    static constexpr uint8_t JPG[256] = {
+        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00,
+        0x01, 0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x03, 0x02, 0x02, 0x03, 0x02, 0x02, 0x03, 0x03, 0x03,
+        0x03, 0x04, 0x03, 0x03, 0x04, 0x05, 0x08, 0x05, 0x05, 0x04, 0x04, 0x05, 0x0A, 0x07, 0x07, 0x06, 0x08,
+        0x0C, 0x0A, 0x0C, 0x0C, 0x0B, 0x0A, 0x0B, 0x0B, 0x0D, 0x0E, 0x12, 0x10, 0x0D, 0x0E, 0x11, 0x0E, 0x0B,
+        0x0B, 0x10, 0x16, 0x10, 0x11, 0x13, 0x14, 0x15, 0x15, 0x15, 0x0C, 0x0F, 0x17, 0x18, 0x16, 0x14, 0x18,
+        0x12, 0x14, 0x15, 0x14, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00,
+        0xFF, 0xC4, 0x00, 0x15, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x0A, 0x09, 0xFF, 0xC4, 0x00, 0x14, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01,
+        0x00, 0x00, 0x3F, 0x00, 0x95, 0x45, 0x50, 0x2A, 0xE5, 0x50, 0xFF, 0xD9};
+    const std::pair<const char*, std::span<const uint8_t>> files[] = {{"/smoke-zoom.png", PNG},
+                                                                      {"/smoke-zoom.jpg", JPG}};
+    for (const auto& [path, bytes] : files) {
+      FsFile file;
+      if (!Storage.openFileForWrite("SMOKE", path, file) || file.write(bytes.data(), bytes.size()) != bytes.size())
+        fail("Could not write the zoom picture");
+      file.close();
+      constexpr int SIDE = 45;
+      std::vector<uint8_t> pixels(ImageBlock::packedBytes(SIDE, SIDE));
+      const std::atomic<bool> cancel{false};
+      const ImageBlock image(path, "", 16, 16);
+      if (!image.decodePixels(renderer, SIDE, SIDE, pixels.data(), cancel)) fail("Zoom decode failed for %s", path);
+      const auto level = [&pixels](const int x, const int y) {
+        return (pixels[y * ((SIDE + 3) / 4) + x / 4] >> (6 - x % 4 * 2)) & 3;
+      };
+      for (const int y : {0, SIDE / 2, SIDE - 1}) {
+        if (level(2, y) != 0 || level(SIDE - 3, y) != 3) fail("Zoom decode of %s is wrong at row %d", path, y);
+      }
+      Storage.remove(path);
+    }
+    LOG_INF("SMOKE", "Picture viewer decodes PNG and JPEG at a larger size");
   }
 
   static void verifyWakePowerReaderShortcut() {
@@ -1815,6 +1866,7 @@ class SimulatorSmokeTest {
 
       case SmokeStep::Reader:
         verifyWakePowerReaderShortcut();
+        verifyImageZoomDecode();
         if (!activityManager.isCurrentActivityNamed("EpubReader")) {
           buildReaderInputScript();
           step = SmokeStep::ReaderInput;

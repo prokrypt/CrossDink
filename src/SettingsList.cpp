@@ -216,6 +216,7 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
         StrId::STR_BACK_HOME,
         StrId::STR_HOME_READER,
         StrId::STR_SELECT_CHAPTER,
+        StrId::STR_ZOOM_IMAGE,
         StrId::STR_DISABLE_PAGE_TURN_GESTURES,
         StrId::STR_ROTATE_CCW,
         StrId::STR_ROTATE_CW,
@@ -233,6 +234,7 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
         CrossPointSettings::TWO_FINGER_SWIPE_BACK_HOME,
         CrossPointSettings::TWO_FINGER_SWIPE_HOME_READER,
         CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER,
+        CrossPointSettings::TWO_FINGER_SWIPE_ZOOM_IMAGE,
         CrossPointSettings::TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES,
         CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CCW,
         CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CW,
@@ -294,6 +296,7 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
       // The Power button keeps its existing choices.
       removeEnumRawValue(powerChord, CrossPointSettings::CHORD_ROTATE_CCW);
       removeEnumRawValue(powerChord, CrossPointSettings::CHORD_ROTATE_CW);
+      removeEnumRawValue(powerChord, CrossPointSettings::CHORD_ZOOM_IMAGE);
       add(std::move(powerChord));
     }
     add(buildShortcutSetting(StrId::STR_SIDE_BUTTON_CHORD, &CrossPointSettings::sideButtonChordAction,

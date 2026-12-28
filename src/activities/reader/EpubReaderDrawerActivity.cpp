@@ -522,7 +522,7 @@ void EpubReaderDrawerActivity::onEnter() {
 
   const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(
       {hasFootnotes, hasDictionary, hasBookmarks, hasClippings, showReadingPaceReset, stablePageCount > 0,
-       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled});
+       !mappedInput.hasTouchHardware(), globalStatsEnabled, bookStatsEnabled, canZoomImage});
   for (size_t tab = 0; tab < rootRows.size(); ++tab) {
     rootRows[tab].reserve(catalog[tab].count);
     rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);
@@ -2000,6 +2000,9 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::ViewClippings:
       action = EpubReaderMenuAction::VIEW_CLIPPINGS;
       break;
+    case RowId::ZoomImage:
+      action = EpubReaderMenuAction::ZOOM_IMAGE;
+      break;
     case RowId::ResetReadingPace:
       action = EpubReaderMenuAction::RESET_READING_PACE;
       break;
@@ -3309,6 +3312,8 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_GO_TO_PERCENT);
     case RowId::GoToStablePage:
       return tr(STR_GO_TO_STABLE_PAGE);
+    case RowId::ZoomImage:
+      return tr(STR_ZOOM_IMAGE);
     case RowId::BookmarkToggle:
       return isCurrentPageBookmarked ? tr(STR_REMOVE_BOOKMARK) : tr(STR_ADD_BOOKMARK);
     case RowId::ViewBookmarks:

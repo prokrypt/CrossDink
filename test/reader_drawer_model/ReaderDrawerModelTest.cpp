@@ -351,6 +351,18 @@ TEST(PendingOverlayResume, BookListRoutes) {
   EXPECT_FALSE(reader.returnsToBookList());
 }
 
+TEST(ReaderDrawerModel, ZoomImageComesFirstOnPagesWithAPicture) {
+  constexpr size_t MORE = static_cast<size_t>(ReaderDrawerTab::More);
+  ReaderDrawerAvailability available;
+  available.hasFootnotes = available.hasDictionary = available.hasStablePageNumbers = available.buttonDevice = true;
+  const auto without = makeReaderDrawerCatalog(available)[MORE];
+  available.canZoomImage = true;
+  const auto with = makeReaderDrawerCatalog(available)[MORE];
+  EXPECT_NE(without.items[0], ReaderDrawerCatalogItem::ZoomImage);
+  EXPECT_EQ(with.items[0], ReaderDrawerCatalogItem::ZoomImage);
+  EXPECT_EQ(with.count, without.count + 1);
+}
+
 TEST(ReaderDrawerModel, SamplePreviewCoversLiveTextSettingsOnly) {
   using Pane = ReaderDrawerPane;
   using Tab = ReaderDrawerTab;

@@ -71,3 +71,21 @@ TEST(PixelCache, KeepsWholeJpegBlocksInBandAndZeroFillsUncoveredTail) {
   ASSERT_TRUE(cache.finalize());
   EXPECT_EQ(Storage.bytes("/block.pxc"), expected);
 }
+
+TEST(PixelCache, ExternalBufferHoldsWholeImageAndStaysWithCaller) {
+  Storage.reset();
+  std::vector<uint8_t> pixels(2 * 100, 0xFF);
+  {
+    PixelCache cache;
+    cache.beginExternal(pixels.data(), 5, 100);
+    for (int y = 0; y < 100; ++y) {
+      ASSERT_TRUE(cache.advanceTo(y));
+      cache.buffer[(y - cache.bandStart) * cache.bytesPerRow] = static_cast<uint8_t>(y);
+    }
+    EXPECT_TRUE(cache.finalize());
+  }
+  for (int y = 0; y < 100; ++y) {
+    EXPECT_EQ(pixels[y * 2], y);
+    EXPECT_EQ(pixels[y * 2 + 1], 0xFF);
+  }
+}

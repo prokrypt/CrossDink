@@ -416,6 +416,12 @@ class EpubReaderActivity final : public Activity {
     int spine = -1;
   } resolvedLink;
   uint16_t currentPageFittedSpacing = 0;  // Page::fittedLineSpacingTenths, for the drawer
+  // Pictures of the page on screen that the viewer can open (guarded by RenderLock).
+  struct ImageTarget {
+    int x, y;
+    ImageBlock image;
+  };
+  std::vector<ImageTarget> imageTargets;
 #if CROSSDINK_APP_CAP_TOUCH
   ReaderPinchGesture pinchFontGesture;
   FootnoteLinkTargets currentPageFootnoteTouchTargets{};
@@ -746,6 +752,9 @@ class EpubReaderActivity final : public Activity {
   bool executeLongPowerButtonAction();
   void handleClippingJump(const ClippingJumpResult& clipping);
   bool handleTouchDictionaryLookup();
+  // Opens the full-screen viewer on the picture at (x, y) of the page, or on its largest one. Without one: false when
+  // `automatic`, else a toast.
+  bool openImageZoom(bool automatic = false, int x = -1, int y = -1);
   void openWordSelect(bool framebufferContainsPage, int initialTouchX = -1, int initialTouchY = -1,
                       bool autoLookupInitialWord = false);
   std::unique_ptr<Page> reloadDictionaryLookupPage(int pageOffset = 0);

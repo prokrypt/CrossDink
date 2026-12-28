@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 
 #include "Epub/converters/DirectPixelWriter.h"
@@ -588,6 +589,44 @@ ImageBlock::CacheBuild ImageBlock::buildCacheInBackground(GfxRenderer& target, c
           static_cast<unsigned long>(millis() - startedMs), decoded ? 1 : 0, source ? "psram" : "sd");
   if (decoded) return CacheBuild::Built;
   return cancel.load() ? CacheBuild::Cancelled : CacheBuild::Failed;
+}
+
+bool ImageBlock::decodePixels(GfxRenderer& renderer, const int outWidth, const int outHeight, uint8_t* pixels,
+                              const std::atomic<bool>& cancel) const {
+  HeapByteBuffer source;  // held only for this decode
+  size_t sourceSize = 0;
+  if (!sourcePath.empty() && !Storage.exists(imagePath.c_str())) {
+    if (loadFn) source = loadFn(extractContext, sourcePath.c_str(), sourceSize);
+    if (cancel.load()) return false;
+    if (!source && (!extractFn || !extractFn(extractContext, sourcePath.c_str(), imagePath.c_str()))) {
+      LOG_ERR("IMG", "Image extraction failed: %s", sourcePath.c_str());
+      return false;
+    }
+  }
+  ImageToFramebufferDecoder* decoder = ImageDecoderFactory::getDecoder(imagePath);
+  if (!decoder) return false;
+  RenderConfig config;
+  config.x = 0;
+  config.y = 0;
+  config.maxWidth = outWidth;
+  config.maxHeight = outHeight;
+  config.useExactDimensions = true;
+  config.allScans = true;
+  config.cancel = &cancel;
+  config.pixels = pixels;
+  config.sourceData = source.get();
+  config.sourceSize = sourceSize;
+  memset(pixels, 0xFF, packedBytes(outWidth, outHeight));
+  const uint32_t startedMs = millis();
+  const bool decoded = decoder->decodeToFramebuffer(imagePath, renderer, config);
+  LOG_DBG("IMG", "Decoded %dx%d for the viewer in %lu ms: ok=%d", outWidth, outHeight,
+          static_cast<unsigned long>(millis() - startedMs), decoded ? 1 : 0);
+  return decoded;
+}
+
+void ImageBlock::drawPixels(GfxRenderer& renderer, const uint8_t* pixels, const int width, const int height,
+                            const int x, const int y) {
+  renderCachedPixels(renderer, pixels, width, height, x, y);
 }
 
 void ImageBlock::clearSessionRenderFailures() {

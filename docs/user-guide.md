@@ -847,12 +847,28 @@ prevents screen-touch input while a book is open but keeps it available in
 reader menus. For the different touch selection gestures used by [dictionary
 lookup](./dictionary.md#looking-up-a-word) and [clippings](./reader-features.md#clippings-and-highlights), see those feature guides.
 
+In an EPUB, a picture on the page opens full screen for a closer look. Hold it
+for one second on a touchscreen, or hold Menu while **Long-Press Menu** is set
+to **Ignore**. **Zoom Image** also comes first under **More** in the reader menu
+on such a page, and can be assigned to Quick Actions, the long-press menus or a
+two-finger swipe; these open the largest picture on the page.
+
+- **Touch** – Tap to step through 2x, 3x, 4x and back to the whole picture. Drag
+  to pan, or pinch on devices with multi-touch support. Press Back, or swipe
+  from the left edge while the whole picture shows, to return to the book.
+- **Buttons** – The picture opens at 2x. Confirm steps through 3x, 4x and the
+  whole picture, the other buttons pan, and Back returns to the book.
+
+While the picture moves it is drawn quickly in black and white; when it rests,
+it is drawn again in full detail. Small ornaments and inline pictures keep the
+usual reader controls.
+
 On devices with multi-touch support, you can also assign actions to two-finger
 swipes from **Settings > Controls > Taps & Gestures > Two-finger Swipe**. Set an
 action for **Swipe Up**, **Swipe Down**, **Swipe Left**, or **Swipe Right**, then
 move two fingers together in that direction while reading. Available actions
 are **Not Set**, **Increase Brightness**, **Decrease Brightness**, **Increase
-Warmth**, **Decrease Warmth**, **Select Chapter**, **Next Chapter**, **Previous Chapter**, **Increase
+Warmth**, **Decrease Warmth**, **Select Chapter**, **Zoom Image**, **Next Chapter**, **Previous Chapter**, **Increase
 Font Size**, **Decrease Font Size**, and **Disable Page Turn Gestures**. Brightness and warmth options appear
 only when the hardware supports them; Select Chapter opens the chapter list in EPUB and XTC books, Next/Previous Chapter apply to EPUBs, and font
 size options apply to EPUB and TXT books. Each direction starts as **Not Set**,
@@ -903,6 +919,7 @@ Press **Confirm** while reading to open the Reader Menu. From here you can acces
 
 Available options include:
 
+- **Zoom Image** – Open the largest picture on the page full screen; shown only when the page has one.
 - **Select Chapter** – Open the table of contents to jump to a specific chapter (see [Chapter Selection](#51-chapter-selection) below).
 - **Footnotes** – Navigate to the footnotes for the current section _(only shown in books that contain footnotes)_.
 - **Reader Options** – Open reader-specific options without leaving the book.
