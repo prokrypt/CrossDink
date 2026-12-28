@@ -15,7 +15,8 @@ cmd GOTO settings
 wait 1
 cmd WAITIDLE 30000
 shot settings
-cmd SWIPE 380 400 100 400
+# SWIPE and TOUCH take panel coordinates: portrait x,y is y,480-x
+cmd SWIPE 400 100 400 380
 wait 1
 cmd WAITIDLE 30000
 shot settings-reader
@@ -30,6 +31,13 @@ shot reader
 key down
 cmd WAITIDLE 30000
 shot reader-page2
+cmd SWIPE 795 240 500 240
+wait 1
+cmd WAITIDLE 30000
+cmd TOUCH 620 240
+wait 1
+cmd WAITIDLE 30000
+shot reader-spacing
 cmd GOTO home
 wait 1
 cmd WAITIDLE 30000
