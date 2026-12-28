@@ -161,14 +161,18 @@ void drawDefaultBootLogo(const GfxRenderer& renderer) {
 void BootActivity::onEnter() {
   Activity::onEnter();
 
-  if (!SETTINGS.customBootscreenEnabled || (!tryDrawPinnedBootImage(renderer) && !tryDrawRotatingBootImage(renderer))) {
-    drawDefaultBootLogo(renderer);
-  }
+  const bool customImage =
+      SETTINGS.customBootscreenEnabled && (tryDrawPinnedBootImage(renderer) || tryDrawRotatingBootImage(renderer));
+  if (!customImage) drawDefaultBootLogo(renderer);
 
   {
     // RenderLock: setup()'s early PON may still be running on the render task.
     RenderLock lock;
+    // The last book loads under the logo's waveform; its first page finishes this
+    // refresh. A custom image keeps the glass until the book is loaded.
+    renderer.setDeferFastRefresh(bookFollows && !customImage);
     renderer.displayBuffer();
+    renderer.setDeferFastRefresh(false);
   }
   if (!pendingBootCachePath.empty()) {
     const uint8_t* const frame[] = {renderer.getFrameBuffer()};

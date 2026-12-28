@@ -2932,6 +2932,14 @@ void setup() {
   logBootHeap("display and font resolver ready");
   bootPhase("display");
 
+  // Boot to Home if no book is open, the last sleep was not from the reader, Back is held, or the
+  // reader activity crashed (indicated by readerActivityLoadCount > 0).
+  const bool resumesBook = !APP_STATE.openEpubPath.empty() && APP_STATE.lastSleepFromReader &&
+                           !mappedInputManager.isPressed(MappedInputManager::Button::Back) &&
+                           APP_STATE.readerActivityLoadCount() == 0;
+  // EPUBs only: other books put a Loading notice on the panel, which would wait for the logo.
+  const bool bookLoadsUnderLogo = resume == BootResume::Splash && !recoveryFirmwareMode && !rebootedFromPanic &&
+                                  resumesBook && FsHelpers::hasEpubExtension(APP_STATE.openEpubPath);
   switch (resume) {
     case BootResume::Silent:
       // Splash skipped: the routing block below picks the target activity; the
@@ -2985,7 +2993,7 @@ void setup() {
       // The splash paints next: the render task powers the booster on (~127 ms
       // PON) while this core draws the logo; BootActivity's refresh waits on it.
       activityManager.wakePanelEarly();
-      activityManager.goToBoot();
+      activityManager.goToBoot(bookLoadsUnderLogo);
       break;
   }
 
@@ -3063,11 +3071,7 @@ void setup() {
       if (!pendingFirmware.empty()) LOG_ERR("MAIN", "Cannot allocate firmware update for %s", pendingFirmware.c_str());
       activityManager.goHome(HomeMenuItem::NONE, homeRefreshMode);
     }
-  } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
-             mappedInputManager.isPressed(MappedInputManager::Button::Back) ||
-             APP_STATE.readerActivityLoadCount() > 0) {
-    // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
-    // crashed (indicated by readerActivityLoadCount > 0)
+  } else if (!resumesBook) {
     // On X4, use the first Home paint to clean the retained sleep image.
     const auto homeRefreshMode =
         resume == BootResume::SplashlessWake && shouldClearX4WakeGhosting() && !x4WakeCanFastPaint
@@ -3106,6 +3110,13 @@ void setup() {
     gpio.update();
     delay(10);
     gpio.update();
+  }
+  if (bookLoadsUnderLogo && gpio.isPressed(HalGPIO::BTN_POWER)) {
+    // setup() used to end after the logo, so a Power press that started the boot was
+    // released by now. Its release is still no button action.
+    wakePowerReleasePending = true;
+    mappedInputManager.suppressNextPowerRelease();
+    mappedInputManager.suppressNextPowerConfirmRelease();
   }
   buttonShortcutController.consumeHeldChords(gpio.isPressed(HalGPIO::BTN_POWER), gpio.isPressed(HalGPIO::BTN_UP),
                                              gpio.isPressed(HalGPIO::BTN_DOWN));
