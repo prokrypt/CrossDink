@@ -450,6 +450,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - A chapter heading that links to the book's contents page now opens the whole contents page, and its chapter links work: a tap opens the chapter, a swipe up or down scrolls, Back returns to the page you came from. A Previous Chapter button press while a chapter is being laid out again no longer skips the chapter you are in.
 - **Optimized books:** pictures and covers shown a little smaller than the File Transfer optimizer made them (for example with wider margins) no longer get stripes or a coarse pattern in even gray areas.
 - The Dashboard Home shows the chapter you are in as soon as it opens, not only after closing the quick settings panel.
+- Progress sync says when a secure connection failed because memory ran out, instead of reporting a network error.
 
 ### Added
 
