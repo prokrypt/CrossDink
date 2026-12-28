@@ -1,5 +1,8 @@
 #pragma once
 
+#include <span>
+#include <string>
+
 #include "util/ReaderBookProgress.h"
 
 class GfxRenderer;
@@ -13,7 +16,12 @@ namespace ReaderBookSummary {
 // progress, timeLeft and width only matter when timeLeft is not empty.
 int height(const GfxRenderer& renderer, const char* chapter, const char* progress = "",
            const ReaderTimeLeftLabels& timeLeft = {}, int width = 0);
+int heightForChapterLines(const GfxRenderer& renderer, int count, const char* progress,
+                          const ReaderTimeLeftLabels& timeLeft, int width);
 // Draws at rect's top-left; rect.height is ignored in favor of height().
 void draw(const GfxRenderer& renderer, const Rect& rect, const char* chapter, const char* progress,
           const ReaderTimeLeftLabels& timeLeft);
+// The same with chapter lines already cut to the content width.
+void drawChapterLines(const GfxRenderer& renderer, const Rect& rect, std::span<const std::string> chapterLines,
+                      const char* progress, const ReaderTimeLeftLabels& timeLeft);
 }  // namespace ReaderBookSummary

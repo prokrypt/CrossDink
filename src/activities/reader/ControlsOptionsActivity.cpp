@@ -111,15 +111,13 @@ void ControlsOptionsActivity::rebuildSettingsList() {
   frontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
 #endif
   sideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
-  if (deviceSupportsPageTurnDirections(gpio))
-    pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
+  pageTurnDirectionsSettings = buildPageTurnDirectionsSettingsList(allSettings);
 
   setCurrentSettings();
   selectedIndex = 0;
 }
 
 void ControlsOptionsActivity::refreshOrientationOptions(uint8_t CrossPointSettings::* field) {
-  if (!deviceSupportsPageTurnDirections(gpio)) return;
   const bool front = field == &CrossPointSettings::frontButtonOrientationAware;
   if (!front && field != &CrossPointSettings::sideButtonOrientationAware) return;
   auto rebuilt = front ? buildControlsFrontButtonSettingsList(getSettingsList())

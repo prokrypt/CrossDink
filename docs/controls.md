@@ -153,8 +153,8 @@ actions are consumed but cannot change the pre-rendered pages.
 
 ## Page Turn Directions
 
-On the X4 Pro and X4 Classic, enable **Orientation Aware**
-under **Controls > Front Buttons** or **Side Buttons** to show **Page Turn Directions**.
+Enable **Orientation Aware** under **Controls > Side Buttons** or **Front Buttons**
+(where available) to show **Page Turn Directions**.
 Both menus share the same preferences. Choose what Left, Right, Up and Down mean
 to you. By default, Left and Up mean **Previous Page**, and Right and Down
 mean **Next Page**. CrossDink uses those preferences to order your existing

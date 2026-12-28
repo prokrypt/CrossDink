@@ -103,11 +103,6 @@ inline bool isTiltPageTurnSetting(const SettingInfo& setting) {
          settingKeyIs(setting, "tiltNextPageOnly") || settingKeyIs(setting, "tiltSensitivity");
 }
 
-inline bool isPageTurnDirectionSetting(const SettingInfo& setting) {
-  return settingKeyIs(setting, "pageTurnLeft") || settingKeyIs(setting, "pageTurnRight") ||
-         settingKeyIs(setting, "pageTurnUp") || settingKeyIs(setting, "pageTurnDown");
-}
-
 inline bool isSideButtonActionSetting(const SettingInfo& setting) {
   return settingKeyIs(setting, "sideButtonUpShort") || settingKeyIs(setting, "sideButtonUpLong") ||
          settingKeyIs(setting, "sideButtonUpDouble") || settingKeyIs(setting, "sideButtonDownShort") ||
@@ -693,9 +688,6 @@ const std::vector<SettingInfo>& getBaseSettingsList();
 inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
                                                 const DictionaryRegistry* dictRegistry = nullptr) {
   std::vector<SettingInfo> v = getBaseSettingsList();
-  if (!deviceSupportsPageTurnDirections(gpio)) {
-    v.erase(std::remove_if(v.begin(), v.end(), isPageTurnDirectionSetting), v.end());
-  }
   // Availability controls the UI, never whether preferences survive a save.
   if (!QuickActions::supportsTiltPageTurn()) {
     v.erase(std::remove_if(v.begin(), v.end(), isTiltPageTurnSetting), v.end());
@@ -1079,7 +1071,7 @@ inline void addPageTurnDirectionsSubmenu(std::vector<SettingInfo>& settings, con
 
 inline std::vector<SettingInfo> buildControlsFrontButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.frontButtonOrientationAware;
+  const bool showDirections = SETTINGS.frontButtonOrientationAware;
   settings.reserve(7 + (showDirections ? 1u : 0u));
   settings.push_back(SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
   settings.push_back(
@@ -1111,7 +1103,7 @@ inline std::vector<SettingInfo> buildPageTurnDirectionsSettingsList(const std::v
 inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
   const bool hasChord = hasSideButtonChordSetting(allSettings);
-  const bool showDirections = deviceSupportsPageTurnDirections(gpio) && SETTINGS.sideButtonOrientationAware;
+  const bool showDirections = SETTINGS.sideButtonOrientationAware;
   settings.reserve(11 + (hasChord ? 1u : 0u) + (showDirections ? 1u : 0u));
   addSettingByKey(settings, allSettings, "sideButtonOrientationAware");
   addPageTurnDirectionsSubmenu(settings, showDirections);

@@ -47,6 +47,7 @@
 #include "activities/reader/ReaderUtils.h"
 #include "activities/reader/ReadingStatsUtils.h"
 #include "activities/settings/QuickActionsActivity.h"
+#include "activities/util/FrontlightPanelActivity.h"
 #include "components/ReaderBookSummary.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -1026,7 +1027,6 @@ class SimulatorSmokeTest {
   // Orientation Aware side and front pairs: the short press follows the
   // direction the key points at on screen, the long press stays on its key.
   static void verifyPageTurnDirections() {
-    if (!deviceSupportsPageTurnDirections(gpio)) return;
     using B = MappedInputManager::Button;
     using C = CrossPointSettings;
     JsonDocument original;
@@ -1051,13 +1051,18 @@ class SimulatorSmokeTest {
       SETTINGS.pageTurnDown = C::PAGE_DIRECTION_NEXT;
       for (const uint8_t orientation : {C::PORTRAIT, C::LANDSCAPE_CW, C::INVERTED, C::LANDSCAPE_CCW}) {
         SETTINGS.orientation = orientation;
-        const bool swapped = orientation == C::INVERTED || orientation == C::LANDSCAPE_CCW;
-        // Left and Right only point left and right on screen in the portrait
-        // orientations, and portrait keeps its assignments.
-        const auto first = reversed && orientation == C::INVERTED ? C::PAGE_TURN : C::PREVIOUS_PAGE;
-        const auto second = first == C::PAGE_TURN ? C::PREVIOUS_PAGE : C::PAGE_TURN;
         for (const bool front : {false, true}) {
           if (front && !input.hasLeftRightButtons()) continue;
+          // Side keys on one edge (Sticky) point up and down in portrait, so
+          // they point left and right in landscape; the others in portrait.
+          // Portrait itself keeps its assignments.
+          const bool oneEdge = !front && !deviceUsesHorizontalSideButtonsForMenus(gpio);
+          const bool swapped =
+              orientation == C::INVERTED || orientation == (oneEdge ? C::LANDSCAPE_CW : C::LANDSCAPE_CCW);
+          const bool pointsSideways =
+              oneEdge ? orientation == C::LANDSCAPE_CW || orientation == C::LANDSCAPE_CCW : orientation == C::INVERTED;
+          const auto first = reversed && pointsSideways ? C::PAGE_TURN : C::PREVIOUS_PAGE;
+          const auto second = first == C::PAGE_TURN ? C::PREVIOUS_PAGE : C::PAGE_TURN;
           const auto back = front ? B::Left : B::Up;
           const auto forward = front ? B::Right : B::Down;
           if (input.readerPageTurnAction(back, C::PREVIOUS_PAGE) != first ||
@@ -1075,6 +1080,35 @@ class SimulatorSmokeTest {
     if (input.readerPageTurnAction(B::Up, C::PAGE_TURN) != C::PAGE_TURN) fail("Next/Next pair changed");
     SETTINGS.fromJson(original.as<JsonVariantConst>());
     LOG_INF("SMOKE", "Page turn directions passed");
+  }
+
+  // The light drawer's chapter title: one line if it fits, two if not, also
+  // without spaces, and an ellipsis only at the very end.
+  static void verifyFrontlightChapterLines() {
+    RenderLock lock;
+    const auto linesFor = [](const std::string& chapter, const std::string& parent, const int maxLines) {
+      FrontlightPanelContext context;
+      context.activeReaderBook = true;
+      context.bookDetails.title = "Book";
+      context.bookDetails.chapter = chapter;
+      context.bookDetails.chapterParent = parent;
+      FrontlightPanelActivity panel(renderer, mappedInputManager, std::move(context));
+      return panel.simulatorChapterLines(maxLines);
+    };
+    const std::string words =
+        "A chapter title with many more words than one line of the drawer can hold at once, so it wraps";
+    const std::string unbroken(90, 'M');
+    const auto cut = [](const std::string& line) { return line.ends_with("\xE2\x80\xA6"); };
+    if (linesFor("Short", "", 2) != std::vector<std::string>{"Short"}) fail("Short drawer chapter title changed");
+    if (!linesFor("", "Part", 2).empty()) fail("Drawer shows a chapter line without a chapter");
+    if (!linesFor(words, "", 0).empty()) fail("Drawer chapter title ignores its line limit");
+    for (const auto& title : {words, unbroken}) {
+      const auto two = linesFor(title, "", 2);
+      if (two.size() != 2 || cut(two[0])) fail("Long drawer chapter title does not use two lines");
+      const auto one = linesFor(title, "", 1);
+      if (one.size() != 1 || !cut(one[0])) fail("One-line drawer chapter title is not cut");
+    }
+    LOG_INF("SMOKE", "Frontlight chapter lines passed");
   }
 
   [[noreturn]] static void fail(const char* message) {
@@ -1494,6 +1528,7 @@ class SimulatorSmokeTest {
         verifyUpDownShortcutAvailability();
         verifySideButtonMigrationAndInput();
         verifyPageTurnDirections();
+        verifyFrontlightChapterLines();
         verifyReaderControlsSettings();
         verifyMixedPageGestures();
 #if CROSSDINK_SCALABLE_FONTS

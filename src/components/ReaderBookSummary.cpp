@@ -14,8 +14,8 @@ constexpr int kChapterTopGap = 4;
 
 bool hasChapter(const char* chapter) { return chapter != nullptr && chapter[0] != '\0'; }
 
-int chapterLineHeight(const GfxRenderer& renderer, const char* chapter) {
-  return hasChapter(chapter) ? kChapterTopGap + renderer.getLineHeight(renderer.filenameFontId(UI_10_FONT_ID)) : 0;
+int chapterLinesHeight(const GfxRenderer& renderer, const int count) {
+  return count > 0 ? kChapterTopGap + count * renderer.getLineHeight(renderer.filenameFontId(UI_10_FONT_ID)) : 0;
 }
 int progressWidth(const int width) {
   return std::max(0, width - UITheme::getInstance().getMetrics().contentSidePadding * 2);
@@ -36,25 +36,41 @@ namespace ReaderBookSummary {
 
 int height(const GfxRenderer& renderer, const char* chapter, const char* progress, const ReaderTimeLeftLabels& timeLeft,
            const int width) {
-  int height = chapterLineHeight(renderer, chapter) + UITheme::getInstance().getMetrics().tabBarHeight;
+  return heightForChapterLines(renderer, hasChapter(chapter) ? 1 : 0, progress, timeLeft, width);
+}
+
+int heightForChapterLines(const GfxRenderer& renderer, const int count, const char* progress,
+                          const ReaderTimeLeftLabels& timeLeft, const int width) {
+  int total = chapterLinesHeight(renderer, count) + UITheme::getInstance().getMetrics().tabBarHeight;
   if (!timeLeft.empty()) {
     char line[192];
     std::snprintf(line, sizeof(line), "%s", progress);
     appendReaderTimeLeft(line, sizeof(line), timeLeft);
-    if (!timeLeftFont(renderer, line, width)) height += renderer.getLineHeight(UI_10_FONT_ID) + 4;
+    if (!timeLeftFont(renderer, line, width)) total += renderer.getLineHeight(UI_10_FONT_ID) + 4;
   }
-  return height;
+  return total;
 }
 
 void draw(const GfxRenderer& renderer, const Rect& rect, const char* chapter, const char* progress,
           const ReaderTimeLeftLabels& timeLeft) {
-  const int chapterHeight = chapterLineHeight(renderer, chapter);
-  if (chapterHeight > 0) {
-    const int sidePadding = UITheme::getInstance().getMetrics().contentSidePadding;
-    const std::string visible =
-        renderer.truncatedText(renderer.filenameFontId(UI_10_FONT_ID), chapter, rect.width - sidePadding * 2);
-    renderer.drawText(renderer.filenameFontId(UI_10_FONT_ID), rect.x + sidePadding, rect.y + kChapterTopGap,
-                      visible.c_str());
+  if (!hasChapter(chapter)) {
+    drawChapterLines(renderer, rect, {}, progress, timeLeft);
+    return;
+  }
+  const std::string visible =
+      renderer.truncatedText(renderer.filenameFontId(UI_10_FONT_ID), chapter, progressWidth(rect.width));
+  drawChapterLines(renderer, rect, {&visible, 1}, progress, timeLeft);
+}
+
+void drawChapterLines(const GfxRenderer& renderer, const Rect& rect, const std::span<const std::string> chapterLines,
+                      const char* progress, const ReaderTimeLeftLabels& timeLeft) {
+  const int chapterHeight = chapterLinesHeight(renderer, static_cast<int>(chapterLines.size()));
+  const int chapterFont = renderer.filenameFontId(UI_10_FONT_ID);
+  int lineY = rect.y + kChapterTopGap;
+  for (const std::string& line : chapterLines) {
+    renderer.drawText(chapterFont, rect.x + UITheme::getInstance().getMetrics().contentSidePadding, lineY,
+                      line.c_str());
+    lineY += renderer.getLineHeight(chapterFont);
   }
   const Rect row{rect.x, rect.y + chapterHeight, rect.width, UITheme::getInstance().getMetrics().tabBarHeight};
   const int padding = UITheme::getInstance().getMetrics().contentSidePadding;
