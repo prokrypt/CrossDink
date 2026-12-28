@@ -18,6 +18,8 @@
 // this scope. A whole draw retains the outer RenderLock and borrowed pixels.
 // Inside a ScalableFontWorkerLane, Current means the worker lane's mutex.
 // Lock order is render then worker; a lane never waits for the render mutex.
+// Nested scopes skip the mutex, so an outer scope must not release a RenderLock
+// it borrowed.
 class ScalableFontAccess {
  public:
   enum class Lane : uint8_t { Current, Render, Worker };
@@ -29,6 +31,7 @@ class ScalableFontAccess {
 
  private:
   SemaphoreHandle_t mutex_ = nullptr;
+  uint16_t* depth_;
   bool owned_ = false;
 };
 
@@ -77,13 +80,19 @@ class HalScalableFont {
   HalScalableFont(const HalScalableFont&) = delete;
   HalScalableFont& operator=(const HalScalableFont&) = delete;
   bool openMemory(const uint8_t* bytes, size_t size);
-  bool openMemory(const uint8_t* bytes, size_t size, const freeink::font::FtFont::RenderOptions& options);
+  // A nonzero identity, worked out when the firmware was built, stands in for
+  // reading and hashing every byte of a built-in font.
+  bool openMemory(const uint8_t* bytes, size_t size, const freeink::font::FtFont::RenderOptions& options,
+                  uint32_t identity = 0);
   bool openFile(const char* path, size_t remainingBytes = MaxFileBytes);
   bool openFile(const char* path, size_t remainingBytes, const freeink::font::FtFont::RenderOptions& options,
                 FileMode mode = FileMode::Auto, size_t pendingFaces = 0);
   // The caller must unregister every EpdFont returned by atSize() before
   // changing options because their cached metrics are rebuilt in place.
   bool setRenderOptions(const freeink::font::FtFont::RenderOptions& options);
+  // Call after opening a bold or italic face, before using it. Its glyphs then
+  // give way to regular text when the shared glyph caches fill up.
+  void setEmphasized();
   static bool fileSize(const char* path, size_t& size, size_t limit = MaxFileBytes, FontLoadError* error = nullptr);
   static bool prepareFamily(size_t bytes, size_t faces);
   size_t fileBytes() const { return fileBytes_; }

@@ -1399,6 +1399,10 @@ void GfxRenderer::drawOrMeasureText(const int fontId, const int x, const int y, 
     return;
   }
 
+#if CROSSDINK_SCALABLE_FONTS
+  // One lock for the whole word, instead of several for each letter.
+  ScalableFontAccess access;
+#endif
   const int resolvedFontId = fontId;
   const int yPos = y + getFontAscenderSize(resolvedFontId);
   int lastBaseX = x;

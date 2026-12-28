@@ -80,9 +80,12 @@ int main(int argc, char** argv) {
     faceOptions.hinting = freeink::font::FtFont::HintingMode::Auto;
     faceOptions.slant16_16 = faceSlant[i];
     const auto& data = bytes[faceFile[i]];
-    assert(builtin[i].openMemory(data.data(), data.size(), faceOptions));
+    // As in the firmware: a build-time identity, and bold/italic faces that give way in the glyph caches.
+    assert(builtin[i].openMemory(data.data(), data.size(), faceOptions, 0x1000u + i));
+    if (i % 4) builtin[i].setEmphasized();
     assert(builtin[i].probeGlyph('T', 12));
   }
+  assert(builtin[0].fingerprint() != builtin[1].fingerprint());
   freeink::font::FtFont::RenderOptions options;
   options.hinting = freeink::font::FtFont::HintingMode::Auto;
   size_t doubleRoundedSteps = 0;
