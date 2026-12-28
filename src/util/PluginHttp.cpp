@@ -252,11 +252,12 @@ int request(freeink::SecureHttpClient* session, const std::string& url, const st
   out.remove(0);
   size_t reserved = 0;
   bool overflow = false;
+  bool tooBig = false;
   const int status = http.sendRequest(
       method.c_str(), reinterpret_cast<const uint8_t*>(body.data()), body.size(),
       [&](const uint8_t* data, size_t len) {
         if (len > maxResponse - out.length()) {
-          overflow = true;
+          overflow = tooBig = true;
           return false;
         }
         const size_t needed = out.length() + len;
@@ -275,7 +276,7 @@ int request(freeink::SecureHttpClient* session, const std::string& url, const st
   if (overflow || status < 0 || !http.responseComplete()) {
     LOG_ERR("PHTP", "API request failed: status=%d overflow=%d complete=%d %s", status, overflow,
             http.responseComplete(), url.c_str());
-    return -1;
+    return tooBig ? RESPONSE_TOO_BIG : -1;
   }
   return status;
 }

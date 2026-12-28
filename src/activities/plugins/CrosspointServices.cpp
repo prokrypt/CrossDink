@@ -634,8 +634,9 @@ int CrosspointServices::poll() {
   return result_;
 }
 
-// Back or Home stops a transfer. Read whenever the client waits or reads, so a
-// silent server is left at once; once seen, the stop holds for this transfer.
+// Back or Home stops a transfer. Read between the client's reads, so a silent
+// server is left after at most two read polls; once seen, the stop holds for this
+// transfer.
 bool CrosspointServices::cancelled() {
   if (stopped_) return true;
   input_.update();
@@ -661,7 +662,8 @@ int CrosspointServices::runNet() {
   const int status = pluginhttp::request(nullptr, url, method, body, headers, response, limit, nullptr,
                                          [this] { return cancelled(); });
   if (stopped_) return DSN_ERR_CANCELLED;
-  if (status < 0 || response.length() > limit) return DSN_ERR_IO;
+  if (status == pluginhttp::RESPONSE_TOO_BIG) return DSN_ERR_TOO_BIG;
+  if (status < 0) return DSN_ERR_IO;
   out_[0] = (status >> 8) & 0xff;
   out_[1] = status & 0xff;
   out_[2] = out_[3] = 0;
