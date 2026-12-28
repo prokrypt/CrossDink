@@ -9,6 +9,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <new>
 
@@ -23,6 +24,9 @@ SemaphoreHandle_t workerMutex = nullptr;
 // Per task: ScalableFontWorkerLane nesting depth and calls it could not serve.
 thread_local uint8_t workerLaneDepth = 0;
 thread_local uint32_t workerLaneMisses = 0;
+// Per task and lane: ScalableFontAccess scopes this task is inside.
+thread_local uint16_t renderAccessDepth = 0;
+thread_local uint16_t workerAccessDepth = 0;
 #ifdef SIMULATOR
 constexpr auto Pool = MemoryPool::None;
 #else
@@ -38,12 +42,15 @@ constexpr size_t WorkerWorkspaceOptions[] = {512 * 1024, 384 * 1024, 256 * 1024}
 constexpr size_t WorkerPixelBytes = 256 * 1024;
 constexpr size_t PixelCacheSlots = 512;
 constexpr size_t MetricCacheSlots = 512;
-constexpr size_t KerningCacheSlots = 512;
+constexpr size_t KerningCacheSlots = 2048;  // 32 KiB of PSRAM per runtime.
 constexpr uint32_t AdapterRevision = 10;
 constexpr uint32_t SfntChecksumMagic = 0xB1B0AFBAu;
 // Unicode ends at 0x10FFFF, so the high bit safely marks a shaped glyph ID in
 // EpdGlyph::dataOffset without adding renderer-specific state to the SDK.
 constexpr uint32_t GlyphIdMarker = 0x80000000u;
+// Marks a bold or italic face in its cache ID, and so in every key it stores.
+constexpr uint32_t EmphasisCacheId = 1u << 23;
+constexpr uint64_t EmphasisKey = uint64_t(EmphasisCacheId) << 40;
 
 constexpr size_t alignSize(size_t value, size_t alignment) { return (value + alignment - 1) & ~(alignment - 1); }
 
@@ -113,20 +120,21 @@ struct MetricEntry {
 };
 
 struct KerningEntry {
-  uint64_t leftKey = 0;
-  uint32_t rightGlyph = 0;
+  uint64_t key = 0;    // Left and right codepoints.
+  uint32_t owner = 0;  // Face and point size; zero marks an empty slot.
   int8_t value = 0;
 };
+static_assert(sizeof(KerningEntry) == 16);
 
 constexpr size_t PixelTableBytes = alignSize(sizeof(PixelEntry) * PixelCacheSlots, alignof(std::max_align_t));
 constexpr size_t MetricTableBytes = alignSize(sizeof(MetricEntry) * MetricCacheSlots, alignof(std::max_align_t));
 constexpr size_t KerningTableBytes = alignSize(sizeof(KerningEntry) * KerningCacheSlots, alignof(std::max_align_t));
 constexpr size_t CacheTableBytes = PixelTableBytes + MetricTableBytes + KerningTableBytes;
 struct Runtime;
-Runtime* liveRuntime = nullptr;
+std::atomic<Runtime*> liveRuntime{nullptr};
 struct Runtime {
-  Runtime() { liveRuntime = this; }
-  ~Runtime() { liveRuntime = nullptr; }
+  Runtime() { liveRuntime.store(this, std::memory_order_release); }
+  ~Runtime() { liveRuntime.store(nullptr, std::memory_order_release); }
   // The worker lane's runtime is never destroyed and never registers as live.
   struct Worker {};
   explicit Runtime(Worker) : pixelRegionBytes(WorkerPixelBytes / 2) {}
@@ -156,22 +164,31 @@ struct Runtime {
 
   static size_t cacheIndex(const uint32_t cacheId, const uint32_t glyphOrCodepoint, const uint8_t points,
                            const size_t slots) {
-    return (glyphOrCodepoint * 31u + points * 7u + cacheId) % slots;
+    // Letters and faces have nearly consecutive IDs. Without mixing, 'A', 'b' and
+    // their bold and italic forms share one set and keep evicting each other.
+    const uint32_t face = cacheId & ~EmphasisCacheId;
+    const uint32_t mixed = (glyphOrCodepoint * 31u + points * 7u + face) * 0x9E3779B1u;
+    return (mixed >> 16) % slots;
   }
 
-  // Four candidates within the existing table let different faces/sizes share
-  // a hash without rebuilding each other's glyphs on every BW/AA pass. Keep
-  // lookup bounded and leave the idle no-eviction admission rule unchanged.
+  // Eight candidates within the existing table let different faces/sizes share
+  // a hash without rebuilding each other's glyphs on every BW/AA pass. Most
+  // text is regular, so bold and italic glyphs are the first to go: a regular
+  // glyph is replaced only when all eight are regular.
   template <typename Entry>
   static Entry& cacheEntry(Entry* entries, const size_t index, const uint64_t key) {
-    constexpr size_t ways = 4;
+    constexpr size_t ways = 8;
     const size_t first = index & ~(ways - 1);
     Entry* empty = nullptr;
+    Entry* emphasized = nullptr;
     for (size_t i = first; i < first + ways; ++i) {
-      if (entries[i].key == key) return entries[i];
-      if (!entries[i].key && !empty) empty = &entries[i];
+      auto& entry = entries[i];
+      if (entry.key == key) return entry;
+      if (!entry.key && !empty) empty = &entry;
+      if ((entry.key & EmphasisKey) && !emphasized) emphasized = &entry;
     }
-    return empty ? *empty : entries[index];
+    if (empty) return *empty;
+    return emphasized && !(entries[index].key & EmphasisKey) ? *emphasized : entries[index];
   }
 
   void clearPixels() {
@@ -237,16 +254,32 @@ struct Runtime {
     return true;
   }
 
-  int8_t kerning(freeink::font::FtFont& font, const uint32_t cacheId, const uint32_t leftGlyph,
-                 const uint32_t rightGlyph, const uint8_t points) {
-    if (!leftGlyph || !rightGlyph) return 0;
-    const uint64_t leftKey = cacheKey(cacheId, leftGlyph, points);
-    auto& entry = kerningEntries[(leftGlyph * 31u + rightGlyph * 17u + points * 7u + cacheId) % KerningCacheSlots];
-    if (entry.leftKey == leftKey && entry.rightGlyph == rightGlyph) return entry.value;
+  // Keyed by codepoint, so a hit skips both character-map searches; glyphFor
+  // turns a codepoint into a glyph ID and only runs on a miss. A page uses
+  // several hundred letter pairs per style, and a pair without a slot searches
+  // the font's GPOS tables every time it appears.
+  template <typename GlyphFor>
+  int8_t kerning(freeink::font::FtFont& font, const uint32_t cacheId, const uint32_t left, const uint32_t right,
+                 const uint8_t points, const GlyphFor& glyphFor) {
+    constexpr size_t ways = 4;
+    const uint64_t key = (uint64_t(left) << 32) | right;
+    const uint32_t owner = (cacheId << 8) | points;
+    const uint32_t mixed = ((left * 8191u + right) * 31u + points * 7u + cacheId) * 0x9E3779B1u;
+    const size_t index = (mixed >> 16) % KerningCacheSlots;
+    const size_t first = index & ~(ways - 1);
+    KerningEntry* slot = nullptr;
+    for (size_t i = first; i < first + ways; ++i) {
+      auto& entry = kerningEntries[i];
+      if (entry.key == key && entry.owner == owner) return entry.value;
+      if (!entry.owner && !slot) slot = &entry;
+    }
 
+    const uint32_t leftGlyph = glyphFor(left);
+    const uint32_t rightGlyph = glyphFor(right);
+    if (!leftGlyph || !rightGlyph) return 0;
     const auto measured = font.kerningGlyphs26_6(leftGlyph, rightGlyph, scalableFontPixelSize26_6(points));
     const auto value = int8_t(std::clamp<int32_t>(round26_6To16(measured), -128, 127));
-    entry = {leftKey, rightGlyph, value};
+    *(slot ? slot : &kerningEntries[index]) = {key, owner, value};
     return value;
   }
 
@@ -350,6 +383,9 @@ struct Runtime {
   }
 };
 Runtime& runtime() {
+  // Asked for several times per letter; a function static can cost a guard call
+  // each time, so only the first call gets that far.
+  if (auto* live = liveRuntime.load(std::memory_order_acquire)) return *live;
   static Runtime value;
   return value;
 }
@@ -392,6 +428,9 @@ void ScalableFontAccess::configure(SemaphoreHandle_t mutex) {
 }
 ScalableFontAccess::ScalableFontAccess(const Lane lane) {
   const bool worker = lane == Lane::Worker || (lane == Lane::Current && workerLaneDepth);
+  depth_ = worker ? &workerAccessDepth : &renderAccessDepth;
+  // A whole word holds the lock throughout, so its letters need not ask who has it.
+  if ((*depth_)++) return;
   SemaphoreHandle_t mutex = worker ? workerMutex : renderMutex;
   if (mutex && xSemaphoreGetMutexHolder(mutex) != xTaskGetCurrentTaskHandle()) {
     owned_ = xSemaphoreTake(mutex, portMAX_DELAY) == pdTRUE;
@@ -399,6 +438,7 @@ ScalableFontAccess::ScalableFontAccess(const Lane lane) {
   }
 }
 ScalableFontAccess::~ScalableFontAccess() {
+  --*depth_;
   if (owned_) xSemaphoreGive(mutex_);
 }
 
@@ -501,7 +541,7 @@ HalScalableFont::HalScalableFont() = default;
 HalScalableFont::~HalScalableFont() {
   ScalableFontAccess access(ScalableFontAccess::Lane::Render);
   dropWorkerTwin();
-  if (font_.ready() && liveRuntime) liveRuntime->clearCaches();
+  if (auto* live = liveRuntime.load(std::memory_order_acquire); live && font_.ready()) live->clearCaches();
   font_.deinit();
   streamFile_.close();
 }
@@ -514,8 +554,8 @@ bool HalScalableFont::openMemory(const uint8_t* bytes, size_t size) {
   return openMemory(bytes, size, options);
 }
 
-bool HalScalableFont::openMemory(const uint8_t* bytes, size_t size,
-                                 const freeink::font::FtFont::RenderOptions& options) {
+bool HalScalableFont::openMemory(const uint8_t* bytes, size_t size, const freeink::font::FtFont::RenderOptions& options,
+                                 const uint32_t identity) {
   lastLoadError_ = FontLoadError::Unsupported;
   if (!bytes || truetype::inspect(size, [&](size_t offset, uint8_t* dest, size_t count) {
                   std::memcpy(dest, bytes + offset, count);
@@ -525,6 +565,7 @@ bool HalScalableFont::openMemory(const uint8_t* bytes, size_t size,
     return false;
   }
   fontDataFailure_ = false;
+  if (identity) return openSource(bytes, size, false, options, identity);
   const auto summary = summarizeFontBytes(bytes, size);
   integrityChecksum_ = summary.checksum;
   integrityMismatch_ = summary.integrityMismatch;
@@ -614,6 +655,7 @@ bool HalScalableFont::openSource(const uint8_t* bytes, size_t size, const bool s
   lastLoadError_ = FontLoadError::None;
   return true;
 }
+void HalScalableFont::setEmphasized() { cacheId_ |= EmphasisCacheId; }
 bool HalScalableFont::setRenderOptions(const freeink::font::FtFont::RenderOptions& options) {
   ScalableFontAccess access(ScalableFontAccess::Lane::Render);
   if (!font_.ready()) return false;
@@ -1185,7 +1227,7 @@ int8_t HalScalableFont::kerning(void* ctx, uint32_t a, uint32_t b) {
     const auto ligature = cp >= 0xfb00 && cp <= 0xfb04 ? owner.ligatureGlyphs_[cp - 0xfb00] : 0;
     return ligature ? ligature : route.font->glyphId(cp);
   };
-  return route.runtime->kerning(*route.font, owner.cacheId_, glyph(a), glyph(b), s.points);
+  return route.runtime->kerning(*route.font, owner.cacheId_, a, b, s.points, glyph);
 }
 uint32_t HalScalableFont::ligature(void* ctx, uint32_t a, uint32_t b) {
   ScalableFontAccess access;

@@ -74,7 +74,9 @@ void ensureScalableBuiltinFamily(GfxRenderer& renderer, unsigned family) {
     options.slant16_16 = source.slant16_16;
     unsigned i = family * 4 + style;
     faces[i].emplace();
-    ok = faces[i]->openMemory(bytes.get(), assets[source.asset].rawSize, options);
+    // The build already hashed every outline into OutlineFingerprint, which also names saved layouts.
+    ok = faces[i]->openMemory(bytes.get(), assets[source.asset].rawSize, options, OutlineFingerprint + i);
+    if (ok && style) faces[i]->setEmphasized();
   }
   if (ok) {
     for (uint8_t points = ScalableContentMinPointSize; points <= ScalableContentMaxPointSize && ok; ++points) {
