@@ -7,7 +7,7 @@ nav_order: 1
 
 Welcome to CrossDink, a personal fork of CrossPoint Reader.
 
-[View on GitHub](https://github.com/uxjulia/CrossInk)
+[View on GitHub](https://github.com/prokrypt/CrossDink)
 
 ## User Docs
 

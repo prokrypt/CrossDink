@@ -49,7 +49,7 @@ The reported major version must be 21 or newer.
 ## Clone and initialize
 
 ```sh
-git clone --recursive https://github.com/uxjulia/CrossInk
+git clone --recursive https://github.com/prokrypt/CrossDink
 cd CrossDink
 ```
 
