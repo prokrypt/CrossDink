@@ -16,8 +16,8 @@ The project started as DualPoint, a plan to put the S3's second core to work. It
 CrossDink runs only on ESP32-S3 readers:
 
 - Xteink X4 Pro
-- Xteink X4 Classic
-- Seeed Studio Sticky
+- Xteink X4 Classic (untested: it builds, but we have not run it on this device)
+- Seeed Studio Sticky (untested: it builds, but we have not run it on this device)
 
 The ESP32-C3 Xteink X3 and X4 are not supported. For those, use [CrossInk](https://github.com/uxjulia/CrossInk).
 
@@ -93,7 +93,7 @@ CrossDink runs on a microcontroller, so very large folders or complex EPUBs can 
 
 ## Installation
 
-Build and flash from source with PlatformIO (see below). The flashing and revert steps in [Installation](./docs/installation.md) also apply, as long as you use a CrossDink `.bin` built for your device.
+Download the `.bin` for your device from the [releases page](https://github.com/prokrypt/CrossDink/releases) and follow [Installation](./docs/installation.md), or build and flash from source with PlatformIO (see below).
 
 Once CrossDink is installed, later builds can be flashed with SD Card Firmware Update in Settings, or uploaded over File Transfer.
 

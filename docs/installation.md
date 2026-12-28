@@ -8,26 +8,36 @@ nav_order: 2
 ## Supported Devices
 
 - Xteink X4 Pro
-- Xteink X4 Classic
-- Seeed Studio Sticky
+- Xteink X4 Classic (untested: it builds, but we have not run it on this device)
+- Seeed Studio Sticky (untested: it builds, but we have not run it on this device)
 
 The ESP32-C3 Xteink X3 and X4 are not supported. For those, use [CrossInk](https://github.com/uxjulia/CrossInk).
 
 Don't have a device yet? Get one directly from [Xteink](https://go.sjv.io/X4RGBb) or [Seeed Studio](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html?sensecap_affiliate=1Nxo3Gw&referring_service=link).
 
-Note: Your purchases using the above affiliate links help support ongoing development of Crossdink.
+Note: Your purchases using the above affiliate links support the development of CrossInk, which CrossDink is built on.
 
-## Web Installation via USB
+## Download
 
-#### For new installs and updates.
+Get the `firmware-*.bin` file for your device from the [releases page](https://github.com/prokrypt/CrossDink/releases):
+`firmware-x4-pro`, `firmware-x4-classic` or `firmware-sticky`.
 
-1. Navigate to [https://inky.crossink.dev/#flash-tools](https://inky.crossink.dev/#flash-tools) and select your device model.
-2. The latest version will be automatically selected, but if you ever want to revert to an earlier build, you can select it from the dropdown.
-3. Choose the firmware option you want to install.
-4. Click on the "Flash Firmware" button
+## SD Card Firmware Update
 
-X4 Pro uses the ESP32-S3 firmware option. Keep the reader connected during the
-download-mode and flashing steps shown by Inky.
+#### For readers that already run CrossInk or CrossDink. Works on USB locked devices.
+
+1. Put the downloaded `firmware-*.bin` file anywhere on your SD card.
+2. Go to `Settings > System > SD Card Firmware Update`, pick the file and update.
+
+## Update over Wi-Fi
+
+On a reader that runs CrossDink, `Settings > System > Check for Updates` downloads and installs the latest release.
+
+## USB Locked Devices
+
+If your device has USB data transfer disabled, install CrossInk first with [Inky](https://inky.crossink.dev/#flash-tools)
+(check the box for "I have a locked device"), then install CrossDink with SD Card Firmware Update. Inky installs
+CrossInk, not CrossDink.
 
 ## USB Drive
 
@@ -36,26 +46,9 @@ your computer. Eject the drive from the computer before disconnecting it; the
 reader restarts to Home when the drive is safely ejected or the cable is
 removed.
 
-## SD Card Firmware Update
-
-#### For installing newer versions of CrossDink. Can be used by USB locked devices.
-
-1. Follow the same steps from the Web Installation method above. There will be an option to download the firmware instead of USB flashing.
-2. Place the downloaded `firmware-*.bin` file on your SD card. You can place this file anywhere.
-3. Go to `Settings > System > SD Card Firmware Update` and navigate to the `.bin` file and update.
-
-## USB Locked Devices
-
-If your device has USB data transfer disabled:
-
-1. Navigate to [https://inky.crossink.dev/#flash-tools](https://inky.crossink.dev/#flash-tools) and check the box for "I have a locked device" at the top.
-2. The latest version will be automatically selected, but if you ever want to revert to an earlier build, you can select it from the dropdown.
-3. Choose the firmware option you want to download.
-4. Click on the "Download update.bin" button and follow the instructions.
-
 ## Command Line
 
-These instructions are for macOS and Linux. Windows users should use the web installer.
+These instructions are for macOS and Linux. On Windows, use `COM` port names, or the SD card steps above.
 
 Install `esptool`:
 
@@ -63,7 +56,7 @@ Install `esptool`:
 pip3 install esptool
 ```
 
-Download the `firmware-*.bin` file for your device from the [releases page](https://github.com/prokrypt/CrossDink/releases), then connect your device with USB-C.
+Download the firmware file, then connect your device with USB-C.
 
 Find the device port:
 
