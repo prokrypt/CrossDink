@@ -284,6 +284,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Version 1.7.0. Release bins for the X4 Pro, X4 Classic and Sticky come from this repository's [releases page](https://github.com/prokrypt/CrossDink/releases); a reader on 1.6.0 gets them with Settings > System > Check for Updates. The X4 Classic and Sticky builds are untested on real devices.
 - **Paragraph Indentation** replaces Force Paragraph Indents for EPUBs: Book's Style, Auto (adds missing indents, as the old setting did) or 0 to 5 spaces, for all books or one book. Extra Paragraph Spacing no longer hides the book's own indents; choose 0 to start every paragraph at the margin. Books lay out again once after the update.
 - The main text of an EPUB now has the size chosen in the reader, also in books that style their text smaller or larger. Headings and notes keep their proportions. This applies with Embedded Style on, outside Light mode.
+- The EPUB optimizer in File Transfer keeps the book's styles, image sizes and soft hyphens, and removes only CSS that nothing in the book uses. A new **Normalize Body Text Size** switch (on by default) gives regular paragraphs the size chosen on the reader.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
