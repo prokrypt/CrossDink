@@ -150,7 +150,7 @@ KOReaderProgress Entry::toProgress(const std::string& document) const {
   return progress;
 }
 
-bool park(const KOReaderProgressChange& change) {
+static bool parkImpl(const KOReaderProgressChange& change, const bool recent) {
   // Positions that can't be stored are dropped (true): only a write failure
   // is an error the caller should retry.
   if (change.progress.size() > MAX_XPATH) {
@@ -187,6 +187,7 @@ bool park(const KOReaderProgressChange& change) {
   int64_t oldestTimestamp = INT64_MAX;
   uint32_t slots = 0;
   uint32_t duplicates = 0;  // bit per slot index (MAX_ENTRIES <= 32)
+  bool newerKept = false;
   // cppcheck-suppress knownConditionTrueFalse ; compile-time guard
   static_assert(MAX_ENTRIES <= 32, "duplicate mask");
   forEachSlot([&](const uint32_t index, const bool valid, const Entry& stored) {
@@ -196,6 +197,7 @@ bool park(const KOReaderProgressChange& change) {
       return true;
     }
     if (sharesHash(entry, stored)) {
+      if (recent && stored.timestamp >= entry.timestamp) newerKept = true;
       if (target < 0)
         target = static_cast<int32_t>(index);
       else if (index < 32)
@@ -208,9 +210,11 @@ bool park(const KOReaderProgressChange& change) {
     }
     return true;
   });
+  if (newerKept) return true;
   if (target < 0) target = emptySlot;
   if (target < 0 && slots < MAX_ENTRIES) target = static_cast<int32_t>(slots);
   if (target < 0) {
+    if (recent && entry.timestamp <= oldestTimestamp) return true;
     target = oldest;
     LOG_INF("SYNC", "Parked positions full; evicting the oldest");
   }
@@ -219,6 +223,10 @@ bool park(const KOReaderProgressChange& change) {
   if (!writeSlot(static_cast<uint32_t>(target), slot)) return false;
   return clearSlots(duplicates);
 }
+
+bool park(const KOReaderProgressChange& change) { return parkImpl(change, false); }
+
+bool parkRecent(const KOReaderProgressChange& change) { return parkImpl(change, true); }
 
 bool find(const uint8_t (&id)[16], Entry& out) {
   bool found = false;

@@ -666,6 +666,105 @@ namespace {
 // The server keeps pages under 8 KB; anything much larger is not the feed.
 constexpr size_t MAX_CHANGES_RESPONSE_BYTES = 16 * 1024;
 
+std::optional<KOReaderRichPosition> readChangeRichPosition(JsonObjectConst pos) {
+  if (pos.isNull()) return std::nullopt;
+  KOReaderRichPosition rich;
+  rich.pctQ = pos["pctQ"].as<uint32_t>();
+  rich.spineIndex = pos["spine"].as<uint16_t>();
+  rich.pageNumber = pos["page"].as<uint16_t>();
+  const uint16_t pages = pos["pages"].as<uint16_t>();
+  rich.totalPages = pages > 0 ? pages : 1;
+  const uint16_t para = pos["para"].as<uint16_t>();
+  if (para > 0) rich.paragraphIndex = para;
+  rich.xpath = pos["xpath"].as<const char*>() ? pos["xpath"].as<const char*>() : "";
+  normalizeEpubBodies(rich.xpath);
+  return rich;
+}
+
+// The recent-list API returns the same locator/percentage fields as the feed,
+// but its envelope is "items" and does not include rich coordinates.
+bool readChange(JsonObjectConst entry, KOReaderProgressChange& change, bool richPositions,
+                bool allowPercentageOnly = false) {
+  const char* document = entry["document"].as<const char*>();
+  const char* progress = entry["progress"].as<const char*>();
+  if (!document || (!progress && !allowPercentageOnly)) return false;
+  change = {};
+  change.document = document;
+  for (JsonVariantConst alias : entry["aliases"].as<JsonArrayConst>()) {
+    if (change.aliasCount >= KOReaderProgressChange::MAX_ALIASES) break;
+    if (const char* value = alias.as<const char*>()) change.aliases[change.aliasCount++] = value;
+  }
+  change.percentage = entry["percentage"].as<float>();
+  change.progress = progress ? progress : "";
+  normalizeEpubBodies(change.progress);
+  change.device = entry["device"].as<const char*>() ? entry["device"].as<const char*>() : "";
+  change.timestamp = entry["timestamp"].as<int64_t>();
+  if (richPositions) change.position = readChangeRichPosition(entry["position"].as<JsonObjectConst>());
+  return true;
+}
+
+bool validDocumentHash(const char* document) {
+  return document && strlen(document) == 32 && strspn(document, "0123456789abcdefABCDEF") == 32;
+}
+
+KOReaderSyncClient::Error parseRecentProgress(const char* body, const size_t length, const char* reader,
+                                              const uint8_t limit, std::vector<KOReaderProgressChange>& changes) {
+  using Client = KOReaderSyncClient;
+  JsonDocument filter;
+  JsonObject fields = filter["items"][0].to<JsonObject>();
+  for (const char* key :
+       {"document", "aliases", "percentage", "progress", "device", "device_id", "timestamp", "status"})
+    fields[key] = true;
+  JsonDocument doc;
+  if (const auto error = deserializeJson(doc, body, length, DeserializationOption::Filter(filter))) {
+    LOG_ERR("KOSync", "Recent positions JSON error: %s", error.c_str());
+    return Client::JSON_ERROR;
+  }
+  const auto items = doc["items"].as<JsonArrayConst>();
+  if (items.isNull()) return Client::JSON_ERROR;
+  if (items.size() > limit) return Client::JSON_ERROR;
+  for (JsonObjectConst item : items) {
+    const char* deviceId = item["device_id"].as<const char*>();
+    const char* status = item["status"].as<const char*>();
+    const auto pct = item["percentage"];
+    if (!validDocumentHash(item["document"].as<const char*>()) || !deviceId || strcmp(deviceId, reader) == 0 ||
+        (status && strcmp(status, "finished") == 0) || !pct.is<float>() || !std::isfinite(pct.as<float>()) ||
+        pct.as<float>() <= 0.0f || pct.as<float>() >= 1.0f)
+      continue;
+    changes.emplace_back();
+    if (!readChange(item, changes.back(), false, true)) changes.pop_back();
+  }
+  return Client::OK;
+}
+
+KOReaderSyncClient::Error parseProgressDetail(const char* body, const size_t length, KOReaderProgress& progress) {
+  using Client = KOReaderSyncClient;
+  JsonDocument filter;
+  JsonObject fields = filter["devices"][0].to<JsonObject>();
+  for (const char* key : {"progress", "percentage", "device", "device_id", "timestamp"}) fields[key] = true;
+  for (const char* key : {"pctQ", "spine", "page", "pages", "para", "xpath"}) fields["position"][key] = true;
+  JsonDocument doc;
+  if (const auto error = deserializeJson(doc, body, length, DeserializationOption::Filter(filter))) {
+    LOG_ERR("KOSync", "Position detail JSON error: %s", error.c_str());
+    return Client::JSON_ERROR;
+  }
+  const auto devices = doc["devices"].as<JsonArrayConst>();
+  if (devices.isNull()) return Client::JSON_ERROR;
+  if (devices.size() == 0) return Client::NOT_FOUND;
+  const auto winner = devices[0].as<JsonObjectConst>();
+  const auto pct = winner["percentage"];
+  if (!pct.is<float>() || !std::isfinite(pct.as<float>()) || pct.as<float>() < 0 || pct.as<float>() > 1)
+    return Client::JSON_ERROR;
+  progress.progress = winner["progress"] | "";
+  normalizeEpubBodies(progress.progress);
+  progress.percentage = pct.as<float>();
+  progress.device = winner["device"] | "";
+  progress.deviceId = winner["device_id"] | "";
+  progress.timestamp = winner["timestamp"].as<int64_t>();
+  progress.position = readChangeRichPosition(winner["position"].as<JsonObjectConst>());
+  return Client::OK;
+}
+
 KOReaderSyncClient::Error parseChangesPage(const char* body, const size_t length, KOReaderSyncClient::ChangesPage& page,
                                            const KOReaderSyncClient::ChangeCallback callback, void* context) {
   // Keep only the fields the pull uses; everything else in the body is skipped.
@@ -716,38 +815,69 @@ KOReaderSyncClient::Error parseChangesPage(const char* body, const size_t length
   }
   KOReaderProgressChange& change = *changeStorage;
   for (JsonObjectConst entry : doc["changes"].as<JsonArrayConst>()) {
-    const char* document = entry["document"].as<const char*>();
-    const char* progress = entry["progress"].as<const char*>();
-    if (!document || !progress) continue;
-    change = {};
-    change.document = document;
-    for (JsonVariantConst alias : entry["aliases"].as<JsonArrayConst>()) {
-      if (change.aliasCount >= KOReaderProgressChange::MAX_ALIASES) break;
-      if (const char* value = alias.as<const char*>()) change.aliases[change.aliasCount++] = value;
-    }
-    change.percentage = entry["percentage"].as<float>();
-    change.progress = progress;
-    normalizeEpubBodies(change.progress);
-    change.device = entry["device"].as<const char*>() ? entry["device"].as<const char*>() : "";
-    change.timestamp = entry["timestamp"].as<int64_t>();
-    const JsonObjectConst pos = entry["position"].as<JsonObjectConst>();
-    if (richPositions && !pos.isNull()) {
-      KOReaderRichPosition rich;
-      rich.pctQ = pos["pctQ"].as<uint32_t>();
-      rich.spineIndex = pos["spine"].as<uint16_t>();
-      rich.pageNumber = pos["page"].as<uint16_t>();
-      const uint16_t pages = pos["pages"].as<uint16_t>();
-      rich.totalPages = pages > 0 ? pages : 1;
-      const uint16_t para = pos["para"].as<uint16_t>();
-      if (para > 0) rich.paragraphIndex = para;
-      rich.xpath = pos["xpath"].as<const char*>() ? pos["xpath"].as<const char*>() : "";
-      normalizeEpubBodies(rich.xpath);
-      change.position = std::move(rich);
-    }
+    if (!readChange(entry, change, richPositions)) continue;
     ++page.count;
     if (callback && !callback(change, context)) break;
   }
   return KOReaderSyncClient::OK;
+}
+
+// GET with the sync credentials; parse(body, length) sees only a 2xx answer.
+template <typename Parse>
+KOReaderSyncClient::Error getAndParse(const std::string& url, const Parse& parse) {
+  using Client = KOReaderSyncClient;
+  if (insufficientHeap()) return Client::LOW_MEMORY;
+
+#ifdef SIMULATOR
+  HTTPClient http;
+  std::unique_ptr<WiFiClientSecure> secureClient;
+  WiFiClient plainClient;
+  if (isHttpsUrl(url)) {
+    secureClient.reset(new WiFiClientSecure);
+    secureClient->setInsecure();
+    http.begin(*secureClient, url.c_str());
+  } else {
+    http.begin(plainClient, url.c_str());
+  }
+  addAuthHeaders(http);
+  const int httpCode = http.GET();
+  Client::lastHttpCode = httpCode;
+  Client::lastTransportError = (httpCode < 0) ? httpCode : 0;
+  if (!isSuccessfulHttpCode(httpCode)) {
+    http.end();
+    if (httpCode == 401) return Client::AUTH_FAILED;
+    if (httpCode == 404) return Client::NOT_FOUND;
+    return httpCode < 0 ? Client::NETWORK_ERROR : Client::SERVER_ERROR;
+  }
+  const String body = http.getString();
+  http.end();
+  return parse(body.c_str(), static_cast<size_t>(body.length()));
+#else
+  freeink::SecureHttpClient http;
+  http.setInsecure();
+  if (!http.begin(url)) {
+    LOG_ERR("KOSync", "Bad URL: %s", url.c_str());
+    return Client::NETWORK_ERROR;
+  }
+  applyAuthHeaders(http);
+  const int httpCode = http.GET();
+  Client::lastHttpCode = httpCode;
+  Client::lastTransportError = (httpCode < 0) ? httpCode : 0;
+  if (httpCode <= 0) {
+    http.end();
+    return Client::NETWORK_ERROR;
+  }
+  if (!isSuccessfulHttpCode(httpCode)) {
+    http.end();
+    if (httpCode == 401) return Client::AUTH_FAILED;
+    if (httpCode == 404) return Client::NOT_FOUND;
+    return Client::SERVER_ERROR;
+  }
+  const std::string& body = http.getString();
+  const auto result = parse(body.c_str(), body.size());
+  http.end();
+  return result;
+#endif
 }
 }  // namespace
 
@@ -766,58 +896,39 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgressChanges(const uint32_t 
   const std::string url = KOREADER_STORE.getBaseUrl() + query;
   LOG_DBG("KOSync", "Getting changes since %lu (heap: %u)", static_cast<unsigned long>(since),
           static_cast<unsigned>(ESP.getFreeHeap()));
-  if (insufficientHeap()) return LOW_MEMORY;
+  const auto result = getAndParse(url, [&](const char* body, const size_t length) {
+    return parseChangesPage(body, length, page, callback, context);
+  });
+  return result == NOT_FOUND ? FEED_UNSUPPORTED : result;
+}
 
-#ifdef SIMULATOR
-  HTTPClient http;
-  std::unique_ptr<WiFiClientSecure> secureClient;
-  WiFiClient plainClient;
-  if (isHttpsUrl(url)) {
-    secureClient.reset(new WiFiClientSecure);
-    secureClient->setInsecure();
-    http.begin(*secureClient, url.c_str());
-  } else {
-    http.begin(plainClient, url.c_str());
-  }
-  addAuthHeaders(http);
-  const int httpCode = http.GET();
-  lastHttpCode = httpCode;
-  lastTransportError = (httpCode < 0) ? httpCode : 0;
-  if (!isSuccessfulHttpCode(httpCode)) {
-    http.end();
-    if (httpCode == 401) return AUTH_FAILED;
-    if (httpCode == 404) return FEED_UNSUPPORTED;
-    return httpCode < 0 ? NETWORK_ERROR : SERVER_ERROR;
-  }
-  const String body = http.getString();
-  http.end();
-  return parseChangesPage(body.c_str(), body.length(), page, callback, context);
-#else
-  freeink::SecureHttpClient http;
-  http.setInsecure();
-  if (!http.begin(url)) {
-    LOG_ERR("KOSync", "Bad URL: %s", url.c_str());
-    return NETWORK_ERROR;
-  }
-  applyAuthHeaders(http);
-  const int httpCode = http.GET();
-  lastHttpCode = httpCode;
-  lastTransportError = (httpCode < 0) ? httpCode : 0;
-  if (httpCode <= 0) {
-    http.end();
-    return NETWORK_ERROR;
-  }
-  if (!isSuccessfulHttpCode(httpCode)) {
-    http.end();
-    if (httpCode == 401) return AUTH_FAILED;
-    if (httpCode == 404) return FEED_UNSUPPORTED;
-    return SERVER_ERROR;
-  }
-  const std::string& body = http.getString();
-  const Error result = parseChangesPage(body.c_str(), body.size(), page, callback, context);
-  http.end();
-  return result;
-#endif
+KOReaderSyncClient::Error KOReaderSyncClient::getRecentProgress(std::vector<KOReaderProgressChange>& changes) {
+  changes.clear();
+  lastHttpCode = 0;
+  lastTransportError = 0;
+  if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
+  char reader[32];
+  if (!readerId(reader, sizeof(reader))) snprintf(reader, sizeof(reader), "%s", SHARED_DEVICE_ID);
+  changes.reserve(MAX_RECENT_PROGRESS);
+  const std::string url = KOREADER_STORE.getBaseUrl() + "/api/v1/progress?limit=" + std::to_string(MAX_RECENT_PROGRESS);
+  const auto result = getAndParse(url, [&](const char* body, const size_t length) {
+    return parseRecentProgress(body, length, reader, MAX_RECENT_PROGRESS, changes);
+  });
+  return result == NOT_FOUND ? FEED_UNSUPPORTED : result;
+}
+
+KOReaderSyncClient::Error KOReaderSyncClient::getRecentProgressDetail(const std::string& document,
+                                                                      KOReaderProgress& progress) {
+  lastHttpCode = 0;
+  lastTransportError = 0;
+  if (!KOREADER_STORE.hasCredentials()) return NO_CREDENTIALS;
+  if (!validDocumentHash(document.c_str())) return JSON_ERROR;
+  progress.document = document;
+  // The legacy /syncs/progress route intentionally omits structured coordinates
+  // on CrossPoint Sync. The v1 document detail returns its newest device first.
+  return getAndParse(
+      KOREADER_STORE.getBaseUrl() + "/api/v1/progress/" + document,
+      [&](const char* body, const size_t length) { return parseProgressDetail(body, length, progress); });
 }
 
 bool KOReaderSyncClient::readerId(char* out, const size_t capacity) {
