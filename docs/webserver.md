@@ -113,6 +113,11 @@ repairs such as safer SVG handling. Advanced Mode lets you pick the target
 device, JPEG quality, image split or rotation handling, split overlap, and
 whether large EPUB sections should be split into smaller reader sections.
 
+The optimizer keeps the book's own styles, image sizes and invisible typography
+marks, and removes only CSS rules and stylesheets that nothing in the book uses.
+**Normalize Body Text Size** (on by default) gives regular paragraphs the size
+chosen on the reader; captions, verse, notes and fixed-layout books keep theirs.
+
 Optimization changes the EPUB file contents before upload. Note: if you use
 hash-based KOReader sync, this will break the syncing because it changes the epub
 and therefore the hash. Use filename based syncing to ensure compatibility.
