@@ -14,6 +14,7 @@
 #include "components/CatalogScreens.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/icons/listIcons.h"
+#include "network/WifiBackgroundJoin.h"
 
 void CatalogActivity::onEnter() {
   UiListActivity::onEnter();
@@ -23,6 +24,7 @@ void CatalogActivity::onEnter() {
 
 void CatalogActivity::onExit() {
   Activity::onExit();
+  wifi_background_join::wait();  // an app opened over the Plugins screen may still be turning it off
   // The remote's own link stays up: turning it off here left mDNS on a freed netif (panic in MDNS.end()).
   if (WiFi.getMode() != WIFI_MODE_NULL && !keepWifiForRemote()) {
     WiFi.disconnect(false);
