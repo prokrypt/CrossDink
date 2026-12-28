@@ -1719,7 +1719,13 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
   const std::string tmpPath = coverPath + ".tmp";
   // The converters write row by row without checking; the write buffer makes
   // those writes few and reports a failed one (a full card) at close.
-  constexpr size_t COVER_WRITE_BUFFER_BYTES = 4096;
+  const auto openTmp = [&](FsFile& coverBmp) {
+    if (!Storage.openFileForWrite("EBP", tmpPath, coverBmp)) return false;
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+    coverBmp.enableWriteBuffer(4096);  // the simulator and test HALs have none
+#endif
+    return true;
+  };
   const auto publish = [&](FsFile& source, FsFile& coverBmp, const bool converted) {
     source.close();
     if (coverBmp.close() && converted && Storage.rename(tmpPath.c_str(), coverPath.c_str())) return true;
@@ -1740,11 +1746,10 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
     }
 
     FsFile coverBmp;
-    if (!Storage.openFileForWrite("EBP", tmpPath, coverBmp)) {
+    if (!openTmp(coverBmp)) {
       coverJpg.close();
       return false;
     }
-    coverBmp.enableWriteBuffer(COVER_WRITE_BUFFER_BYTES);
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover JPG decode");
     return publish(coverJpg, coverBmp,
                    JpegToBmpConverter::jpegFileToBmpStream(coverJpg, coverBmp, cropped, imageLevels));
@@ -1762,11 +1767,10 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
     }
 
     FsFile coverBmp;
-    if (!Storage.openFileForWrite("EBP", tmpPath, coverBmp)) {
+    if (!openTmp(coverBmp)) {
       coverPng.close();
       return false;
     }
-    coverBmp.enableWriteBuffer(COVER_WRITE_BUFFER_BYTES);
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover PNG decode");
     return publish(coverPng, coverBmp, PngToBmpConverter::pngFileToBmpStream(coverPng, coverBmp, cropped, imageLevels));
   }
@@ -1783,11 +1787,10 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
     }
 
     FsFile coverBmp;
-    if (!Storage.openFileForWrite("EBP", tmpPath, coverBmp)) {
+    if (!openTmp(coverBmp)) {
       coverGif.close();
       return false;
     }
-    coverBmp.enableWriteBuffer(COVER_WRITE_BUFFER_BYTES);
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover GIF decode");
     return publish(coverGif, coverBmp, GifToBmpConverter::gifFileToBmpStream(coverGif, coverBmp, cropped, imageLevels));
   }
