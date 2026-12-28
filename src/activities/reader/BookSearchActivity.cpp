@@ -92,6 +92,7 @@ void BookSearchActivity::joinWorker() {
 
 void BookSearchActivity::workerMain(void* param) {
   auto* self = static_cast<BookSearchActivity*>(param);
+  // cppcheck-suppress unreadVariable ; read only by LOG_DBG, compiled out in release
   const unsigned long start = millis();
   self->worker.failed = !self->searchBook();
   LOG_DBG("SRCH", "%u match(es) in %lums, stack left %u", static_cast<unsigned>(self->scanner.hits.size()),
