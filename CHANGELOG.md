@@ -444,6 +444,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - A reading position the card returns damaged is no longer overwritten just by opening the book, a cover cut short by a reset or a full card is made again, and enlarged JPEG pictures no longer show stray pixels at block edges. A book's first open also needs fewer card transfers.
 - Library no longer shows one author's name on another author's books when their names start alike; the Library index updates itself once. Web, WebDAV and USB file transfer now protect the same system folders whatever their upper or lower case. A long press on a word runs the chosen Long-press Text action even when the finger moves slightly. The folder picker opens a folder on the first press. A Confirm press held while Wi-Fi connects no longer acts on the next screen. The dictionary close button lines up with the word, and the web settings name the Home button actions.
 - A chapter heading that links to the book's contents page now opens the whole contents page, and its chapter links work: a tap opens the chapter, a swipe up or down scrolls, Back returns to the page you came from. A Previous Chapter button press while a chapter is being laid out again no longer skips the chapter you are in.
+- **Optimized books:** pictures and covers shown a little smaller than the File Transfer optimizer made them (for example with wider margins) no longer get stripes or a coarse pattern in even gray areas.
 
 ### Added
 
