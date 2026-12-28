@@ -119,6 +119,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Settings > System > Files & Cache > Save Debug Log Before Sleep: keeps the log of several deep sleeps in crossdink-debug.log on the SD card, for reporting problems. Off by default.
 - Progressive JPEG pictures in EPUB books get their full detail. A picture still appears as fast as before; the sharp version is made while you read and is used from the next time its page is drawn.
 - Side buttons can run a second shortcut on a double press while reading, and **Settings > Controls > Side Buttons** sets the long-press duration (250 to 1200 ms) and the double-press threshold (150 to 500 ms). The double press is off by default; page turns stay as fast as before until a button gets one.
+- **Sync Books** with a CrossPoint Sync server also fetches the five newest positions from your other readers and keeps those for books you have not opened here, so a book copied to the card later opens at the right place. A position received from another reader is now found with the same text rules used to send one, so it no longer lands a character or a page early.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
