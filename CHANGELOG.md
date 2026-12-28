@@ -125,6 +125,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Swipe left or right in Settings to go to the next or previous tab. A right swipe from the left edge still goes back.
 - Page Turn Directions on the reTerminal Sticky. With **Orientation Aware** on, its side buttons now follow the direction they point at in both landscape orientations.
 - Run user-made apps on the reader: a plugin folder with a Dessen `app.bin` opens from **Home > Plugins** (see `docs/sd-plugins.md`).
+- A user-made app can be the Home screen (**Settings > Display > Home Launcher**), with recent books, covers and progress, and apps can show reading streaks and daily reading time while **Track Reading Stats** is on.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
