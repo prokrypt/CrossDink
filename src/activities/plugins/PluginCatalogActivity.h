@@ -26,6 +26,7 @@ struct PluginRef {
   std::string description;   // one-line summary, if provided
   std::string pickerValue;   // installed version (if valid) and optional chevron
   std::string manifestPath;  // device.json path, "" for a web-only plugin
+  std::string appPath;       // app.bin path when the plugin is an app this device can run
   PluginLocations::DeviceKind deviceKind = PluginLocations::DeviceKind::None;
 };
 

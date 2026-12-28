@@ -73,6 +73,39 @@ Replacing a book clears its cached content. Reading preferences and progress
 continue to use CrossInk's existing stores. Existing file-manager rename and move
 operations keep their reader-state migration behavior.
 
+## Apps
+
+A plugin folder with a [Dessen](https://github.com/Free-Ink/dessen) `app.bin` and a
+`manifest.json` is an app that runs on the reader itself. Open it from **Home >
+Plugins**. Its [app guide](https://github.com/Free-Ink/dessen/blob/main/docs/writing-apps.md)
+covers the SDK and the desktop runner. Build for `rv32im` against the version
+pinned in `platformio.ini`; a minimal manifest is:
+
+```json
+{ "title": "My App", "description": "A small app" }
+```
+
+An app that needs `touch`, `buttons` or `psram` lists them, for example
+`"requires": ["touch"]`, and opens only on a reader that has them. An app can use
+up to 4 MiB of memory.
+
+Apps run inside an interpreter that checks every memory access, so a broken app
+stops with **App Failed** and the reader goes on. Leave an app with its own Back
+control, the Home key or gesture, or by holding Back for a second.
+
+An app can use:
+
+- its own folder, except that it cannot change `app.bin`, `manifest.json`,
+  `device.json`, `plugin.js` or hidden files there;
+- **ordinary files on the SD card, your books included: read, change and delete**;
+- the network, once Wi-Fi is on (it can join your saved network, never read its
+  password): replies up to 8 KiB, downloads up to 32 MiB;
+- the light (until you change it or restart), battery level, clock, language and
+  a device id made for that app alone.
+
+It cannot reach settings, passwords, caches, `/debug`, hidden folders or other
+plugins. Install apps only from sources you trust.
+
 ## Device catalog example
 
 ```json

@@ -30,6 +30,7 @@
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
+#include "activities/plugins/DessenAppActivity.h"
 #include "activities/settings/PluginHubInstallActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/DetailsActivity.h"
@@ -41,6 +42,7 @@
 #include "network/ProtectedPaths.h"
 #include "util/BookCacheUtils.h"
 #include "util/FirmwareIdentity.h"
+#include "util/HomeApps.h"
 #include "util/PluginBundle.h"
 #include "util/PluginEvents.h"
 #include "util/PluginHttp.h"
@@ -219,7 +221,10 @@ std::vector<PluginRef> discoverPlugins(const std::vector<PluginLocations::Entry>
     // version when the install manifest has none.
     if (e.hasManifest) readPluginMetadata(e.dir + "/manifest.json", ref);
     if (e.hasDevice) readPluginMetadata(ref.manifestPath, ref, true);
-    if (ref.deviceKind == PluginLocations::DeviceKind::Catalog) {
+#if CROSSPOINT_DESSEN_APPS
+    if (isInstalledDessenApp(e.dir + "/app.bin")) ref.appPath = e.dir + "/app.bin";
+#endif
+    if (ref.deviceKind == PluginLocations::DeviceKind::Catalog || !ref.appPath.empty()) {
       ref.pickerValue += ref.pickerValue.empty() ? ">" : " >";
     }
 
@@ -1509,6 +1514,18 @@ void PluginCatalogActivity::activateIndex(const int index) {
     }
     const int syntheticHubRows = showPluginHubInstallRow ? 1 : 0;
     const PluginRef& plugin = installedPlugins[index - syntheticHubRows];
+#if CROSSPOINT_DESSEN_APPS
+    if (!plugin.appPath.empty()) {
+      auto dessenApp = makeUniqueNoThrow<DessenAppActivity>(renderer, mappedInput, plugin.appPath);
+      if (!dessenApp) {
+        LOG_ERR("PCAT", "OOM: app");
+        return;
+      }
+      app.clearTapFlash();
+      activityManager.pushActivity(std::move(dessenApp));
+      return;
+    }
+#endif
     if (plugin.deviceKind != PluginLocations::DeviceKind::Catalog) return;
     app.clearTapFlash();  // the row leaves this screen
     pickerReturnName = plugin.name;
@@ -1853,8 +1870,8 @@ void PluginCatalogActivity::rebuildRowItems() {
   if (state == State::PLUGIN_PICKER) {
     if (showPluginHubInstallRow) addRow(tr(STR_PLUGIN_HUB), tr(STR_PLUGIN_HUB_DESCRIPTION), ">");
     for (const auto& plugin : installedPlugins) {
-      const char* subtitle =
-          plugin.deviceKind == PluginLocations::DeviceKind::None ? tr(STR_PLUGIN_WEB_ONLY) : plugin.description.c_str();
+      const bool webOnly = plugin.deviceKind == PluginLocations::DeviceKind::None && plugin.appPath.empty();
+      const char* subtitle = webOnly ? tr(STR_PLUGIN_WEB_ONLY) : plugin.description.c_str();
       addRow(plugin.title.c_str(), subtitle, plugin.pickerValue.c_str());
     }
   } else if (state == State::LIST_PICKER) {
