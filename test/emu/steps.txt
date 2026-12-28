@@ -1,18 +1,19 @@
 # x4-pro-debug on a fresh SD holding books/test_reader_rendering_matrix.epub (x4prosim sim.py steps).
-# "shot NAME" is compared with goldens/NAME.png. GOTO opens its screen 0.5 s after the reply.
+# "shot NAME" is compared with goldens/NAME.png. GOTO opens its screen 0.5 s of
+# guest time after the reply, and logs it then: wait for that line, not for host seconds.
 waitlog Entering activity: Home 240
 cmd WAITIDLE 30000
 shot home
 cmd GOTO files
-wait 1
+waitlog SER. GOTO files
 cmd WAITIDLE 30000
 shot files
 cmd GOTO library
-wait 1
+waitlog SER. GOTO library
 cmd WAITIDLE 30000
 shot library
 cmd GOTO settings
-wait 1
+waitlog SER. GOTO settings
 cmd WAITIDLE 30000
 shot settings
 # SWIPE and TOUCH take panel coordinates: portrait x,y is y,480-x
@@ -21,7 +22,7 @@ wait 1
 cmd WAITIDLE 30000
 shot settings-reader
 cmd GOTO goodies
-wait 1
+waitlog SER. GOTO goodies
 cmd WAITIDLE 30000
 shot goodies
 cmd OPEN /books/test_reader_rendering_matrix.epub
@@ -39,18 +40,19 @@ wait 1
 cmd WAITIDLE 30000
 shot reader-spacing
 cmd GOTO home
-wait 1
+waitlog SER. GOTO home
 cmd WAITIDLE 30000
 shot home-recent
 cmd SET uiTheme 6
 cmd GOTO home
-wait 1
+waitlog SER. GOTO home
 cmd WAITIDLE 30000
 shot home-dashboard
 cmd SET uiTheme 1
 cmd GOTO home
-wait 1
+waitlog SER. GOTO home
 cmd WAITIDLE 30000
 cmd SLEEP
-wait 5
+waitlog 8179 power-down
+wait 1
 shot sleep
