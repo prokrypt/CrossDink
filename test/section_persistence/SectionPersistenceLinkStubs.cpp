@@ -40,6 +40,9 @@ bool Epub::readItemContentsToStream(const std::string&, Print&, size_t, bool) co
 std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string&, const std::string&, HtmlInflateStream*) const {
   return nullptr;
 }
+uint16_t Epub::bodyTextScale(const EpubRenderMode mode) {
+  return mode == EpubRenderMode::Light ? 256 : bodyTextScales_[EpubBodyTextSize::lookup(mode)];
+}
 bool CssParser::loadFromCache() { return false; }
 bool CssParser::hasCache() const { return false; }
 void CssParser::clearDiskRuleMemo() const {}

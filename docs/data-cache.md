@@ -51,6 +51,7 @@ CrossInk's `/.crosspoint` is read in place: a `/.crossdink` file or folder that 
 │   ├── thumb_*.bmp         # Home/recent-books thumbnail images
 │   ├── book.bin            # Book metadata, spine, table of contents, etc.
 │   ├── css_rules.cache     # Parsed CSS rules of the whole book (fonts and sizes it uses)
+│   ├── body_text.bin       # Size most of the book's text is styled at, measured once
 │   ├── chapter_css/        # Parsed CSS rules per list of stylesheets a chapter links
 │   ├── content/<n>/        # Extracted chapter HTML, 32 chapters per folder (n = spine / 32)
 │   └── layout/<n>/         # Pre-rendered chapter/page layout data, 32 chapters per folder

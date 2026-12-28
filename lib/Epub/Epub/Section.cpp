@@ -879,6 +879,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
       buildOptions.previewMaxPages, true, spec.characterSpacing);
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   if (inflateOverlapped) visitor.setStreamInput(&overlappedInflate);
+  if (embeddedStyle) visitor.setBodyTextScale(epub->bodyTextScale(renderMode));
   bool cancelled = false;
   bool success = false;
   if (cancelBuild()) {
@@ -1297,6 +1298,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   build_->parser->setAutoFitLineSpacing(spec.autoFitLineSpacing);
   build_->parser->setPaginateNavigationLinks(buildOptions.paginateNavigationLinks);
   build_->parser->setPublisherFonts(spec.publisherFonts);
+  if (embeddedStyle) build_->parser->setBodyTextScale(epub->bodyTextScale(renderMode));
   build_->parser->setPageBreakAt(pageBreakAt_);
   if (buildOptions.passageOffset) {
     build_->parser->setPassage(passageStart);

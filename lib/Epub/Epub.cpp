@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "Epub/ChapterCss.h"
+#include "Epub/OptimizerSizing.h"
 #include "Epub/ReferencePageNavigation.h"
 #include "Epub/css/CssCacheSource.h"
 #include "Epub/image/OptimizerCachePublish.h"
@@ -2430,6 +2431,15 @@ bool Epub::seedOptimizerImageCache(const std::string& itemHref, const int expect
 
 // Most books carry neither optimizer manifest. One directory scan settles both and an empty
 // marker in the content-keyed cache folder remembers it, so reopening needs no ZIP access.
+bool Epub::optimizerChoseBodyTextSize() {
+  if (optionalManifestsAbsent()) return false;
+  size_t size = 0;
+  if (!getItemSize(kOptimizerManifestPath, &size)) return false;
+  const HeapByteBuffer manifest = readItemToPsram(kOptimizerManifestPath, size);
+  // Never override a choice that could not be read.
+  return !manifest || OptimizerSizing::specified(manifest.get(), size);
+}
+
 bool Epub::optionalManifestsAbsent() {
   if (optimizerManifestAbsent) return true;
   const std::string marker = cachePath + "/no-manifests";

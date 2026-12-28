@@ -188,6 +188,16 @@ TEST_F(ChapterCss, KeepsReadableSheetsAndRetriesTheFailedOneLater) {
   EXPECT_EQ(full->resolveStyle("p", "").fontStyle, CssFontStyle::Italic);
 }
 
+TEST_F(ChapterCss, ReadsLinksFromASampleCutOffMidChapter) {
+  writeBook();
+  const auto bytes = chapter(sheetLink("../css/a.css"));
+  const std::string html(bytes.begin(), bytes.end());
+  const auto css =
+      Epub("/book.epub", "/cache").loadSampleCss(html.substr(0, html.find("</body>")), "OPS/text/ch.xhtml");
+  ASSERT_TRUE(css);
+  EXPECT_EQ(css->resolveStyle("p", "").fontWeight, CssFontWeight::Bold);
+}
+
 TEST_F(ChapterCss, KeepsLinksBeforeMalformedMarkup) {
   const auto css = load(sheetLink("../css/a.css") + "<broken");
   ASSERT_TRUE(css);

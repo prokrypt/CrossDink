@@ -96,14 +96,12 @@ struct LinkProbe {
   }
 };
 
-bool findChapterSheets(const std::string& htmlPath, const std::string& chapterHref, HtmlInflateStream* stream,
-                       std::vector<std::string>& out) {
-  HalFile html;
-  if (!stream && !Storage.openFileForRead("EBP", htmlPath, html)) return false;
+// read(buffer, size) returns the bytes read, 0 at the end, or a negative number on failure.
+template <typename Read>
+bool findChapterSheets(const std::string& chapterHref, std::vector<std::string>& out, const Read& read) {
   LinkProbe probe{XML_ParserCreate(nullptr), parentDir(chapterHref), {}};
   if (!probe.parser) {
     LOG_ERR("EBP", "OOM: stylesheet link probe");
-    html.close();
     return false;
   }
   XML_SetUserData(probe.parser, &probe);
@@ -111,10 +109,8 @@ bool findChapterSheets(const std::string& htmlPath, const std::string& chapterHr
   bool ok = true;
   while (!probe.finished) {
     void* const buffer = XML_GetBuffer(probe.parser, PROBE_CHUNK_BYTES);
-    const int length = !buffer  ? -1
-                       : stream ? static_cast<int>(stream->read(buffer, PROBE_CHUNK_BYTES))
-                                : html.read(buffer, PROBE_CHUNK_BYTES);
-    ok = length >= 0 && !(stream && stream->failed());
+    const int length = buffer ? read(buffer, PROBE_CHUNK_BYTES) : -1;
+    ok = length >= 0;
     if (!ok || length == 0) break;
     if (XML_ParseBuffer(probe.parser, length, XML_FALSE) == XML_STATUS_ERROR) {
       // Malformed markup keeps the links seen so far, as the layout pass keeps its text.
@@ -123,8 +119,6 @@ bool findChapterSheets(const std::string& htmlPath, const std::string& chapterHr
     }
   }
   XML_ParserFree(probe.parser);
-  html.close();
-  if (stream) stream->rewind();
   if (!ok) LOG_ERR("EBP", "Could not read stylesheet links: %s", chapterHref.c_str());
   out = std::move(probe.paths);
   return ok;
@@ -149,8 +143,34 @@ bool Epub::parseChapterSheet(CssParser& parser, const std::string& cssPath, cons
 std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string& htmlPath, const std::string& chapterHref,
                                                 HtmlInflateStream* stream) const {
   std::vector<std::string> sheets;
-  if (!findChapterSheets(htmlPath, chapterHref, stream, sheets)) return nullptr;
+  bool found;
+  if (stream) {
+    found = findChapterSheets(chapterHref, sheets, [stream](void* buffer, const size_t size) {
+      const auto length = static_cast<int>(stream->read(buffer, size));
+      return stream->failed() ? -1 : length;
+    });
+    stream->rewind();
+  } else {
+    HalFile html;
+    if (!Storage.openFileForRead("EBP", htmlPath, html)) return nullptr;
+    found = findChapterSheets(chapterHref, sheets,
+                              [&html](void* buffer, const size_t size) { return html.read(buffer, size); });
+    html.close();
+  }
+  return found ? loadLinkedCss(std::move(sheets)) : nullptr;
+}
 
+std::unique_ptr<CssParser> Epub::loadSampleCss(std::string_view html, const std::string& chapterHref) const {
+  std::vector<std::string> sheets;
+  const bool found = findChapterSheets(chapterHref, sheets, [&html](void* buffer, const size_t size) {
+    const size_t length = html.copy(static_cast<char*>(buffer), size);
+    html.remove_prefix(length);
+    return static_cast<int>(length);
+  });
+  return found ? loadLinkedCss(std::move(sheets)) : nullptr;
+}
+
+std::unique_ptr<CssParser> Epub::loadLinkedCss(std::vector<std::string> sheets) const {
   // Broken links and oversized sheets must not make the chapter unreadable.
   ChapterCssKey key;
   ZipFile::EntryIdentity id;

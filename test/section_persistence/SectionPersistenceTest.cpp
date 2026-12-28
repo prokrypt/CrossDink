@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "Epub/OptimizerSizing.h"
+
 // Std headers must come before the macro hacks: `#define class struct` breaks their templates.
 #define class struct
 #define private public
@@ -468,6 +470,18 @@ TEST_F(SectionPersistenceTest, FailedBuildKeepsItsFinishedPages) {
   ASSERT_TRUE(reopened.loadSectionFile(harness.spec));
   EXPECT_TRUE(reopened.isPartial());
   EXPECT_EQ(reopened.pageCount, 2);
+}
+
+TEST(OptimizerSizingTest, OnlyARecordedOrUnreadableChoiceSkipsMeasuring) {
+  const auto specified = [](const std::string& features) {
+    const std::string json = R"({"format":"crossink-optimizer","version":1,"features":)" + features + "}";
+    return OptimizerSizing::specified(reinterpret_cast<const uint8_t*>(json.data()), json.size());
+  };
+  EXPECT_TRUE(specified(R"({"normalizeBodyFontSize":true})"));
+  EXPECT_TRUE(specified(R"({"normalizeBodyFontSize":false})"));
+  EXPECT_FALSE(specified(R"({"normalizeBodyFontSize":"false"})"));
+  EXPECT_FALSE(specified(R"({"htmlNormalized":true})"));
+  EXPECT_TRUE(specified("{"));
 }
 
 TEST_F(SectionPersistenceTest, LayoutSignatureChangesWithTheSectionFormat) {
