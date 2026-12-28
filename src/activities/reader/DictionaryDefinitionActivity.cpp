@@ -524,10 +524,11 @@ Rect DictionaryDefinitionActivity::closeButtonRect() const {
   const Rect header = definitionHeaderRect();
   const int size = std::min(kDictionaryCloseTouchSize, std::min(header.width, header.height));
   if (hasModalBackground()) {
-    // Anchor the close control to the frame, above and right of the headword row.
-    return Rect{modalX_ + modalWidth_ - size, modalY_, size, size};
+    // Align with the padded headword row instead of the dialog's corner.
+    return Rect{header.x + header.width - size, header.y + (header.height - size) / 2, size, size};
   }
-  return Rect{header.x + header.width - size, header.y + header.height - size, size, size};
+  const int inset = std::min(8, header.width - size);
+  return Rect{header.x + header.width - size - inset, header.y + header.height - size, size, size};
 }
 #endif
 

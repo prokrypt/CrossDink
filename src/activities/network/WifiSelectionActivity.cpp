@@ -1149,7 +1149,9 @@ void WifiSelectionActivity::loop() {
       connectingScreenDueMs = 0;
       requestUpdate();
     }
-    checkConnectionStatus();
+    // Result screens act on a Confirm release, so do not open one under a press
+    // that started on the connecting screen.
+    if (!mappedInput.isPressed(MappedInputManager::Button::Confirm)) checkConnectionStatus();
     return;
   }
 

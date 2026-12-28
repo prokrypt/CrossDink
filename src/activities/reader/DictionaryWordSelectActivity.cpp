@@ -1127,8 +1127,10 @@ void DictionaryWordSelectActivity::updateTouchDrag() {
   hasPendingClippingRequest_ = false;
   captureClippingRequest();
   touchLookupEnabled_ = Dictionary::exists(cachePath.c_str());
-  // A plain hold and release runs the Long-press Text action; a drag always gets the toolbar.
-  const bool applyAction = applyWordHoldAction_ && !touchDragHasMoved_ && !hasCrossPageSelection_;
+  // Releasing on the held word runs the Long-press Text action, also after a small finger movement;
+  // a selection of several words always gets the toolbar.
+  const bool applyAction =
+      applyWordHoldAction_ && !hasCrossPageSelection_ && navigator.getLookupSelectionWordCount() == 1;
   applyWordHoldAction_ = false;
   if (applyAction && ((wordHoldAction_ == CrossPointSettings::WORD_HOLD_LOOKUP && touchLookupEnabled_) ||
                       (wordHoldAction_ == CrossPointSettings::WORD_HOLD_CLIP && hasPendingClippingRequest_))) {
