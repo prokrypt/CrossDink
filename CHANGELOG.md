@@ -289,6 +289,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - The EPUB optimizer in File Transfer keeps the book's styles, image sizes and soft hyphens, and removes only CSS that nothing in the book uses. A new **Normalize Body Text Size** switch (on by default) gives regular paragraphs the size chosen on the reader.
 - **Gray pictures:** a book page with pictures draws both of its gray layers in one go instead of one after the other (and on X4 Classic and Sticky, instead of in seven strips each), so its gray appears a little sooner.
 - On touch readers, the Dashboard Home and Dashboard sleep screen fill the whole screen: reading progress is a bar under the cover, with the title, author and chapter below it, and the stats column shows Avg Session where the percentage was. The reading speed label is now just WPM.
+- Folder and file lookups on the X4 Pro and X4 Classic card need fewer reads, and USB Drive sends files faster. The on-screen keyboard shows full key labels and long presses type the right letters. Letter spacing uses all of a font's kerning, so books in scalable fonts are laid out again once.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
