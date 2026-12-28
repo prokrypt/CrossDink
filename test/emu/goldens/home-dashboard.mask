@@ -1,0 +1,2 @@
+# reading speed (depends on how long the reader steps took)
+340,335,140,30

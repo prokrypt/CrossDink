@@ -202,8 +202,10 @@ RecentBookProgress::SyncBadge homeSyncBadge(const RecentBook& book, const float 
   return RecentBookProgress::syncBadge(Epub::cachePathForFilePath(book.path, "/.crossdink"), progress, mark);
 }
 
-std::string loadEpubHighlightedChapterTitle(const RecentBook& book) {
+std::string loadEpubHighlightedChapterTitle(const RecentBook& book, const float bookProgress) {
   const std::string cachePath = getRecentBookCachePath(book);
+  std::string title;
+  if (RecentBookProgress::rememberedChapterTitle(cachePath, bookProgress, title)) return title;
   EpubReaderUtils::Progress progress;
   if (!EpubReaderUtils::loadProgressFromCachePath("HOME", cachePath, progress)) {
     return {};
@@ -219,7 +221,9 @@ std::string loadEpubHighlightedChapterTitle(const RecentBook& book) {
   if (!metadata->load() || progress.spineIndex >= metadata->getSpineCount()) return {};
   const int tocIndex = metadata->getSpineEntry(progress.spineIndex).tocIndex;
   if (tocIndex < 0 || tocIndex >= metadata->getTocCount()) return {};
-  return metadata->getTocEntry(tocIndex).title;
+  title = metadata->getTocEntry(tocIndex).title;
+  RecentBookProgress::rememberChapterTitle(cachePath, bookProgress, title);
+  return title;
 }
 
 void updateRecentBookCover(const RecentBook& book) {
@@ -1021,7 +1025,7 @@ void HomeActivity::onEnter() {
     }
   }
   if (packHomeUi) beginPackHome();
-  updateHighlightedBookContext(false);
+  updateHighlightedBookContext();
 
   if (coverGridUi) {
     const int base = static_cast<int>(recentBooks.size());
@@ -1269,7 +1273,7 @@ bool HomeActivity::handleFrontlightPanelResult(const FrontlightPanelResult& resu
   return true;
 }
 
-void HomeActivity::updateHighlightedBookContext(const bool allowChapterTitleRead) {
+void HomeActivity::updateHighlightedBookContext() {
   currentBookStats = BookReadingStats{};
   currentBookProgressPercent = -1.0f;
   currentBookSyncMark = {};
@@ -1285,14 +1289,14 @@ void HomeActivity::updateHighlightedBookContext(const bool allowChapterTitleRead
       currentBookStats = visibleRecentBookStats(book, cachedBookStats[idx]);
       currentBookProgressPercent = cachedBookProgress[idx];
       currentBookSyncMark = cachedBookSyncMarks[idx];
-      if (allowChapterTitleRead && loadChapterTitle && isEpub) {
-        currentBookChapterTitle = loadEpubHighlightedChapterTitle(book);
+      if (loadChapterTitle && isEpub) {
+        currentBookChapterTitle = loadEpubHighlightedChapterTitle(book, currentBookProgressPercent);
       }
     } else {
       currentBookStats = loadRecentBookStats(book);
       currentBookProgressPercent = loadRecentBookProgress(book, &currentBookSyncMark);
-      if (isEpub && allowChapterTitleRead && loadChapterTitle) {
-        currentBookChapterTitle = loadEpubHighlightedChapterTitle(book);
+      if (loadChapterTitle && isEpub) {
+        currentBookChapterTitle = loadEpubHighlightedChapterTitle(book, currentBookProgressPercent);
       }
     }
   }
@@ -2229,7 +2233,7 @@ void HomeActivity::loop() {
           // Touch-down returns early so the selected cover can repaint before
           // the finger lifts; keep the stats/context used by the next action
           // in sync with that new selection.
-          updateHighlightedBookContext(false);
+          updateHighlightedBookContext();
         }
         if (shouldActivateBook) {
           activateSelectedHomeItem();

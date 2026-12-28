@@ -30,6 +30,15 @@ cmd GOTO home
 wait 1
 cmd WAITIDLE 30000
 shot home-recent
+cmd SET uiTheme 6
+cmd GOTO home
+wait 1
+cmd WAITIDLE 30000
+shot home-dashboard
+cmd SET uiTheme 1
+cmd GOTO home
+wait 1
+cmd WAITIDLE 30000
 cmd SLEEP
 wait 5
 shot sleep

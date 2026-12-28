@@ -1,5 +1,6 @@
 #include "DashboardTheme.h"
 
+#include <AppCapabilities.h>
 #include <Bitmap.h>
 #include <Epub.h>
 #include <FsHelpers.h>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "CrossPointSettings.h"
+#include "KOReaderCredentialStore.h"
 #include "RecentBooksStore.h"
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/BookStatsTracking.h"
@@ -56,6 +58,19 @@ constexpr int kFooterBottomGap = 57;
 constexpr int kStatsRowCount = 7;
 constexpr int kStatsRowCountX4 = 6;
 constexpr int kStatsValueLabelGap = 1;
+// Title and chapter share a slot on touch readers: the chapter is the quieter line.
+constexpr int kChapterFont = CROSSDINK_APP_CAP_TOUCH ? UI_10_FONT_ID : UI_12_FONT_ID;
+
+// Touch readers never draw button hints, so that strip holds a progress bar and
+// an author line. Button readers keep the compact layout.
+constexpr int kProgressTopGap = 40;
+constexpr int kProgressBarHeight = 8;
+constexpr int kProgressPercentGap = 12;
+constexpr int kTallFooterBottomGap = 35;
+constexpr int kTallDividerGap = 30;  // above the footer's centre: clears two label lines
+constexpr int kTallDividerHeight = 2;
+constexpr int kTallTextMargin = 10;
+constexpr int kTallMinTextHeight = 140;
 
 bool isWideScreen(const GfxRenderer& renderer) { return renderer.getScreenWidth() >= 560; }
 
@@ -69,6 +84,34 @@ Rect coverRectForScreen(const GfxRenderer& renderer, const Rect& rect) {
   const int coverW = std::min(DashboardMetrics::homeCoverImageWidth, maxCoverW);
   const int coverH = std::min(DashboardMetrics::homeCoverImageHeight, (coverW * 3) / 2);
   return Rect{inset + (gpio.deviceIsX3() ? kPairInwardShiftX3 : 0), rect.y + kTopInset, coverW, coverH};
+}
+
+// What sits below the cover on touch readers. The cover keeps its geometry, so
+// existing thumbnails and the retained Home artwork stay valid.
+struct TallLayout {
+  Rect progress;  // empty: the compact layout is used
+  Rect text;
+  int footerCenterY = 0;
+
+  bool active() const { return progress.height > 0; }
+};
+
+TallLayout tallLayoutBelow([[maybe_unused]] const GfxRenderer& renderer, [[maybe_unused]] const Rect& coverRect) {
+  TallLayout layout;
+#if CROSSDINK_APP_CAP_TOUCH
+  if (!gpio.hasTouch() || renderer.getScreenWidth() > renderer.getScreenHeight()) return layout;
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, false, false);
+  const int width = renderer.getScreenWidth() - contentInset(renderer) * 2;
+  const int footerCenterY = safe.y + safe.height - kTallFooterBottomGap;
+  const int progressY = coverRect.y + coverRect.height + kProgressTopGap;
+  const int textY = progressY + kProgressBarHeight + kTallTextMargin;
+  const int textH = footerCenterY - kTallDividerGap - kTallTextMargin - textY;
+  if (textH < kTallMinTextHeight) return layout;
+  layout.progress = Rect{coverRect.x, progressY, width, kProgressBarHeight};
+  layout.text = Rect{coverRect.x, textY, width, textH};
+  layout.footerCenterY = footerCenterY;
+#endif
+  return layout;
 }
 
 std::string coverPathForRect(const RecentBook& book, const Rect& imageRect) {
@@ -181,6 +224,11 @@ void drawStatsRow(const GfxRenderer& renderer, const int rightX, const int y, co
   drawRightAlignedText(renderer, SMALL_FONT_ID, rightX, y + valueLineH + kStatsValueLabelGap, label, false, black);
 }
 
+void formatAverageSession(const BookReadingStats& stats, char* buf, const size_t len) {
+  BookReadingStats::formatDuration(stats.sessionCount > 0 ? stats.totalReadingSeconds / stats.sessionCount : 0, buf,
+                                   len);
+}
+
 // The progress row: the KOSync badge sits left of its % value.
 void drawProgressRow(const GfxRenderer& renderer, const int rightX, const int y, const char* value, const bool black) {
   drawStatsRow(renderer, rightX, y, value, tr(STR_STATS_PROGRESS_LBL), black);
@@ -191,7 +239,8 @@ void drawProgressRow(const GfxRenderer& renderer, const int rightX, const int y,
 }
 
 void drawDashboardStats(const GfxRenderer& renderer, const Rect& coverRect, const BookReadingStats* stats,
-                        const float progressPercent, const bool showStats, const bool black = true) {
+                        const float progressPercent, const bool showStats, const bool hasProgressBar,
+                        const bool black = true) {
   const int rightX = renderer.getScreenWidth() - contentInset(renderer) - (gpio.deviceIsX3() ? kPairInwardShiftX3 : 0);
   const int blockH = statsBlockHeight(renderer);
   const bool showRtcStats = halClock.isAvailable();
@@ -207,10 +256,11 @@ void drawDashboardStats(const GfxRenderer& renderer, const Rect& coverRect, cons
   if (!showStats) {
     if (hasEstimate) {
       formatCompactDuration(estimatedSeconds, value, sizeof(value));
-      drawStatsRow(renderer, rightX, coverRect.y + coverRect.height / 2 - blockH, value, tr(STR_TIME_LEFT_SHORT),
+      const int offset = hasProgressBar ? blockH / 2 : blockH;
+      drawStatsRow(renderer, rightX, coverRect.y + coverRect.height / 2 - offset, value, tr(STR_TIME_LEFT_SHORT),
                    black);
     }
-    if (progressPercent >= 0.0f) {
+    if (progressPercent >= 0.0f && !hasProgressBar) {
       snprintf(value, sizeof(value), "%d%%", EpubDisplayProgress::wholePercent(progressPercent));
       const int progressY = hasEstimate ? coverRect.y + coverRect.height / 2 + blockH : coverRect.y;
       drawProgressRow(renderer, rightX, progressY, value, black);
@@ -239,12 +289,17 @@ void drawDashboardStats(const GfxRenderer& renderer, const Rect& coverRect, cons
   drawStatsRow(renderer, rightX, rowY, value, tr(STR_TIME_LEFT_SHORT), black);
 
   rowY = statsBlockTop(coverRect, ++rowIndex, blockH, rowCount);
-  if (progressPercent >= 0.0f) {
-    snprintf(value, sizeof(value), "%d%%", EpubDisplayProgress::wholePercent(progressPercent));
+  if (hasProgressBar) {
+    formatAverageSession(bookStats, value, sizeof(value));
+    drawStatsRow(renderer, rightX, rowY, value, tr(STR_STATS_AVG_SESSION_LBL), black);
   } else {
-    snprintf(value, sizeof(value), "-");
+    if (progressPercent >= 0.0f) {
+      snprintf(value, sizeof(value), "%d%%", EpubDisplayProgress::wholePercent(progressPercent));
+    } else {
+      snprintf(value, sizeof(value), "-");
+    }
+    drawProgressRow(renderer, rightX, rowY, value, black);
   }
-  drawProgressRow(renderer, rightX, rowY, value, black);
 
   if (showRtcStats) {
     rowY = statsBlockTop(coverRect, ++rowIndex, blockH, rowCount);
@@ -267,8 +322,7 @@ void drawDashboardStats(const GfxRenderer& renderer, const Rect& coverRect, cons
     drawStatsRow(renderer, rightX, rowY, value, tr(STR_STATS_SESSIONS_LBL), black);
 
     rowY = statsBlockTop(coverRect, ++rowIndex, blockH, rowCount);
-    const uint32_t avgSeconds = bookStats.sessionCount > 0 ? bookStats.totalReadingSeconds / bookStats.sessionCount : 0;
-    BookReadingStats::formatDuration(avgSeconds, value, sizeof(value));
+    formatAverageSession(bookStats, value, sizeof(value));
     drawStatsRow(renderer, rightX, rowY, value, tr(STR_STATS_AVG_SESSION_LBL), black);
     return;
   }
@@ -322,9 +376,8 @@ void drawIconLabel(const GfxRenderer& renderer, const uint8_t* icon, const int i
 }
 
 void drawRightAlignedIconLabel(const GfxRenderer& renderer, const uint8_t* icon, const int rightX, const int centerY,
-                               const char* label, const int maxTextW, const bool inverted = false) {
-  // Three lines around centerY stay inside kFooterBottomGap.
-  const auto lines = renderer.wrappedText(UI_10_FONT_ID, label, maxTextW, 3);
+                               const char* label, const int maxTextW, const int maxLines, const bool inverted) {
+  const auto lines = renderer.wrappedText(UI_10_FONT_ID, label, maxTextW, maxLines);
   const int labelW = std::accumulate(lines.begin(), lines.end(), 0, [&renderer](const int width, const auto& line) {
     return std::max(width, renderer.getTextWidth(UI_10_FONT_ID, line.c_str()));
   });
@@ -372,12 +425,14 @@ void drawRightAnchoredFooterStat(const GfxRenderer& renderer, const int labelRig
   renderer.drawText(UI_10_FONT_ID, labelX, topY + valueLineH + kStatsValueLabelGap, visibleLabel.c_str(), !inverted);
 }
 
-void drawFooterStats(const GfxRenderer& renderer, const Rect& coverRect, const GlobalReadingStats* globalStats,
-                     const bool inverted = false) {
+void drawFooterStats(const GfxRenderer& renderer, const Rect& coverRect, const TallLayout& tall,
+                     const GlobalReadingStats* globalStats, const bool inverted) {
   const int inset = contentInset(renderer);
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int footerY = safe.y + safe.height - kFooterBottomGap;
-  const int centerY = std::max(coverRect.y + coverRect.height + 120, footerY);
+  int centerY = tall.footerCenterY;
+  if (!tall.active()) {
+    const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+    centerY = std::max(coverRect.y + coverRect.height + 120, safe.y + safe.height - kFooterBottomGap);
+  }
 
   if (!halClock.isAvailable()) {
     char totalTime[40];
@@ -405,12 +460,13 @@ void drawFooterStats(const GfxRenderer& renderer, const Rect& coverRect, const G
   const char* readerLabel = MinimalTheme::readerTypeLabel(globalStats);
   const int rightX = renderer.getScreenWidth() - inset - (gpio.deviceIsX3() ? kPairInwardShiftX3 : 0);
   const int maxReaderTextW = std::max(1, renderer.getScreenWidth() / 2 - inset - kFooterIconSize - kFooterIconTextGap);
+  // Two lines clear the tall layout's divider; three stay inside kFooterBottomGap.
   drawRightAlignedIconLabel(renderer, MinimalTheme::readerTypeIcon(globalStats), rightX, centerY, readerLabel,
-                            maxReaderTextW, inverted);
+                            maxReaderTextW, tall.active() ? 2 : 3, inverted);
 }
 
 void drawBookText(const GfxRenderer& renderer, const Rect& coverRect, const RecentBook& book,
-                  const char* currentChapterTitle, const bool black = true) {
+                  const char* currentChapterTitle, const bool black) {
   const int inset = contentInset(renderer);
   const int textW = renderer.getScreenWidth() - inset * 2;
   const char* title = book.title.empty() ? book.path.c_str() : book.title.c_str();
@@ -424,17 +480,104 @@ void drawBookText(const GfxRenderer& renderer, const Rect& coverRect, const Rece
     textY += titleLineH;
   }
 
-  const char* subtitle =
-      (currentChapterTitle != nullptr && currentChapterTitle[0] != '\0') ? currentChapterTitle : book.author.c_str();
-  if (subtitle != nullptr && subtitle[0] != '\0') {
-    auto subtitleLines =
-        renderer.wrappedText(renderer.filenameFontId(UI_12_FONT_ID), subtitle, textW, kBookChapterMaxLines);
+  const bool hasChapter = currentChapterTitle != nullptr && currentChapterTitle[0] != '\0';
+  const char* subtitle = hasChapter ? currentChapterTitle : book.author.c_str();
+  if (subtitle[0] != '\0') {
+    const int subtitleFont = renderer.filenameFontId(hasChapter ? kChapterFont : UI_12_FONT_ID);
+    auto subtitleLines = renderer.wrappedText(subtitleFont, subtitle, textW, kBookChapterMaxLines);
     int subtitleY = textY + kTitleChapterGap;
     for (const auto& line : subtitleLines) {
-      renderer.drawText(renderer.filenameFontId(UI_12_FONT_ID), coverRect.x, subtitleY, line.c_str(), black);
-      subtitleY += titleLineH;
+      renderer.drawText(subtitleFont, coverRect.x, subtitleY, line.c_str(), black);
+      subtitleY += renderer.getLineHeight(subtitleFont);
     }
   }
+}
+
+void drawProgressBar(const GfxRenderer& renderer, const Rect& rect, const float progressPercent, const bool black) {
+  char label[8] = "-";
+  if (progressPercent >= 0.0f) {
+    snprintf(label, sizeof(label), "%d%%", EpubDisplayProgress::wholePercent(progressPercent));
+  }
+  const int right = rect.x + rect.width;
+  const int lineH = renderer.getLineHeight(UI_12_FONT_ID);
+  const int labelY = rect.y + (rect.height - lineH) / 2;
+  drawRightAlignedText(renderer, UI_12_FONT_ID, right, labelY, label, true, black);
+
+  // Reserve the widest label so the bar keeps its length as the book advances.
+  int barRight = right - renderer.getTextWidth(UI_12_FONT_ID, "100%", EpdFontFamily::BOLD);
+  if (KOREADER_STORE.hasCredentials()) {
+    barRight -= KOSyncBadge::GAP + KOSyncBadge::SIZE;
+    KOSyncBadge::drawAt(renderer, barRight, labelY, lineH, black);
+  }
+  const int barW = std::max(0, barRight - kProgressPercentGap - rect.x);
+  const int radius = rect.height / 2;
+  renderer.fillRoundedRect(rect.x, rect.y, barW, rect.height, radius, black ? Color::LightGray : Color::DarkGray);
+  if (progressPercent > 0.0f) {
+    // Never narrower than its two round ends, so the first few percent stay visible.
+    const int filledW =
+        std::clamp(static_cast<int>(progressPercent / 100.0f * barW), std::min(rect.height, barW), barW);
+    renderer.fillRoundedRect(rect.x, rect.y, filledW, rect.height, radius, black ? Color::Black : Color::White);
+  }
+}
+
+// Title, author and chapter, centered as one group between the bar and the footer.
+void drawTallBookText(const GfxRenderer& renderer, const Rect& text, const RecentBook& book,
+                      const char* currentChapterTitle, const bool black) {
+  const int titleFont = renderer.filenameFontId(UI_12_FONT_ID);
+  const int authorFont = renderer.filenameFontId(UI_10_FONT_ID);
+  const int chapterFont = renderer.filenameFontId(kChapterFont);
+  const int titleLineH = renderer.getLineHeight(titleFont);
+  const int authorLineH = renderer.getLineHeight(authorFont);
+  const int chapterLineH = std::max(1, renderer.getLineHeight(chapterFont));
+
+  const char* title = book.title.empty() ? book.path.c_str() : book.title.c_str();
+  const auto titleLines = renderer.wrappedText(titleFont, title, text.width, kBookTitleMaxLines, EpdFontFamily::BOLD);
+  int height = static_cast<int>(titleLines.size()) * titleLineH + (book.author.empty() ? 0 : authorLineH);
+
+  // Taller filename fonts give up chapter lines before the title or author.
+  const int chapterMaxLines =
+      std::clamp((text.height - height - kTitleChapterGap) / chapterLineH, 0, kBookChapterMaxLines);
+  std::vector<std::string> chapterLines;
+  if (currentChapterTitle != nullptr && currentChapterTitle[0] != '\0' && chapterMaxLines > 0) {
+    chapterLines = renderer.wrappedText(chapterFont, currentChapterTitle, text.width, chapterMaxLines);
+    height += kTitleChapterGap + static_cast<int>(chapterLines.size()) * chapterLineH;
+  }
+
+  int y = text.y + std::max(0, (text.height - height) / 2);
+  for (const auto& line : titleLines) {
+    renderer.drawText(titleFont, text.x, y, line.c_str(), black, EpdFontFamily::BOLD);
+    y += titleLineH;
+  }
+  if (!book.author.empty()) {
+    const auto author = renderer.truncatedText(authorFont, book.author.c_str(), text.width);
+    renderer.drawText(authorFont, text.x, y, author.c_str(), black);
+    y += authorLineH;
+  }
+  y += kTitleChapterGap;
+  for (const auto& line : chapterLines) {
+    renderer.drawText(chapterFont, text.x, y, line.c_str(), black);
+    y += chapterLineH;
+  }
+}
+
+// Everything but the cover, shared by Home and the sleep screen.
+void drawBookDetails(const GfxRenderer& renderer, const Rect& coverRect, const RecentBook& book,
+                     const BookReadingStats* stats, const GlobalReadingStats* globalStats, const float progressPercent,
+                     const char* currentChapterTitle, const bool black) {
+  const TallLayout tall = tallLayoutBelow(renderer, coverRect);
+  const bool showFooter = SETTINGS.shouldTrackReadingStats();
+  drawDashboardStats(renderer, coverRect, stats, progressPercent, showBookStatsForPath(book.path), tall.active(),
+                     black);
+  if (tall.active()) {
+    drawProgressBar(renderer, tall.progress, progressPercent, black);
+    drawTallBookText(renderer, tall.text, book, currentChapterTitle, black);
+    if (showFooter) {
+      renderer.fillRect(tall.text.x, tall.footerCenterY - kTallDividerGap, tall.text.width, kTallDividerHeight, black);
+    }
+  } else {
+    drawBookText(renderer, coverRect, book, currentChapterTitle, black);
+  }
+  if (showFooter) drawFooterStats(renderer, coverRect, tall, globalStats, !black);
 }
 }  // namespace
 
@@ -461,9 +604,7 @@ void DashboardTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const
   }
   TouchRegistry::getInstance().add(coverRect, 0, TouchRegistry::Cover);
 
-  drawDashboardStats(renderer, coverRect, stats, progressPercent, showBookStatsForPath(recentBooks[0].path));
-  drawBookText(renderer, coverRect, recentBooks[0], currentChapterTitle);
-  if (SETTINGS.shouldTrackReadingStats()) drawFooterStats(renderer, coverRect, globalStats);
+  drawBookDetails(renderer, coverRect, recentBooks[0], stats, globalStats, progressPercent, currentChapterTitle, true);
 }
 
 void DashboardTheme::drawSleepScreen(const GfxRenderer& renderer, const RecentBook& book, const BookReadingStats* stats,
@@ -475,7 +616,5 @@ void DashboardTheme::drawSleepScreen(const GfxRenderer& renderer, const RecentBo
                          themed(DashboardMetrics::values).homeCoverTileHeight};
   const Rect coverRect = coverRectForScreen(renderer, contentRect);
   drawBookCover(renderer, coverRect, book, inverted ? Color::White : Color::Black);
-  drawDashboardStats(renderer, coverRect, stats, progressPercent, showBookStatsForPath(book.path), inverted);
-  drawBookText(renderer, coverRect, book, currentChapterTitle, inverted);
-  if (SETTINGS.shouldTrackReadingStats()) drawFooterStats(renderer, coverRect, globalStats, !inverted);
+  drawBookDetails(renderer, coverRect, book, stats, globalStats, progressPercent, currentChapterTitle, inverted);
 }

@@ -226,7 +226,8 @@ device model and build.
 - **UI Theme**: Set which UI theme to use:
   - "Classic" - The original CrossDink theme
   - "Minimal" - A minimal theme with a large book cover
-  - "Dashboard" - A dashboard-style home layout
+  - "Dashboard" - A dashboard-style home layout. Touch readers show the book's
+    progress as a bar, with the title, author and chapter below it
   - "Lyra" - A theme with simple icons featuring your current book
   - "Lyra Extended" - Lyra, but displays 3 books instead of 1 on the **[Home Screen](#31-home-screen)**
   - "Lyra Carousel" - A carousel-based Lyra home layout
