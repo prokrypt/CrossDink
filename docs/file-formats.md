@@ -1903,9 +1903,11 @@ copy the next control+1 bytes; 129–255 repeat the next byte 257-control times;
 128 is rejected. Raw DEFLATE must terminate exactly, with no extra input/output.
 Python uses zlib level 8 and `wbits=-15`; the browser uses PackBits/RAW.
 
-The reader reuses a fallibly allocated session workspace (5928 bytes on the
+The reader reuses a fallibly allocated session workspace (6472 bytes on the
 64-bit host; firmware size is compile-time limited below 6500), verifies all
-lengths/CRCs and resizes rows into `img_*.pxc.optimizer.tmp`. It checks size and
+lengths/CRCs and resizes rows into `img_*.pxc.optimizer.tmp`. A picture shrunk to
+between half and full size keeps the 4x4 dither pattern in even tones; edges and
+other sizes take the nearest pixel. It checks size and
 syncs/closes before publishing. On filesystems that cannot rename over an existing
 file, `.optimizer.previous` retains the previous cache until publication succeeds;
 failed rollback leaves that backup available for recovery on the next attempt. PXC2 never needs a full raw source temporary file.
