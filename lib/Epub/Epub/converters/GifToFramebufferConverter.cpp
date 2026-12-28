@@ -66,6 +66,7 @@ void renderCanvasRow(const uint8_t* grayRow, int srcY, GifContext& ctx) {
 
   DirectPixelWriter pw;
   pw.init(*ctx.renderer);
+  if (ctx.config->pixels) pw.clipRows = 0;  // writes nothing
 
   for (int dstY = firstDstY; dstY < endDstY; ++dstY) {
     ctx.lastDstY = dstY;
@@ -286,8 +287,8 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
   GifContext& ctx = *ctxPtr;
   ctx.renderer = &renderer;
   ctx.config = &config;
-  ctx.screenWidth = renderer.getScreenWidth();
-  ctx.screenHeight = renderer.getScreenHeight();
+  ctx.screenWidth = config.pixels ? config.maxWidth : renderer.getScreenWidth();
+  ctx.screenHeight = config.pixels ? config.maxHeight : renderer.getScreenHeight();
   ctx.srcWidth = info.canvasWidth;
   ctx.srcHeight = info.canvasHeight;
 
@@ -332,8 +333,10 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     return false;
   }
 
-  ctx.caching = !config.cachePath.empty();
-  if (ctx.caching) {
+  ctx.caching = config.pixels || !config.cachePath.empty();
+  if (config.pixels) {
+    ctx.cache.beginExternal(config.pixels, ctx.dstWidth, ctx.dstHeight);
+  } else if (ctx.caching) {
     if (!ctx.cache.begin(config.cachePath, ctx.dstWidth, ctx.dstHeight, config.x, config.y, 1)) {
       LOG_ERR("GIF", "Failed to start cache stream, continuing without caching");
       ctx.caching = false;

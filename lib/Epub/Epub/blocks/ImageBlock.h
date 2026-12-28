@@ -59,6 +59,14 @@ class ImageBlock final : public Block {
   BlockType getType() override { return IMAGE_BLOCK; }
   bool isEmpty() override { return false; }
 
+  // Full-screen viewer. Decodes the source image at outWidth x outHeight into packedBytes() of 2-bit levels. A true
+  // `cancel` stops it. Uses the reader's extractor, so only while that reader is open.
+  static size_t packedBytes(int outWidth, int outHeight) { return static_cast<size_t>((outWidth + 3) / 4) * outHeight; }
+  bool decodePixels(GfxRenderer& renderer, int outWidth, int outHeight, uint8_t* pixels,
+                    const std::atomic<bool>& cancel) const;
+  // Draws such pixels at (x, y), clipped to the screen, as render() draws a cached image.
+  static void drawPixels(GfxRenderer& renderer, const uint8_t* pixels, int width, int height, int x, int y);
+
   void render(GfxRenderer& renderer, const int x, const int y, const bool foregroundBlack);
   bool serialize(FsFile& file);
   static std::unique_ptr<ImageBlock> deserialize(FsFile& file);

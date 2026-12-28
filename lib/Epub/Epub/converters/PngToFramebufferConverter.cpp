@@ -174,6 +174,7 @@ void pngDrawRows(PngContext* ctx, const int firstDstY, const int endDstY, const 
   // Pre-compute orientation and render-mode state once per callback.
   DirectPixelWriter pw;
   pw.init(*ctx->renderer);
+  if (ctx->config->pixels) pw.clipRows = 0;  // writes nothing
 
   for (int dstY = firstDstY; dstY < endDstY; dstY++) {
     ctx->lastDstY = dstY;
@@ -232,6 +233,7 @@ void drawTonedPngRow(void* context, const int dstY, const uint8_t* levels, const
   const int outY = ctx->config->y + dstY;
   DirectPixelWriter pw;
   pw.init(*ctx->renderer);
+  if (ctx->config->pixels) pw.clipRows = 0;  // writes nothing
   pw.beginRow(outY);
   DirectCacheWriter cw;
   if (ctx->caching) {
@@ -358,8 +360,8 @@ bool PngToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
   ctx.png = &png;
   ctx.renderer = &renderer;
   ctx.config = &config;
-  ctx.screenWidth = renderer.getScreenWidth();
-  ctx.screenHeight = renderer.getScreenHeight();
+  ctx.screenWidth = config.pixels ? config.maxWidth : renderer.getScreenWidth();
+  ctx.screenHeight = config.pixels ? config.maxHeight : renderer.getScreenHeight();
 
   if (!validateImageDimensions(static_cast<int>(png.width()), static_cast<int>(png.height()), "PNG")) {
     if (file) file.close();
@@ -426,8 +428,10 @@ bool PngToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
   // the old full-image buffer it neither competes with the decoder nor forces
   // larger images to skip caching - which previously meant a full re-decode on
   // every one of an image page's ~14 render passes.
-  ctx.caching = !config.cachePath.empty();
-  if (ctx.caching) {
+  ctx.caching = config.pixels || !config.cachePath.empty();
+  if (config.pixels) {
+    ctx.cache.beginExternal(config.pixels, ctx.dstWidth, ctx.dstHeight);
+  } else if (ctx.caching) {
     if (!ctx.cache.begin(config.cachePath, ctx.dstWidth, ctx.dstHeight, config.x, config.y, 1)) {
       LOG_ERR("PNG", "Failed to start cache stream, continuing without caching");
       ctx.caching = false;

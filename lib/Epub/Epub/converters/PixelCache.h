@@ -39,6 +39,7 @@ struct PixelCache {
   HalFile file;
   std::string cachePathStr;
   bool ok;
+  bool external = false;  // buffer is the caller's and holds the whole image; no file
 
   PixelCache()
       : buffer(nullptr),
@@ -62,6 +63,17 @@ struct PixelCache {
 #else
   static constexpr size_t MAX_BAND_BYTES = 24 * 1024;  // band working-set ceiling
 #endif
+
+  // Collect the image in `pixels` (bytesPerRow * h bytes, the caller's) instead of a file.
+  void beginExternal(uint8_t* pixels, int w, int h) {
+    buffer = pixels;
+    width = w;
+    height = h;
+    bytesPerRow = (w + 3) / 4;
+    bandRows = h;
+    external = true;
+    ok = true;
+  }
 
   // Open the cache file, write the header, and allocate a band buffer big enough
   // to hold the tallest single decode block (maxBlockDstRows output rows).
@@ -129,7 +141,7 @@ struct PixelCache {
   // Adapted from jpirnay/witchhunt-reader 045be906. Keep complete rows in the
   // existing band until the next decoder block would no longer fit.
   bool advanceTo(int newTopRow) {
-    if (!ok) return false;
+    if (!ok || external) return ok;
     if (newTopRow <= bandStart + bandRows - maxBlockRows) return true;
     if (newTopRow > height) newTopRow = height;
     if (!flushThrough(newTopRow)) return false;
@@ -157,6 +169,7 @@ struct PixelCache {
 
   // coarse: a byte past the last row marks pixels of a progressive JPEG's first scan only.
   bool finalize(const bool coarse = false) {
+    if (external) return ok;
     if (!ok || !flushThrough(height) || (coarse && file.write(zeroRow, 1) != 1)) {
       abort();
       return false;
@@ -186,7 +199,7 @@ struct PixelCache {
       // Drop the partial cache so we leave no corrupt file behind.
       abort();
     }
-    if (buffer) {
+    if (buffer && !external) {
       free(buffer);
       buffer = nullptr;
     }

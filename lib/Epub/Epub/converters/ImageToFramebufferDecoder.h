@@ -26,6 +26,9 @@ struct RenderConfig {
   size_t sourceSize = 0;
   // Progressive JPEG: decode every scan (seconds) instead of only the first, 1/8 size one.
   bool allScans = false;
+  // If set, only the output goes there, as maxWidth x maxHeight packed 2-bit levels (rows of
+  // (maxWidth + 3) / 4 bytes): no framebuffer, no cache file. Needs useExactDimensions and x = y = 0.
+  uint8_t* pixels = nullptr;
   // If set and turned true, the decode stops at its next output block and fails.
   const std::atomic<bool>* cancel = nullptr;
 };
