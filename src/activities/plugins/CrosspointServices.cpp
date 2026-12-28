@@ -167,10 +167,10 @@ struct CrosspointServices::Shelf {
   std::vector<uint16_t> hidden;  // newest-first Library rows of the opened books, ascending
 
   bool load(const std::string& appDir) {
-    const auto& recents = RECENT_BOOKS.getBooks();
-    opened.reserve(recents.size());
-    hidden.reserve(recents.size());
-    std::copy_if(recents.begin(), recents.end(), std::back_inserter(opened), [&appDir](const RecentBook& book) {
+    const auto& stored = RECENT_BOOKS.getBooks();
+    opened.reserve(stored.size());
+    hidden.reserve(stored.size());
+    std::copy_if(stored.begin(), stored.end(), std::back_inserter(opened), [&appDir](const RecentBook& book) {
       return dessenpath::allowed(book.path.c_str(), appDir, false, DSN_BOOK_PATH_MAX) &&
              !RecentBooksStore::isMissing(book);
     });
