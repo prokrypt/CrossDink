@@ -246,12 +246,14 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
   for (int orientation = 0; orientation < 4; ++orientation)
     for (bool text : {false, true}) {
       std::vector<uint8_t> expectedLsb, expectedMsb;
-      for (int path = 0; path < 4; ++path) {
+      for (int path = 0; path < 5; ++path) {
         ImageBlock::releaseSessionPixelCache();
         fakeheap::reset(path != 0);
         GfxRenderer r;
         r.orientation = GfxRenderer::Orientation(orientation);
-        // Strips only, first allocation failure, second allocation failure, two planes.
+        // Strips only, first allocation failure, second allocation failure, two planes
+        // during the base refresh, two planes after it.
+        const bool async = path != 0 && path != 4;
         if (path == 1) fakeheap::external.failOnAttempt = 1;
         if (path == 2) fakeheap::external.failOnAttempt = 2;
         int w = r.getScreenWidth() - 7, h = r.getScreenHeight() - 11;
@@ -263,8 +265,8 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
         std::vector<uint8_t> scratch(r.stride * 80);
         const auto live = r.bw;
         ASSERT_TRUE(EpubGrayscale::runTiledGrayscalePass(r, page, 1, 0, 0, true, text, true, scratch.data(),
-                                                         scratch.size(), path != 0));
-        EXPECT_EQ(page.imageVisits, path < 2 ? 14 : 2);
+                                                         scratch.size(), async));
+        EXPECT_EQ(page.imageVisits, path < 2 ? 14 : path == 2 ? 2 : 1);
         EXPECT_EQ(page.allVisits, text ? page.imageVisits : 0);
         EXPECT_EQ(r.bw, live);
         EXPECT_EQ(r.mode, GfxRenderer::BW);
@@ -275,10 +277,10 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
         } else {
           EXPECT_EQ(r.lsb, expectedLsb);
           EXPECT_EQ(r.msb, expectedMsb);
-          EXPECT_EQ(r.events.front(), "wait");
         }
         std::vector<std::string> expected;
-        if (path != 0) expected.push_back("wait");
+        if (path > 2) expected.push_back("pair");
+        if (async) expected.push_back("wait");
         expected.insert(expected.end(), path < 2 ? 7 : 1, "lsb");
         expected.insert(expected.end(), path < 2 ? 7 : 1, "msb");
         expected.push_back("gray");
@@ -389,6 +391,43 @@ TEST(DirectPixelWriterRows, PackedRowsMatchSinglePixels) {
         DirectPixelWriter::bwImages = DirectPixelWriter::BW_IMAGES_OFF;
         EXPECT_EQ(actual, expected) << "orientation " << orientation << " mode " << mode << " variant " << variant;
       }
+    }
+  }
+  // Drawn once into both planes, the same bits as one draw per plane.
+  for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::PortraitInverted, GfxRenderer::LandscapeClockwise,
+                                 GfxRenderer::LandscapeCounterClockwise}) {
+    for (const bool packed : {false, true}) {
+      GfxRenderer renderer(96, 70);
+      renderer.orientation = orientation;
+      if (packed && orientation != GfxRenderer::Portrait && orientation != GfxRenderer::PortraitInverted) continue;
+      const auto draw = [&] {
+        renderer.clearScreen(0x00);
+        DirectPixelWriter pw;
+        pw.init(renderer);
+        if (packed) {
+          EXPECT_TRUE(pw.writePackedRows(image.data(), STRIDE, IMAGE_H, 1, IMAGE_W, 3, 5));
+        } else {
+          for (int row = 0; row < IMAGE_H; ++row) {
+            pw.beginRow(5 + row);
+            for (int col = 1; col < IMAGE_W; ++col)
+              pw.writePixel(3 + col, (image[row * STRIDE + col / 4] >> (6 - (col & 3) * 2)) & 3);
+          }
+        }
+        renderer.endStripTarget();
+      };
+      std::vector<uint8_t> planes[4];
+      for (auto& plane : planes) plane.resize(renderer.stride * 70);
+      renderer.mode = GfxRenderer::GRAYSCALE_LSB;
+      renderer.beginStripTarget(planes[0].data(), 0, 70);
+      draw();
+      renderer.mode = GfxRenderer::GRAYSCALE_MSB;
+      renderer.beginStripTarget(planes[1].data(), 0, 70);
+      draw();
+      renderer.mode = GfxRenderer::GRAYSCALE_LSB;
+      renderer.beginGrayPairTarget(planes[2].data(), planes[3].data());
+      draw();
+      EXPECT_EQ(planes[2], planes[0]) << "orientation " << orientation << " packed " << packed;
+      EXPECT_EQ(planes[3], planes[1]) << "orientation " << orientation << " packed " << packed;
     }
   }
   GfxRenderer landscape(96, 70);

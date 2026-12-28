@@ -14,6 +14,7 @@ class GfxRenderer {
   int getDisplayHeight() const { return height; }
   uint16_t getDisplayWidthBytes() const { return static_cast<uint16_t>((width + 7) / 8); }
   uint8_t* getWriteTarget() { return framebuffer.data(); }
+  uint8_t* getGrayPairMsb() const { return nullptr; }
   int getWriteOriginY() const { return 0; }
   int getWriteRows() const { return height; }
   RenderMode getRenderMode() const { return BW; }

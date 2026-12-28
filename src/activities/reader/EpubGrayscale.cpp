@@ -11,9 +11,18 @@
 
 namespace EpubGrayscale {
 
-bool pairTextPlanes(const GfxRenderer& renderer, const Page& page, const bool needsTextGrayscale) {
-  // Image and absolute-gray draws differ per plane; glyphs, fills and pixels don't.
-  return needsTextGrayscale && !page.hasImages() && !renderer.grayPlanesAreAbsolute();
+void renderPlanePair(GfxRenderer& renderer, const Page& page, const int fontId, const int marginLeft,
+                     const int marginTop, const bool foregroundBlack, const bool needsTextGrayscale, uint8_t* lsb,
+                     uint8_t* msb) {
+  renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
+  renderer.beginGrayPairTarget(lsb, msb);
+  renderer.clearScreen(0x00);
+  if (needsTextGrayscale) {
+    page.render(renderer, fontId, marginLeft, marginTop, foregroundBlack);
+  } else {
+    page.renderImages(renderer, fontId, marginLeft, marginTop);
+  }
+  renderer.endStripTarget();
 }
 
 bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fontId, const int marginLeft,
@@ -72,7 +81,9 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
     return true;
   };
   if (cancelled("tiled-start")) return abortGrayscale();
-  auto lsbPlaneBuf = (asyncRefreshPending && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
+  // PSRAM planes also save six of the seven strip traversals after a finished base.
+  auto lsbPlaneBuf =
+      ((asyncRefreshPending || usePsramPlanes) && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
   auto msbPlaneBuf = (lsbPlaneBuf && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
 
   if (lsbPlaneBuf) {
@@ -86,24 +97,16 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
               static_cast<unsigned>(planeBytes), msbPlaneBuf ? 2U : 1U, heap.freeHeap, heap.maxAllocHeap);
 #endif
     }
-    if (msbPlaneBuf && pairTextPlanes(renderer, page, needsTextGrayscale)) {
-      // Text-only page: one traversal fills both planes with the same bits.
-      renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
-      renderer.beginGrayPairTarget(lsbPlaneBuf.get(), msbPlaneBuf.get());
-      renderer.clearScreen(0x00);
-      page.render(renderer, fontId, marginLeft, marginTop, foregroundBlack);
-      renderer.endStripTarget();
+    if (msbPlaneBuf) {
+      renderPlanePair(renderer, page, fontId, marginLeft, marginTop, foregroundBlack, needsTextGrayscale,
+                      lsbPlaneBuf.get(), msbPlaneBuf.get());
       if (cancelled("plane-pair")) return abortGrayscale();
     } else {
       renderPlaneToBuffer(GfxRenderer::GRAYSCALE_LSB, lsbPlaneBuf.get());
       if (cancelled("plane-lsb")) return abortGrayscale();
-      if (msbPlaneBuf) {
-        renderPlaneToBuffer(GfxRenderer::GRAYSCALE_MSB, msbPlaneBuf.get());
-        if (cancelled("plane-msb")) return abortGrayscale();
-      }
     }
 
-    renderer.waitRefreshComplete();
+    if (asyncRefreshPending) renderer.waitRefreshComplete();
     renderer.writeGrayscalePlaneStrip(true, lsbPlaneBuf.get(), 0, displayHeight);
     if (msbPlaneBuf) {
       renderer.writeGrayscalePlaneStrip(false, msbPlaneBuf.get(), 0, displayHeight);

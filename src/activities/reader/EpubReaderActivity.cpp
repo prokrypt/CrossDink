@@ -9145,36 +9145,13 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
   // If its planes didn't serve, leave the page B/W: loop() redraws it with AA.
   if (useKeptPage && needsAnyGrayscale && !keptPlanesDrawn) cancelGrayscalePass("kept page");
   if (deferredGrayscaleBase) {
-    // Planes carry page text only, like the tiled pass: the framebuffer must
-    // stay untouched until the base refresh finishes.
-    const auto renderDeferredPlane = [&](const GfxRenderer::RenderMode mode, uint8_t* plane) {
-      renderer.setRenderMode(mode);
-      renderer.beginStripTarget(plane, 0, renderer.getDisplayHeight());
-      renderer.clearScreen(0x00);
-      if (needsTextGrayscale) {
-        page->render(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
-      } else {
-        page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop);
-      }
-      renderer.endStripTarget();
-    };
+    // Drawn off the framebuffer, like the tiled pass: it must stay untouched
+    // until the base refresh finishes.
     bool cancelled = grayscalePassCancelled("deferred-start");
-    const bool pairPlanes = EpubGrayscale::pairTextPlanes(renderer, *page, needsTextGrayscale);
-    if (!cancelled && !keptPlanesDrawn && pairPlanes) {
-      renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
-      renderer.beginGrayPairTarget(deferredLsbPlane.get(), deferredMsbPlane.get());
-      renderer.clearScreen(0x00);
-      page->render(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
-      renderer.endStripTarget();
+    if (!cancelled && !keptPlanesDrawn) {
+      EpubGrayscale::renderPlanePair(renderer, *page, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack,
+                                     needsTextGrayscale, deferredLsbPlane.get(), deferredMsbPlane.get());
       cancelled = grayscalePassCancelled("deferred-pair");
-    }
-    if (!cancelled && !keptPlanesDrawn && !pairPlanes) {
-      renderDeferredPlane(GfxRenderer::GRAYSCALE_LSB, deferredLsbPlane.get());
-      cancelled = grayscalePassCancelled("deferred-lsb");
-    }
-    if (!cancelled && !keptPlanesDrawn && !pairPlanes) {
-      renderDeferredPlane(GfxRenderer::GRAYSCALE_MSB, deferredMsbPlane.get());
-      cancelled = grayscalePassCancelled("deferred-msb");
     }
     renderer.setRenderMode(GfxRenderer::BW);
     // Most of the ~670 ms base waveform is still running: warm the next page's

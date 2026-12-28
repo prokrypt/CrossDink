@@ -37,6 +37,7 @@ class GfxRenderer {
   void setRenderMode(RenderMode m) { mode = m; }
   bool supportsStripGrayscale() const { return supported && !inverted; }
   bool isStripTargetActive() const { return active; }
+  uint8_t* getGrayPairMsb() const { return pairMsb; }
   int getWriteOriginY() const { return active ? origin : 0; }
   int getWriteRows() const { return active ? rows : height; }
   uint8_t* getWriteTarget() { return active ? target : bw.data(); }

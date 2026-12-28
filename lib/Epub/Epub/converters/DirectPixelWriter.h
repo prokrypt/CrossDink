@@ -34,6 +34,7 @@ struct DirectPixelWriter {
   bool absoluteGray;  // complete gray planes (image viewer) rather than overlay masks
   uint8_t* levelLsb;  // levelPlanes at init()
   uint8_t* levelMsb;
+  uint8_t* pairMsb;            // MSB overlay plane drawn along with the LSB one in fb, or null
   uint16_t displayWidthBytes;  // Runtime framebuffer stride (X4: 100, X3: 99)
   // Active write target: for tiled grayscale, fb is the band scratch, originY is
   // the band's top physical row, and clipRows is the band height. Off-band
@@ -60,6 +61,7 @@ struct DirectPixelWriter {
     absoluteGray = renderer.grayPlanesAreAbsolute();
     levelLsb = levelPlanes[0];
     levelMsb = levelPlanes[1];
+    pairMsb = renderer.getGrayPairMsb();
     displayWidthBytes = renderer.getDisplayWidthBytes();
 
     const int phyW = renderer.getDisplayWidth();
@@ -140,7 +142,7 @@ struct DirectPixelWriter {
         break;
       case GfxRenderer::GRAYSCALE_MSB:
       case GfxRenderer::GRAYSCALE_LSB: {
-        const auto pixel = grayPlanePixel(pixelValue, mode == GfxRenderer::GRAYSCALE_MSB, absoluteGray);
+        const auto pixel = grayPlanePixel(pixelValue, pairMsb || mode == GfxRenderer::GRAYSCALE_MSB, absoluteGray);
         draw = pixel.write;
         state = pixel.black;
         break;
@@ -162,6 +164,10 @@ struct DirectPixelWriter {
     const uint16_t byteIndex = static_cast<uint16_t>(sy * displayWidthBytes + (phyX >> 3));
     const uint8_t bitMask = 1 << (7 - (phyX & 7));
 
+    if (pairMsb) {
+      pairMsb[byteIndex] |= bitMask;
+      if (pixelValue != 1) return;  // light gray is in the MSB plane only
+    }
     if (state) {
       fb[byteIndex] &= ~bitMask;  // Clear bit (draw black)
     } else {
@@ -193,14 +199,17 @@ struct DirectPixelWriter {
         // Four pixels of up to eight rows; the byte of the row drawn at bit b
         // goes to byte b of tile[1]:tile[0].
         uint32_t tile[2] = {0, 0};
+        uint32_t msbTile[2] = {0, 0};  // the same for pairMsb
         const uint8_t* source = rows + static_cast<size_t>(row) * bytesPerRow + (x >> 2);
         for (int i = 0; i < count; ++i, source += bytesPerRow) {
           const int bit = firstBit - i * phyXStepY;
           tile[bit >> 2] |= static_cast<uint32_t>(*source) << ((bit & 3) * 8);
         }
-        for (uint32_t& levels : tile) {
+        for (int i = 0; i < 2; ++i) {
+          uint32_t& levels = tile[i];
           const uint32_t low = levels & PIXELS;
           const uint32_t high = (levels >> 1) & PIXELS;
+          if (pairMsb) msbTile[i] = low ^ high;
           if (bw)
             levels = (bwImages == BW_IMAGES_BW ? high : low & high) ^ PIXELS;  // black pixels
           else if (absoluteGray)
@@ -216,10 +225,14 @@ struct DirectPixelWriter {
             return (((word >> shift) & 0x01010101U) * 0x10204080U) >> 28;
           };
           const uint8_t bits = static_cast<uint8_t>(nibble(tile[1]) << 4 | nibble(tile[0])) & written;
-          if (!replace && !bits) continue;
+          const uint8_t msbBits =
+              pairMsb ? static_cast<uint8_t>(nibble(msbTile[1]) << 4 | nibble(msbTile[0])) & written : 0;
+          if (!replace && !bits && !msbBits) continue;
           const int sy = phyYBase + (logicalX0 + x) * phyYStepX - originY;
           if (static_cast<unsigned>(sy) >= static_cast<unsigned>(clipRows)) continue;
-          uint8_t& target = fb[sy * displayWidthBytes + (phyX >> 3)];
+          const int offset = sy * displayWidthBytes + (phyX >> 3);
+          if (pairMsb) pairMsb[offset] |= msbBits;
+          uint8_t& target = fb[offset];
           if (bw)
             target &= ~bits;
           else
