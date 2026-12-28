@@ -233,7 +233,8 @@ class ActivityManager {
   void goToSleep(bool fromTimeout = false);
   // Runs every activity's onExit (reader progress, reading stats, Home %) before a restart.
   void exitAllActivities();
-  void goToBoot();
+  // bookFollows: the logo's refresh may still run on return, for the book to load under.
+  void goToBoot(bool bookFollows);
   void goToFullScreenMessage(StrId title, StrId message);
   void goToCrashReport();
   void goHome(HomeMenuItem initialMenuItem = HomeMenuItem::NONE,

@@ -1499,7 +1499,9 @@ void ActivityManager::exitAllActivities() {
   pendingAction = PendingAction::None;
 }
 
-void ActivityManager::goToBoot() { replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput)); }
+void ActivityManager::goToBoot(const bool bookFollows) {
+  replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput, bookFollows));
+}
 
 void ActivityManager::goToFullScreenMessage(StrId title, StrId message) {
   replaceActivity(std::make_unique<FullScreenMessageActivity>(renderer, mappedInput, title, message));
