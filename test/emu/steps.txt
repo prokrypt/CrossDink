@@ -32,6 +32,14 @@ shot reader
 key down
 cmd WAITIDLE 30000
 shot reader-page2
+cmd SWIPE 5 240 300 240
+wait 1
+cmd WAITIDLE 30000
+shot reader-light
+# drag the handle up: closes the light drawer
+cmd SWIPE 494 240 100 240
+wait 1
+cmd WAITIDLE 30000
 cmd SWIPE 795 240 500 240
 wait 1
 cmd WAITIDLE 30000
