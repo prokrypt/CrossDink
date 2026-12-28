@@ -1867,6 +1867,8 @@ compression; the firmware rejects ZIP-deflated PXC2 before starting an inflater.
 The manifest keeps `format: "crossink-optimizer"` and `version: 1`. Each image has
 `href`, `pxc`, `width`, `height`, `pxcFormat: "pxc2"`, `pxcBytes` (complete transport
 size), and `pixelCrc32`. Missing `pxcFormat` means legacy raw PXC1.
+`features.normalizeBodyFontSize` is a boolean with the uploader's **Normalize Body
+Text Size** choice; manifests from before that choice lack it.
 
 All integers below are unsigned little endian. Fields are serialized explicitly,
 not by writing native C++ structures. CRCs use standard IEEE CRC32 (zlib).
