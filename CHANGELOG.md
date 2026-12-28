@@ -295,6 +295,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Reader settings are easier to tap: the back arrow, the - and + beside sliders, and Confirm take a tap on the empty space around them.
 - The light drawer and the book details drawer show a long chapter title on two lines. In landscape it goes back to one line when the controls need the space.
 - Button labels at the bottom of the Lyra themes are wider on button-only readers, so longer translations fit.
+- After power-on, the last book now loads while the boot logo is still being drawn, so its page shows sooner. A custom boot image is shown as before.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
