@@ -29,6 +29,7 @@
 #include <string_view>
 
 #include "../../../ScalableFont/ScalableFontSizing.h"
+#include "../VisibleTextUtils.h"
 #include "../hyphenation/HyphenationCommon.h"
 #include "Epub.h"
 #include "Epub/HtmlInflateStream.h"
@@ -4333,12 +4334,7 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
   const uint32_t callbackVisibleOffset = self->visibleTextOffset;
   const bool countVisibleOffsets = !self->syntheticCharacterData && !self->collectingRubyText;
   if (countVisibleOffsets) {
-    const auto* ptr = reinterpret_cast<const unsigned char*>(s);
-    const auto* const end = ptr + len;
-    while (ptr < end) {
-      utf8NextCodepoint(&ptr);
-      ++self->visibleTextOffset;
-    }
+    self->visibleTextOffset += static_cast<uint32_t>(VisibleTextUtils::countCodepoints(s, len));
   }
 
   // Collect ruby text instead of normal word processing

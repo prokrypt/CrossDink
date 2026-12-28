@@ -92,7 +92,7 @@ With a CrossPoint Sync account (Settings > System > Sync Server), reading stats 
 
 - **What to Sync > Reading Stats / Clippings**: both OFF by default. Turning one on queues every book for a catch-up on the next bulk sync; turning it off drops its queued books.
 - **Sync Book** (book long-press menu in Library and Browse Files): progress (EPUB), the book's stats and clippings, plus the all-time stats.
-- **Sync Folder** (folder long-press menu in Browse Files) and **File Transfer > Sync Server > Sync Books** (whole card): every book's progress, stats and clippings. The first run walks the folder; later runs send only books queued since (opened, read, finished, clipped) and apply positions other readers uploaded.
+- **Sync Folder** (folder long-press menu in Browse Files) and **File Transfer > Sync Server > Sync Books** (whole card): every book's progress, stats and clippings. The first run walks the folder; later runs send only books queued since (opened, read, finished, clipped) and apply positions other readers uploaded. With a CrossPoint Sync server, **Sync Books** also fetches the five newest positions from other readers and keeps those for books without a position here, even when the book is not on the card yet.
 - **Sync Reading Stats** / **Sync Clippings** (File Transfer, and the Sync button on Reading Stats > This Device): that data only.
 - **Auto Sync > At close** also sends the closed book's stats and clippings after its progress push, in the same Wi-Fi session.
 - **After a new card or a stats reset**, new reading adds to the history on the server instead of staying hidden until it passes the old totals. This needs a server with counter ID support; an older server works as before.
