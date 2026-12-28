@@ -1,2 +1,0 @@
-Fixed:
-Library no longer shows one author's name on another author's books when their names start alike; the Library index updates itself once. Web, WebDAV and USB file transfer now protect the same system folders whatever their upper or lower case. A long press on a word runs the chosen Long-press Text action even when the finger moves slightly. The folder picker opens a folder on the first press. A Confirm press held while Wi-Fi connects no longer acts on the next screen. The dictionary close button lines up with the word, and the web settings name the Home button actions.
