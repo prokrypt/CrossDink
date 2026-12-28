@@ -31,10 +31,8 @@
 namespace {
 
 TEST(ParagraphIndentTest, DoesNotInventIndentWithoutSourceCss) {
-  for (const bool extraParagraphSpacing : {false, true}) {
-    ParsedText paragraph(extraParagraphSpacing);
-    EXPECT_EQ(paragraph.resolveFirstLineIndent(true, 480), 0);
-  }
+  ParsedText paragraph;
+  EXPECT_EQ(paragraph.resolveFirstLineIndent(true, 480), 0);
 }
 
 class ChapterHtmlSlimParserTest : public ::testing::TestWithParam<const char*> {
@@ -53,7 +51,7 @@ class ChapterHtmlSlimParserTest : public ::testing::TestWithParam<const char*> {
     GfxRenderer::loanActive = false;
     GfxRenderer::fileProbeHadLoan = false;
     MemoryBudget::imageAllowed = true;
-    parser.currentTextBlock = std::make_unique<ParsedText>(false);
+    parser.currentTextBlock = std::make_unique<ParsedText>();
     parser.inlineStyleBuf_ = inlineStyles.data();
     parser.blockStyleBuf_ = blockStyles.data();
     parser.blockStyleCount_ = 1;
@@ -597,7 +595,7 @@ TEST_F(ChapterHtmlSlimParserTest, InheritsTextIndentFromDivAndKeepsParagraphOver
   ChapterHtmlSlimParser::endElement(&parser, "div");
 }
 
-TEST_F(ChapterHtmlSlimParserTest, BodyIndentRespectsSpacingAndForcedIndentSettings) {
+TEST_F(ChapterHtmlSlimParserTest, BodyIndentIsIndependentOfSpacingAndAutoFillsZero) {
   parser.cssParser->rulesBySelector_[".body-indent"] = CssParser::parseInlineStyle("text-indent: 1.5em");
   parser.cssParser->rulesBySelector_[".plain"] = CssParser::parseInlineStyle("margin: 0");
   parser.cssParser->rulesBySelector_[".zero"] = CssParser::parseInlineStyle("text-indent: 0");
@@ -605,23 +603,79 @@ TEST_F(ChapterHtmlSlimParserTest, BodyIndentRespectsSpacingAndForcedIndentSettin
   ChapterHtmlSlimParser::startElement(&parser, "body", bodyAttributes);
 
   parser.extraParagraphSpacing = true;
-  parser.currentTextBlock = std::make_unique<ParsedText>(true, false);
+  parser.currentTextBlock = std::make_unique<ParsedText>();
   const BlockStyle spacedParagraph = parseParagraph("plain");
   EXPECT_EQ(spacedParagraph.textIndent, 18);
-  EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, parser.viewportWidth), 0);
+  EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, parser.viewportWidth), 18);
 
   parser.extraParagraphSpacing = false;
   const BlockStyle unspacedParagraph = parseParagraph("plain");
   EXPECT_EQ(unspacedParagraph.textIndent, 18);
   EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, parser.viewportWidth), 18);
 
-  parser.forceParagraphIndents = true;
+  parser.paragraphIndentation = 1;
   const BlockStyle forcedZeroParagraph = parseParagraph("zero");
   EXPECT_EQ(forcedZeroParagraph.textIndent, renderer.getFontAscenderSize(0));
   EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, parser.viewportWidth),
             renderer.getFontAscenderSize(0));
 
   ChapterHtmlSlimParser::endElement(&parser, "body");
+}
+
+TEST_F(ChapterHtmlSlimParserTest, ParagraphIndentationOverridesInheritedWidthsButPreservesHangingIndents) {
+  renderer.spaceAdvance = 6;
+  cssParser.rulesBySelector_[".body-indent"] = CssParser::parseInlineStyle("text-indent: 1.5em");
+  cssParser.rulesBySelector_[".hanging"] = CssParser::parseInlineStyle("text-indent: -1em");
+  cssParser.rulesBySelector_[".plain"] = CssParser::parseInlineStyle("margin: 0");
+  const XML_Char* body[] = {"class", "body-indent", nullptr};
+  ChapterHtmlSlimParser::startElement(&parser, "body", body);
+  parser.paragraphIndentation = 1;
+  EXPECT_EQ(parseParagraph("plain").textIndent, 18);
+  for (uint8_t spaces = 0; spaces <= 5; ++spaces) {
+    parser.paragraphIndentation = 2 + spaces;
+    EXPECT_EQ(parseParagraph("plain").textIndent, spaces * 6);
+    EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(false, 480), 0);
+    EXPECT_EQ(parseParagraph("hanging").textIndent, -12);
+  }
+  parser.embeddedStyle = false;
+  parser.wordSpacing = 1;
+  parser.paragraphIndentation = 4;
+  EXPECT_EQ(parseParagraph("plain").textIndent, 32);
+  EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, 32), 0);
+  parser.currentTextBlock->setContinuation(true);
+  EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, 480), 0);
+  ChapterHtmlSlimParser::endElement(&parser, "body");
+}
+
+TEST_F(ChapterHtmlSlimParserTest, NumericIndentAppliesToBlockSpansAndDivs) {
+  renderer.spaceAdvance = 6;
+  parser.paragraphIndentation = 5;
+  const XML_Char* attributes[] = {"style", "display:block; text-indent: 2em; text-align: left", nullptr};
+  for (const auto tag : {"div", "span"}) {
+    ChapterHtmlSlimParser::startElement(&parser, tag, attributes);
+    ChapterHtmlSlimParser::characterData(&parser, "Text", 4);
+    EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, 480), 18);
+    ChapterHtmlSlimParser::endElement(&parser, tag);
+  }
+}
+
+TEST_F(ChapterHtmlSlimParserTest, LineBreakDoesNotRestoreOverriddenPublisherIndent) {
+  renderer.spaceAdvance = 6;
+  const XML_Char* attributes[] = {"style", "text-indent: 2em; text-align: left", nullptr};
+  for (const uint8_t choice : {2, 5}) {
+    parser.paragraphIndentation = choice;
+    ChapterHtmlSlimParser::startElement(&parser, "p", attributes);
+    ChapterHtmlSlimParser::characterData(&parser, "First", 5);
+    EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, 480), (choice - 2) * 6);
+    ChapterHtmlSlimParser::startElement(&parser, "br", nullptr);
+    ChapterHtmlSlimParser::endElement(&parser, "br");
+    EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, 480), 0);
+    ChapterHtmlSlimParser::startElement(&parser, "br", nullptr);
+    ChapterHtmlSlimParser::endElement(&parser, "br");
+    ChapterHtmlSlimParser::characterData(&parser, "Second", 6);
+    EXPECT_EQ(parser.currentTextBlock->resolveFirstLineIndent(true, 480), 0);
+    ChapterHtmlSlimParser::endElement(&parser, "p");
+  }
 }
 
 TEST_F(ChapterHtmlSlimParserTest, RootIndentIsIgnoredWhenEmbeddedStyleIsOff) {
@@ -915,7 +969,7 @@ TEST_F(ChapterHtmlSlimParserTest, BookStyleAndEmbeddedStylesOffRetainExistingAli
 
 TEST_F(ChapterHtmlSlimParserTest, HonorsPublisherCenterForImageOnlyParagraphWithReaderJustification) {
   parser.paragraphAlignment = static_cast<uint8_t>(CssTextAlign::Justify);
-  parser.forceParagraphIndents = true;
+  parser.paragraphIndentation = 1;
   cssParser.rulesBySelector_[".MsoNormalCxSpFirst"] = CssParser::parseInlineStyle(
       "display: block; font-size: 1.33333em; margin: 0; text-align: center; text-indent: 0");
   cssParser.rulesBySelector_[".calibre9"] = CssParser::parseInlineStyle("width: 27; height: 25");
@@ -1642,7 +1696,7 @@ TEST_F(ChapterHtmlSlimParserTest, HiddenElementsSuppressContentAndResumeVisibleT
 
 TEST_F(ChapterHtmlSlimParserTest, StablePageOffsetsCollapseClusteredWhitespace) {
   parser.trackReferenceCharacters = true;
-  parser.currentTextBlock = std::make_unique<ParsedText>(false, false, false, false, false, 0, BlockStyle{}, true);
+  parser.currentTextBlock = std::make_unique<ParsedText>(false, false, false, 0, BlockStyle{}, true);
 
   constexpr char text[] = "  Alpha     Beta ";
   ChapterHtmlSlimParser::characterData(&parser, text, sizeof(text) - 1);
@@ -1657,7 +1711,7 @@ TEST_F(ChapterHtmlSlimParserTest, StablePageOffsetsCollapseClusteredWhitespace) 
 
 TEST_F(ChapterHtmlSlimParserTest, StablePageOffsetsResumeAfterNestedExcludedMarkup) {
   parser.trackReferenceCharacters = true;
-  parser.currentTextBlock = std::make_unique<ParsedText>(false, false, false, false, false, 0, BlockStyle{}, true);
+  parser.currentTextBlock = std::make_unique<ParsedText>(false, false, false, 0, BlockStyle{}, true);
 
   ChapterHtmlSlimParser::startElement(&parser, "html", nullptr);
   ChapterHtmlSlimParser::startElement(&parser, "head", nullptr);

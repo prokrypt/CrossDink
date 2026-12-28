@@ -324,7 +324,9 @@ saved choices.
 
 - **Extra Paragraph Spacing**: Set how to handle paragraph breaks:
   - "ON" - Vertical space will be added between paragraphs in Reading Mode
-  - "OFF" (default) - Paragraphs will not have vertical space added; source-defined first-line indentation is shown when available
+  - "OFF" (default) - Paragraphs will not have vertical space added
+- **Paragraph Indentation**: "Book's Style" (default), "Auto" (adds missing indents), or 0 to 5 spaces. See
+  [Paragraph Indentation](./reader-features.md#paragraph-indentation)
 
 - **Reader Dark Mode**, **Embedded Style**, **Images**, **Focus Reading**, and
   **Guide Dots** are directly available from the Reader settings. See

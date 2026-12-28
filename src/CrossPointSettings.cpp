@@ -700,6 +700,12 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     this->*(info.valuePtr) = value;
   }
 
+  // Off and on of the old Force Paragraph Indents are Book's Style and Auto.
+  if (doc["paragraphIndentation"].isNull() && !doc["forceParagraphIndents"].isNull()) {
+    paragraphIndentation = (doc["forceParagraphIndents"] | uint8_t{0}) == 1 ? 1 : 0;
+    needsResave = true;
+  }
+
   // Retire the old blanket touch gate. Its saved value must not leave hidden restrictions.
   disablePageTurnGestures = clamp(doc["disablePageTurnGestures"] | uint8_t{0}, 2, 0);
   if (!doc["touchReaderControls"].isNull()) needsResave = true;
@@ -1423,7 +1429,7 @@ ReaderRenderSpec CrossPointSettings::readerRenderSpec(const uint16_t viewportWid
   spec.fontId = getReaderFontId();
   spec.lineCompression = getReaderLineCompression();
   spec.extraParagraphSpacing = extraParagraphSpacing != 0;
-  spec.forceParagraphIndents = forceParagraphIndents != 0;
+  spec.paragraphIndentation = paragraphIndentation;
   spec.paragraphAlignment = paragraphAlignment;
   spec.viewportWidth = viewportWidth;
   spec.viewportHeight = viewportHeight;

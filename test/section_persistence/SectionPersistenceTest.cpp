@@ -22,8 +22,8 @@
 extern std::vector<BookMetadataCache::TocEntry> testTocEntries;
 
 namespace {
-constexpr uint8_t kFullVersion = 114;
-constexpr uint8_t kPartialVersion = 0xDD;
+constexpr uint8_t kFullVersion = 115;
+constexpr uint8_t kPartialVersion = 0xDC;
 constexpr uint8_t kPrePassagePartialVersion = 0xDE;
 constexpr uint8_t kPreChapterCssFullVersion = 113;
 constexpr uint8_t kPreChapterCssPartialVersion = 0xDF;
@@ -83,7 +83,7 @@ struct SectionHarness {
     context->parsePath = "/cache/test.html";
     context->parser = makeUniqueNoThrow<ChapterHtmlSlimParser>(
         epub, context->parsePath, renderer, spec.fontId, spec.lineCompression, spec.extraParagraphSpacing,
-        spec.forceParagraphIndents, spec.paragraphAlignment, spec.viewportWidth, spec.viewportHeight,
+        spec.paragraphIndentation, spec.paragraphAlignment, spec.viewportWidth, spec.viewportHeight,
         spec.hyphenationEnabled, spec.focusReadingEnabled, spec.guideReadingEnabled, spec.wordSpacing,
         [](std::unique_ptr<Page>, uint16_t, uint16_t, uint32_t, uint32_t) {}, spec.embeddedStyle, "", "",
         spec.imageRendering, std::vector<std::string>{}, nullptr, nullptr, spec.renderMode);

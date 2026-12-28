@@ -559,7 +559,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t clockDateHasBeenSynced = 0;
   // Text rendering settings
   uint8_t extraParagraphSpacing = 0;
-  uint8_t forceParagraphIndents = 0;
+  uint8_t paragraphIndentation = 0;  // see ReaderRenderSpec::paragraphIndentation
   uint8_t textAntiAliasing = TEXT_AA_OFF;
   // Shade of anti-aliased text edges: 0 normal, 1 dark, 2 darker. No effect with text AA off.
   uint8_t textDarkness = 0;

@@ -110,7 +110,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   Hyphenation,
   PublisherPages,
   ExtraSpacing,
-  ForceIndents,
+  ParagraphIndentation,
   EmbeddedStyle,
   PublisherFonts,
   Images,
@@ -204,7 +204,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   layout.add(ReaderDrawerCatalogItem::Hyphenation);
   layout.add(ReaderDrawerCatalogItem::PublisherPages);
   layout.add(ReaderDrawerCatalogItem::ExtraSpacing);
-  layout.add(ReaderDrawerCatalogItem::ForceIndents);
+  layout.add(ReaderDrawerCatalogItem::ParagraphIndentation);
   layout.add(ReaderDrawerCatalogItem::EmbeddedStyle);
 
   auto& more = catalog[static_cast<size_t>(ReaderDrawerTab::More)];
@@ -362,7 +362,7 @@ struct ReaderSettingsDraft {
   uint8_t hyphenationEnabled = 0;
   uint8_t publisherPageNumbers = 0;
   uint8_t extraParagraphSpacing = 0;
-  uint8_t forceParagraphIndents = 0;
+  uint8_t paragraphIndentation = 0;
   uint8_t embeddedStyle = 0;
   uint8_t publisherFonts = 0;
   uint8_t imageRendering = 0;
