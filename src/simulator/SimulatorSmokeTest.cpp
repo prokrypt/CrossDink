@@ -2233,8 +2233,8 @@ class SimulatorSmokeTest {
       inputScript.push_back(touchDown(20, drawerTop + 26));
       inputScript.push_back(touchRelease(20, drawerTop + 26));
       inputScript.push_back(render("Touch Reader More tab restored", 3));
-      inputScript.push_back(touchDown(width / 2, drawerTop + rootRowStep * 2 + rootRowCenterOffset));
-      inputScript.push_back(touchRelease(width / 2, drawerTop + rootRowStep * 2 + rootRowCenterOffset));
+      inputScript.push_back(touchDown(width / 2, drawerTop + rootRowStep * 3 + rootRowCenterOffset));
+      inputScript.push_back(touchRelease(width / 2, drawerTop + rootRowStep * 3 + rootRowCenterOffset));
       inputScript.push_back(render("Touch Reader Auto Page Turn pane", 4));
       inputScript.push_back(assertActivity("EpubReaderDrawer"));
       inputScript.push_back(touchDown(20, drawerTop + 26));
