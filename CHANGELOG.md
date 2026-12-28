@@ -122,6 +122,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - **Sync Books** with a CrossPoint Sync server also fetches the five newest positions from your other readers and keeps those for books you have not opened here, so a book copied to the card later opens at the right place. A position received from another reader is now found with the same text rules used to send one, so it no longer lands a character or a page early.
 - **Picture zoom:** EPUB pictures open full screen for a closer look: hold a picture for a second (or hold Menu when its long press is set to Ignore), or use Zoom Image in the reader menu, Quick Actions, long-press menus or a two-finger swipe. Tap or press Confirm for 2x, 3x and 4x, drag, pinch or use the buttons to move around, and press Back to return to the book
 - **Search in a book:** find a word or phrase anywhere in an EPUB with **Search Book** under **More** in the reader menu, Quick Actions, the long-press menus, the **Up + Down Combo** or a two-finger swipe. `*` stands for any run of letters and `^` for one. Step from match to match with the page-turn controls; your reading position stays put until you choose **Stay Here**.
+- Swipe left or right in Settings to go to the next or previous tab. A right swipe from the left edge still goes back.
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
@@ -290,6 +291,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - **Gray pictures:** a book page with pictures draws both of its gray layers in one go instead of one after the other (and on X4 Classic and Sticky, instead of in seven strips each), so its gray appears a little sooner.
 - On touch readers, the Dashboard Home and Dashboard sleep screen fill the whole screen: reading progress is a bar under the cover, with the title, author and chapter below it, and the stats column shows Avg Session where the percentage was. The reading speed label is now just WPM.
 - Folder and file lookups on the X4 Pro and X4 Classic card need fewer reads, and USB Drive sends files faster. The on-screen keyboard shows full key labels and long presses type the right letters. Letter spacing uses all of a font's kerning, so books in scalable fonts are laid out again once.
+- Reader settings are easier to tap: the back arrow, the - and + beside sliders, and Confirm take a tap on the empty space around them.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
