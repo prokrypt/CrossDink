@@ -652,7 +652,7 @@ void ActivityManager::renderTaskLoop() {
       // Always false on boards without PSRAM, where deferred refresh is off.
       // cppcheck-suppress knownConditionTrueFalse
       deferredRender = !waiterPending && allowsDeferredRefresh(*currentActivity);
-      batchInput = currentActivity->batchesInputDuringRefresh();
+      batchInput = deferredRender && currentActivity->batchesInputDuringRefresh();
       renderer.setDeferFastRefresh(deferredRender);
       PerfLog::noteRenderStart(currentActivity->name.c_str(), renderer.isRefreshPending());
       // Interactive screens keep the booster on so input never waits on PON,
@@ -708,13 +708,15 @@ void ActivityManager::renderTaskLoop() {
       xTaskNotify(waiter, 1, eIncrement);
     }
 
-    // A deferred menu refresh is still running on the panel. Release the render
+    // A deferred refresh is still running on the panel: a menu's, or the early
+    // ink of a reopened book whose first page matched it. Release the render
     // lock so input and screen changes proceed meanwhile, and finish the refresh
     // once the waveform ends. A new render request goes first: its own display
     // call finishes this refresh before sending the next frame. Screens that
     // batch input keep collecting requests until the waveform ends, so the next
     // frame shows every keystroke made meanwhile instead of only the first.
-    if (deferredRender && renderer.isRefreshPending()) {
+    if (renderer.isRefreshPending()) {
+      if (!deferredRender) InputTask::wakeLoop();  // the reader's loop work overlaps the waveform
       if (!displayPmHeld) {
         powerManager.beginDisplayRefreshHold();  // no light sleep mid-waveform
         displayPmHeld = true;
@@ -742,9 +744,8 @@ void ActivityManager::renderTaskLoop() {
         }
       }
     }
-    // Other renders finish any refresh left pending here with their own display
-    // calls, and readers manage the refreshes they start themselves.
-    if (displayPmHeld && (!deferredRender || !renderer.isRefreshPending())) {
+    // Still pending: the queued render's display call finishes it.
+    if (displayPmHeld && !renderer.isRefreshPending()) {
       powerManager.endDisplayRefreshHold();
       displayPmHeld = false;
     }
