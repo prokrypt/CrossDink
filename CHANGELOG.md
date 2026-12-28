@@ -435,6 +435,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Manage Fonts no longer offers a catalog update over a TTF or OTF font of the same name.
 - Plugin Hub loads more pages when memory is short, and plugin forms in the File Manager look the same as on the Settings page.
 - Going to sleep no longer restarts the device with a crash report when the book sync before it is slow (weak Wi-Fi). The 30 s limit that catches a stuck sleep now applies to each step instead of the whole way to sleep, and the sync gets 60 s.
+- A reading position the card returns damaged is no longer overwritten just by opening the book, a cover cut short by a reset or a full card is made again, and enlarged JPEG pictures no longer show stray pixels at block edges. A book's first open also needs fewer card transfers.
 
 ### Added
 
