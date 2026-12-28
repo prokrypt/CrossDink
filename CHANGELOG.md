@@ -279,6 +279,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - After a font, spacing or margin change more than 20 pages into a chapter, the text at your reading position shows in place of the "Indexing" message while the chapter is laid out, and page turns made meanwhile show the page they lead to.
 - Dictionary lookup checks alternate word forms on its own when a word has no direct match, instead of asking first, and the definition says it is a possible alternative.
 - With a **UI Fallback Font** chosen, the reader starts without loading it. The font loads the first time a title or file name needs a character the built-in fonts lack, so that first list or screen can pause once.
+- Pages with bold, italic or several fonts draw and lay out faster. Scalable fonts now keep more letter pairs and letter shapes ready, and the built-in fonts load without being checked byte by byte.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
