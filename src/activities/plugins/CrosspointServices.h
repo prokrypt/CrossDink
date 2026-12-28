@@ -7,6 +7,8 @@
 #include <memory>
 #include <string>
 
+#include "DessenReadingStats.h"
+
 class GfxRenderer;
 class MappedInputManager;
 
@@ -47,6 +49,11 @@ class CrosspointServices final : public dessen::Services {
   int fsAppDir(char* out, uint32_t cap) override;
   int keystore(const char* path, const uint8_t* key, uint32_t n, uint32_t expires) override;
   int imageConvert(const char* src, const char* dest, uint32_t height) override;
+  // ---- launcher / home ----
+  int recents(char* out, uint32_t cap) override;
+  int recentShelf(uint32_t first, uint32_t count, char* out, uint32_t cap) override;
+  int bookProgress(const char* path) override;
+  int bookCover(const char* path, uint32_t height, uint8_t* out, uint32_t cap) override;
   // ---- crypto (all wrap freeink::content::Crypto) ----
   int hash(int algo, const uint8_t* data, uint32_t n, uint8_t* out, uint32_t cap) override;
   int aesCbc(int flags, const uint8_t* keyiv, const uint8_t* data, uint32_t n, uint8_t* out, uint32_t cap) override;
@@ -106,6 +113,9 @@ class CrosspointServices final : public dessen::Services {
   MappedInputManager& input_;
   int16_t back_[4] = {};  // back_button's rect: x, y, width, height (panel pixels)
   std::unique_ptr<freeink::content::Crypto> crypto_;
+  struct Shelf;
+  std::unique_ptr<Shelf> shelf_;
+  DessenReadingStats readingStats_;
 
   // Single outstanding async op. Buffers point into guest memory (valid while
   // the VM is parked). Request strings from the syscall stack are copied.

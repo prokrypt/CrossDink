@@ -573,6 +573,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["goodiesWifiRemote"] = goodiesWifiRemote;
   doc["pluginsEnabled"] = pluginsEnabled;
   doc["pluginHubPromptHidden"] = pluginHubPromptHidden;
+  if (customHomeApp[0]) doc["customHomeApp"] = customHomeApp;
 }
 
 bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint) {
@@ -1092,6 +1093,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     pluginsEnabled = clamp(doc["pluginsEnabled"] | uint8_t{0}, 2, 0);
   }
   pluginHubPromptHidden = clamp(doc["pluginHubPromptHidden"] | uint8_t{0}, 2, 0);
+  strlcpy(customHomeApp, doc["customHomeApp"] | "", sizeof(customHomeApp));
   if (needsResave) requestResave();
   WifiTransmitPower::setLimit(wifiTransmitPower);
   LOG_DBG("CPS", "Settings loaded from file");

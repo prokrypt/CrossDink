@@ -106,6 +106,47 @@ An app can use:
 It cannot reach settings, passwords, caches, `/debug`, hidden folders or other
 plugins. Install apps only from sources you trust.
 
+### Home launchers
+
+An app whose manifest has `"home": true` can replace the Home screen: choose it in
+**Settings > Display > Home Launcher**. The Home key and gesture then open it. To
+get the built-in Home back for a moment, hold the app's top-left corner or the
+Back button; to go back for good, choose **Default**. The built-in Home also opens
+when the app is missing or stops, after a crash report, and on the first start of
+a new firmware.
+
+A launcher can list the recent books and the Library's newest ones, show their
+covers and progress, open books and other apps, and open Settings, Library,
+Plugins, OPDS, File Transfer and Browse Files.
+
+### Reading stats
+
+While **Track Reading Stats** is on, an app can read a summary of your reading: no
+titles, no paths, no single sessions, and nothing it can change. It is a file that
+exists only for `dsn_fs_read`; the path is the same on CrossInk:
+
+```c
+static const char path[] = "/.crossink/reading-stats-v1";
+unsigned char stats[124];
+int n = dsn_fs_read(path, sizeof(path) - 1, stats, sizeof(stats));
+```
+
+Use a result of exactly 124 bytes, little endian. It stays the same until the app
+is opened again.
+
+| Offset | Size | Meaning |
+| --- | --- | --- |
+| 0 | 2 | Local year |
+| 2, 3 | 1 each | Month and day, from 1 |
+| 4 | 1 | Weekday, Monday 0 |
+| 5 | 1 | Days in the month before |
+| 6, 8 | 2 each | Current and best streak, in days |
+| 10 | 2 | Zero |
+| 12 | 112 | Seconds read on each of 28 days, 4 bytes each, today last |
+
+`DSN_ERR_DENIED` means the setting is off, `DSN_ERR_UNAVAILABLE` that the clock is
+not set.
+
 ## Device catalog example
 
 ```json

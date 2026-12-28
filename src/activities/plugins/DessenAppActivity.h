@@ -18,7 +18,10 @@
 // Holding Back for a second always leaves, so an app cannot trap the user.
 class DessenAppActivity final : public Activity {
  public:
-  DessenAppActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string appPath);
+  // homeLauncher: the app is the Home screen (Settings > Home Launcher), so Home
+  // stays in it, and a hold on Back or on its top-left corner opens the built-in Home.
+  DessenAppActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string appPath,
+                    bool homeLauncher = false, HalDisplay::RefreshMode firstRefresh = HalDisplay::FAST_REFRESH);
 
   void onEnter() override;
   void onExit() override;
@@ -30,6 +33,8 @@ class DessenAppActivity final : public Activity {
   }
   bool usesWifi() const override { return startedWifi; }
   bool sharesWifiWithRemote() const override { return true; }
+  bool isHomeActivity() const override { return homeLauncher; }
+  bool handleHomeGesture() override { return homeLauncher; }
   bool isUsableBootScreen() const override { return false; }
   bool allowGlobalHomeSwipeGesture() const override { return false; }
   bool allowFrontlightPanelGesture() const override { return frameStored; }
@@ -47,6 +52,8 @@ class DessenAppActivity final : public Activity {
   void showFrame();  // the app's frame to the panel, and kept for overlays
 
   const std::string appPath;
+  const bool homeLauncher;
+  HalDisplay::RefreshMode firstRefresh;
   freeink::ui::GfxRendererTarget uiTarget;
   HeapByteBuffer memory;
   // host, pendingInput: written by the render task and by loop() under RenderLock.

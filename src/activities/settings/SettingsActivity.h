@@ -29,6 +29,7 @@ enum class SettingAction {
   KOReaderSync,
   OPDSBrowser,
   Plugins,
+  HomeLauncher,
   DisplaySleepScreen,
   DisplayFrontlight,
   ReaderFontOptions,

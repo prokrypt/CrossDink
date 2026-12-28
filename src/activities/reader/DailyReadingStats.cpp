@@ -434,6 +434,20 @@ bool secondsFor(uint32_t day, uint32_t& seconds) {
   return true;
 }
 
+bool secondsForRange(const uint32_t start, uint32_t* seconds, const size_t days) {
+  if (!useFolder(false)) return false;
+  for (size_t i = 0; i < days;) {
+    uint32_t first;
+    uint8_t count;
+    Month month;
+    if (!monthFor(start + i, first, count) || !loadMonth(first, count, month)) return false;
+    for (uint32_t day = start + i - first; day < count && i < days; day++) seconds[i++] = month.days[day].seconds;
+  }
+  for (const auto& c : cache)
+    if (c.day >= start && c.day - start < days) seconds[c.day - start] += c.seconds;
+  return true;
+}
+
 Summary summarize(uint32_t today) {
   constexpr uint32_t days = 7;
   Summary summary;
