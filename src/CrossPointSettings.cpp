@@ -253,7 +253,7 @@ bool isValidQuickActionSlot(const uint8_t action) {
          action == CrossPointSettings::BACK_HOME || action == CrossPointSettings::SELECT_CHAPTER ||
          action == CrossPointSettings::ROTATE_FLIP || action == CrossPointSettings::TOGGLE_PAGE_TURN_GESTURES ||
          action == CrossPointSettings::ROTATE_CCW || action == CrossPointSettings::ROTATE_CW ||
-         action == CrossPointSettings::ZOOM_IMAGE;
+         action == CrossPointSettings::ZOOM_IMAGE || action == CrossPointSettings::SEARCH_BOOK;
 }
 
 uint8_t migrateTiltDirectionValue(const uint8_t direction) {
@@ -333,6 +333,7 @@ bool CrossPointSettings::isTwoFingerSwipeActionAvailable(const uint8_t action, c
     case TWO_FINGER_SWIPE_ROTATE_CCW:
     case TWO_FINGER_SWIPE_ROTATE_CW:
     case TWO_FINGER_SWIPE_SELECT_CHAPTER:
+    case TWO_FINGER_SWIPE_SEARCH_BOOK:
     case TWO_FINGER_SWIPE_ZOOM_IMAGE:
     case TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES:
     case TWO_FINGER_SWIPE_NEXT_CHAPTER:

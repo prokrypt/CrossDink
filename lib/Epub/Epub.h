@@ -226,8 +226,9 @@ class Epub {
                                 int readerFontId = 0) const;
   uint8_t* readItemContentsToBytes(const std::string& itemHref, size_t* size = nullptr,
                                    bool trailingNullByte = false) const;
-  bool readItemContentsToStream(const std::string& itemHref, Print& out, size_t chunkSize,
-                                bool allowEarlyStop = false) const;
+  // Fails soon after *cancel turns true, also inside an encrypted item.
+  bool readItemContentsToStream(const std::string& itemHref, Print& out, size_t chunkSize, bool allowEarlyStop = false,
+                                const std::atomic<bool>* cancel = nullptr) const;
   // Publisher-font access also reverses declared Adobe font obfuscation.
   bool readFontContentsToStream(const std::string& itemHref, Print& out, size_t chunkSize) const;
   // Stops early and fails, removing destPath, once *cancel turns true.

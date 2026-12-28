@@ -204,22 +204,12 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
     add(SettingInfo::Toggle(StrId::STR_TWO_FINGER_ROTATION, &CrossPointSettings::twoFingerRotationEnabled,
                             "twoFingerRotationEnabled", StrId::STR_CAT_CONTROLS));
     const std::vector<StrId> twoFingerSwipeActions = {
-        StrId::STR_NOT_SET,
-        StrId::STR_INCREASE_BRIGHTNESS,
-        StrId::STR_DECREASE_BRIGHTNESS,
-        StrId::STR_INCREASE_WARMTH,
-        StrId::STR_DECREASE_WARMTH,
-        StrId::STR_NEXT_CHAPTER,
-        StrId::STR_PREVIOUS_CHAPTER,
-        StrId::STR_INCREASE_FONT_SIZE,
-        StrId::STR_DECREASE_FONT_SIZE,
-        StrId::STR_BACK_HOME,
-        StrId::STR_HOME_READER,
-        StrId::STR_SELECT_CHAPTER,
-        StrId::STR_ZOOM_IMAGE,
-        StrId::STR_DISABLE_PAGE_TURN_GESTURES,
-        StrId::STR_ROTATE_CCW,
-        StrId::STR_ROTATE_CW,
+        StrId::STR_NOT_SET,          StrId::STR_INCREASE_BRIGHTNESS, StrId::STR_DECREASE_BRIGHTNESS,
+        StrId::STR_INCREASE_WARMTH,  StrId::STR_DECREASE_WARMTH,     StrId::STR_NEXT_CHAPTER,
+        StrId::STR_PREVIOUS_CHAPTER, StrId::STR_INCREASE_FONT_SIZE,  StrId::STR_DECREASE_FONT_SIZE,
+        StrId::STR_BACK_HOME,        StrId::STR_HOME_READER,         StrId::STR_SELECT_CHAPTER,
+        StrId::STR_SEARCH_BOOK,      StrId::STR_ZOOM_IMAGE,          StrId::STR_DISABLE_PAGE_TURN_GESTURES,
+        StrId::STR_ROTATE_CCW,       StrId::STR_ROTATE_CW,
     };
     const std::vector<uint8_t> twoFingerSwipeActionValues = {
         CrossPointSettings::TWO_FINGER_SWIPE_NOT_SET,
@@ -234,6 +224,7 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
         CrossPointSettings::TWO_FINGER_SWIPE_BACK_HOME,
         CrossPointSettings::TWO_FINGER_SWIPE_HOME_READER,
         CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER,
+        CrossPointSettings::TWO_FINGER_SWIPE_SEARCH_BOOK,
         CrossPointSettings::TWO_FINGER_SWIPE_ZOOM_IMAGE,
         CrossPointSettings::TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES,
         CrossPointSettings::TWO_FINGER_SWIPE_ROTATE_CCW,
@@ -296,6 +287,7 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
       // The Power button keeps its existing choices.
       removeEnumRawValue(powerChord, CrossPointSettings::CHORD_ROTATE_CCW);
       removeEnumRawValue(powerChord, CrossPointSettings::CHORD_ROTATE_CW);
+      removeEnumRawValue(powerChord, CrossPointSettings::CHORD_SEARCH_BOOK);
       removeEnumRawValue(powerChord, CrossPointSettings::CHORD_ZOOM_IMAGE);
       add(std::move(powerChord));
     }

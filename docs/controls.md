@@ -139,6 +139,7 @@ Available actions depend on the device and reader:
 | Increase Brightness / Decrease Brightness | Devices with a frontlight |
 | Increase Warmth / Decrease Warmth | Devices with an adjustable warm/cool frontlight |
 | Select Chapter | EPUB and XTC books with a chapter list |
+| Search Book | EPUB books |
 | Zoom Image | EPUB pages with a picture |
 | Next Chapter / Previous Chapter | EPUB readers |
 | Increase Font Size / Decrease Font Size | EPUB and TXT readers |

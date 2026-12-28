@@ -130,7 +130,7 @@ TEST(ButtonShortcutController, EveryChordActionConsumesBothReleaseOrders) {
       Action::LookupWord,       Action::ToggleHomeButton,   Action::QuickActions,
       Action::ToggleFrontlight, Action::ToggleTouchscreen,  Action::Library,
       Action::SelectChapter,    Action::RotateFlip,         Action::RotateCCW,
-      Action::RotateCW,
+      Action::RotateCW,         Action::SearchBook,         Action::ZoomImage,
   };
 
   for (const auto action : actions) {

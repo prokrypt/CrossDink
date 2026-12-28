@@ -23,6 +23,7 @@
 #include "BookPageEstimate.h"
 #include "BookReadingSpeed.h"
 #include "BookReadingStats.h"
+#include "BookSearchSelection.h"
 #include "BookmarkStore.h"
 #include "DailyReadingStats.h"
 #include "EndOfBookOptions.h"
@@ -46,9 +47,14 @@
 #include "components/Toast.h"
 #include "sync/KeptPosition.h"
 #include "util/ReaderBookProgress.h"
+#include "util/ReaderStatusBarConfig.h"
 #if CROSSDINK_APP_CAP_TOUCH
 #include "activities/reader/ReaderPinchGesture.h"
 #endif
+
+namespace ReaderUtils {
+struct TouchPageTurn;
+}
 
 class EpubReaderActivity final : public Activity {
   PluginReaderEvents pluginEvents;
@@ -167,6 +173,35 @@ class EpubReaderActivity final : public Activity {
   // Chapter shown as a contents page, or -1. Tied to the chapter, so leaving it any way ends the preview.
   std::atomic<int> contentsPreviewSpine{-1};
   bool isContentsPreview() const { return contentsPreviewSpine.load(std::memory_order_relaxed) == currentSpineIndex; }
+
+  // Search in this book: while a match is shown (searchPreview) the saved progress, stats and time left stay at
+  // the page the search was opened from, until Stay Here or anything else that moves on from the match.
+  std::atomic<bool> searchPreview{false};  // written under RenderLock
+  BookSearchSelection bookSearchSelection;
+  std::string searchHighlightQuery;
+  bool pendingSearchHighlightResolve = false;  // the next render finds the match's words
+  int searchHitPage = 0;
+  uint16_t searchStartWord = 0;  // the match on searchHitPage, in visible words; none while the count is 0
+  uint8_t searchWordCount = 0;
+  int searchOriginSpine = 0;
+  uint16_t searchOriginPage = 0;
+  int searchOriginPercent = 0;
+  enum class SearchInput : uint8_t { None, List, Stay, Previous, Next };
+  SearchInput searchInput = SearchInput::None;  // main loop only; waits for the render lock
+  void openBookSearch(bool returnToReaderMenu);
+  void openSearchResultsList();
+  void captureSearchOrigin();
+  void jumpToSearchHit();
+  void keepSearchHit();
+  void endSearchPreview();
+  bool handleSearchPreviewInput(const ReaderUtils::TouchPageTurn& touch, bool confirmReleased);
+  void resolveSearchHighlight();
+  void drawSearchHighlight(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft) const;
+  std::optional<ReaderStatusBarPosition> searchHintBar() const;
+  void drawSearchHints() const;
+  // The shown page is a look elsewhere, not the reading position.
+  bool positionIsPreview() const { return activeFootnotePreview || searchPreview; }
+
   int pagesUntilFullRefresh = 0;
   // A Sync Progress return can leave non-reader UI on the panel. This is a
   // one-shot clean base for its first image page; normal image-page cleanup

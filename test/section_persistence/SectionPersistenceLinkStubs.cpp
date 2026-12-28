@@ -35,7 +35,9 @@ int Epub::getTocIndexForSpineIndex(int spine) const {
     if (testTocEntries[i].spineIndex == spine) return i;
   return -1;
 }
-bool Epub::readItemContentsToStream(const std::string&, Print&, size_t, bool) const { return false; }
+bool Epub::readItemContentsToStream(const std::string&, Print&, size_t, bool, const std::atomic<bool>*) const {
+  return false;
+}
 
 std::unique_ptr<CssParser> Epub::loadChapterCss(const std::string&, const std::string&, HtmlInflateStream*) const {
   return nullptr;

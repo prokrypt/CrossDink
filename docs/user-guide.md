@@ -868,7 +868,7 @@ swipes from **Settings > Controls > Taps & Gestures > Two-finger Swipe**. Set an
 action for **Swipe Up**, **Swipe Down**, **Swipe Left**, or **Swipe Right**, then
 move two fingers together in that direction while reading. Available actions
 are **Not Set**, **Increase Brightness**, **Decrease Brightness**, **Increase
-Warmth**, **Decrease Warmth**, **Select Chapter**, **Zoom Image**, **Next Chapter**, **Previous Chapter**, **Increase
+Warmth**, **Decrease Warmth**, **Select Chapter**, **Search Book**, **Zoom Image**, **Next Chapter**, **Previous Chapter**, **Increase
 Font Size**, **Decrease Font Size**, and **Disable Page Turn Gestures**. Brightness and warmth options appear
 only when the hardware supports them; Select Chapter opens the chapter list in EPUB and XTC books, Next/Previous Chapter apply to EPUBs, and font
 size options apply to EPUB and TXT books. Each direction starts as **Not Set**,
@@ -883,6 +883,29 @@ menu, then move two fingers apart to increase the font or together to decrease
 it. Each completed pinch changes one available font-size step. Pinch resizing
 works in EPUB and TXT readers; XTC pages are pre-rendered and cannot be
 resized. Pinch input is unavailable while **Disable Touchscreen** is on.
+
+### Search in a Book
+
+In an EPUB, choose **Search Book** under **More** in the reader menu, type a word
+or phrase and confirm. It can also be assigned to Quick Actions, the long-press
+menus, the **Up + Down Combo** or a two-finger swipe. The search ignores case and
+finds whole words. Put `*` where any run of letters may stand (`rab*` finds
+"rabbit" and "rabbits") and `^` for exactly one letter.
+
+A bar shows how far the search is; press Back to stop it. The list then shows
+each match with the words around it, its chapter and its place in the book, up to
+200 matches. Choose one to open its page with the words outlined:
+
+| | Buttons | Touch |
+| --- | --- | --- |
+| Next / previous match | Right or Down / Left or Up | the page-turn taps and swipes |
+| Back to the list | Back | swipe from the left edge, or tap **Back** in the status bar |
+| Keep reading here | Confirm | the reader menu gesture, or tap **Stay Here** in the status bar |
+
+Until you choose **Stay Here**, your reading position stays where you opened the
+search: Back from the list returns to that page, and closing the book or letting
+the device sleep keeps it. The status bar names these controls while a match is
+shown, if it has a text line and is not hidden.
 
 ### Slider Controls
 
@@ -921,6 +944,7 @@ Available options include:
 
 - **Zoom Image** – Open the largest picture on the page full screen; shown only when the page has one.
 - **Select Chapter** – Open the table of contents to jump to a specific chapter (see [Chapter Selection](#51-chapter-selection) below).
+- **Search Book** – Find a word or phrase anywhere in the book (see [Search in a Book](#search-in-a-book) below).
 - **Footnotes** – Navigate to the footnotes for the current section _(only shown in books that contain footnotes)_.
 - **Reader Options** – Open reader-specific options without leaving the book.
 - **Controls** – Open reader control options without leaving the book.
