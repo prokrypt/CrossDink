@@ -60,6 +60,7 @@ class EpubReaderActivity final : public Activity {
   bool usesFullScreenReaderVerticalSwipes() const override {
     return !(endOfBookOptions && endOfBookOptions->menuActive());
   }
+  bool allowFrontlightPanelGesture() const override { return !isContentsPreview(); }
 
   struct ReaderSettingsSnapshot {
     uint8_t fontFamily = 0;
@@ -163,7 +164,9 @@ class EpubReaderActivity final : public Activity {
   std::string pendingAnchor;
   std::string pendingFootnotePreviewAnchor;
   bool activeFootnotePreview = false;
-  bool contentsLinkPreview = false;  // the preview shows the book's contents page, not a note
+  // Chapter shown as a contents page, or -1. Tied to the chapter, so leaving it any way ends the preview.
+  std::atomic<int> contentsPreviewSpine{-1};
+  bool isContentsPreview() const { return contentsPreviewSpine.load(std::memory_order_relaxed) == currentSpineIndex; }
   int pagesUntilFullRefresh = 0;
   // A Sync Progress return can leave non-reader UI on the panel. This is a
   // one-shot clean base for its first image page; normal image-page cleanup

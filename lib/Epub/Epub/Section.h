@@ -27,6 +27,8 @@ struct SectionBuildOptions {
   // Leave the whole-section font advance prewarm out of the first chunk so the first
   // page lays out sooner; the caller then runs it with prewarmSomeMore().
   bool deferAdvancePrewarm = false;
+  // Contents preview: end a page early so each one's links fit the page's link table.
+  bool paginateNavigationLinks = false;
   // Stable-page coordinates stay in the manifest's word/character units until
   // the parser knows the spine's source-text length. This avoids treating page
   // density as uniform when selecting the rendered screen.
