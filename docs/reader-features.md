@@ -204,7 +204,7 @@ Use **Reset Reading Pace** if the estimate was trained by unusual reading behavi
 
 ## Reading Speed (WPM)
 
-For EPUBs, CrossDink estimates your reading speed in words per minute. **Est. WPM** replaces **Pages/Min** in the book's Reading Stats and on the Dashboard once you have read at least three pages and 300 words. **Session WPM** (since you opened the book) and **Book WPM** (all your reading of the book) can be placed in either reader status bar; they show `-- WPM` until there is enough to go on.
+For EPUBs, CrossDink estimates your reading speed in words per minute. **WPM** replaces **Pages/Min** in the book's Reading Stats and on the Dashboard once you have read at least three pages and 300 words. **Session WPM** (since you opened the book) and **Book WPM** (all your reading of the book) can be placed in either reader status bar; they show `-- WPM` until there is enough to go on.
 
 Only pages you turn forward yourself count. Auto Page Turn, pages left open past the reading idle limit, the first page after opening a menu or jumping, pages with tables, very short pages, and languages written without spaces between words are left out. **Reset Reading Pace** also clears both WPM values. The estimate stays on the device; it is not synced.
 

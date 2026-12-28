@@ -160,7 +160,7 @@ class HomeActivity final : public Activity {
   int getVisibleRecentBookCount() const;
   bool canSwapHomeBook() const;
   void showNextRecentBookOnHome();
-  void updateHighlightedBookContext(bool allowChapterTitleRead = true);
+  void updateHighlightedBookContext();
   void loadRecentBooks(int maxBooks);
   void fillCoverGridFromLibrary();
   // Returns true when a cover path was newly resolved, so Home needs a repaint.

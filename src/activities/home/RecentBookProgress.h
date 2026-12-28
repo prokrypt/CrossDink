@@ -40,6 +40,10 @@ void saveCachedEpubPercent(const std::string& cachePath, float progress);
 // Calculates and saves cached EPUB progress from a reader position.
 // hold: a reader exit; the write waits for the next flush point (HeldWrites).
 void saveCachedEpubPercent(const Epub& epub, int spineIndex, int currentPage, int pageCount, bool hold = false);
+// The chapter title at a book's saved position, kept in RAM for the last book closed or shown, so
+// Dashboard Home has it for its first frame without reading the card. False when progress moved since.
+void rememberChapterTitle(const std::string& cachePath, float progress, std::string title);
+bool rememberedChapterTitle(const std::string& cachePath, float progress, std::string& title);
 // The cached % of a reader position, in basis points.
 uint16_t basisPoints(const Epub& epub, int spineIndex, int currentPage, int pageCount);
 // Any task: a KOSync check found the server holding this book at bp (its own %),

@@ -15,7 +15,9 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
 
+#include "CrossPointSettings.h"
 #include "HeldWrites.h"
 #include "KOReaderCredentialStore.h"
 #include "RecentBooksStore.h"
@@ -102,6 +104,14 @@ struct HeldMark {
 constexpr size_t HELD_MARKS = 4;
 std::mutex heldMutex;  // the KOSync task notes, Home and Library read on the render task
 HeldMark heldMarks[HELD_MARKS];
+
+struct RememberedChapter {
+  std::string cachePath;  // empty: none
+  uint16_t basisPoints = 0;
+  std::string title;
+};
+std::mutex chapterMutex;  // sync tasks save positions too
+RememberedChapter rememberedChapter;
 
 HeldMark* findHeld(const std::string& cachePath) {
   for (auto& held : heldMarks) {
@@ -330,8 +340,31 @@ void RecentBookProgress::saveCachedEpubPercent(const Epub& epub, const int spine
   if (pageCount <= 0) {
     return;
   }
-  saveCachedEpubPercentToCachePath(
-      epub.getCachePath(), static_cast<float>(basisPoints(epub, spineIndex, currentPage, pageCount)) / 100.0f, hold);
+  const float progress = static_cast<float>(basisPoints(epub, spineIndex, currentPage, pageCount)) / 100.0f;
+  saveCachedEpubPercentToCachePath(epub.getCachePath(), progress, hold);
+  if (SETTINGS.uiTheme != CrossPointSettings::DASHBOARD) return;
+  const int tocIndex =
+      spineIndex >= 0 && spineIndex < epub.getSpineItemsCount() ? epub.getSpineItem(spineIndex).tocIndex : -1;
+  rememberChapterTitle(
+      epub.getCachePath(), progress,
+      tocIndex >= 0 && tocIndex < epub.getTocItemsCount() ? epub.getTocItem(tocIndex).title : std::string{});
+}
+
+void RecentBookProgress::rememberChapterTitle(const std::string& cachePath, const float progress, std::string title) {
+  if (!hasPercent(progress)) return;
+  std::lock_guard<std::mutex> lock(chapterMutex);
+  rememberedChapter = {cachePath, toBasisPoints(progress), std::move(title)};
+}
+
+bool RecentBookProgress::rememberedChapterTitle(const std::string& cachePath, const float progress,
+                                                std::string& title) {
+  std::lock_guard<std::mutex> lock(chapterMutex);
+  if (cachePath.empty() || rememberedChapter.cachePath != cachePath || !hasPercent(progress) ||
+      rememberedChapter.basisPoints != toBasisPoints(progress)) {
+    return false;
+  }
+  title = rememberedChapter.title;
+  return true;
 }
 
 uint16_t RecentBookProgress::basisPoints(const Epub& epub, const int spineIndex, const int currentPage,
