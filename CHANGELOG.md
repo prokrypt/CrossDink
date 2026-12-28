@@ -433,6 +433,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Book Sync resumes optimized EPUBs from progress that came from Audiobookshelf, and says when a synced position is not in this edition of the book or could not be saved to the SD card.
 - Manage Fonts no longer offers a catalog update over a TTF or OTF font of the same name.
 - Plugin Hub loads more pages when memory is short, and plugin forms in the File Manager look the same as on the Settings page.
+- Going to sleep no longer restarts the device with a crash report when the book sync before it is slow (weak Wi-Fi). The 30 s limit that catches a stuck sleep now applies to each step instead of the whole way to sleep, and the sync gets 60 s.
 
 ### Added
 
