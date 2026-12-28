@@ -31,6 +31,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -258,6 +259,7 @@ int CrosspointServices::locale(char* out, uint32_t cap) {
   const size_t n = strlen(code);
   if (n + 1 > cap) return DSN_ERR_TOO_BIG;
   memcpy(out, code, n + 1);
+  for (char* c = out; *c && *c != '-'; c++) *c = static_cast<char>(tolower(*c));  // "EN" is "en" to an app
   return static_cast<int>(n);
 }
 
