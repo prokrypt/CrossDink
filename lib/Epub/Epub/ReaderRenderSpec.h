@@ -19,7 +19,7 @@ struct ReaderRenderSpec {
   int fontId = 0;
   float lineCompression = 1.0f;
   bool extraParagraphSpacing = false;
-  bool forceParagraphIndents = false;
+  uint8_t paragraphIndentation = 0;  // 0 Book's Style, 1 Auto, 2-7 = zero to five spaces
   uint8_t paragraphAlignment = 0;
   uint16_t viewportWidth = 0;
   uint16_t viewportHeight = 0;
@@ -46,7 +46,7 @@ inline uint32_t readerRenderSpecSignature(const ReaderRenderSpec& spec) {
   mix(static_cast<uint32_t>(spec.fontId));
   mix(static_cast<uint32_t>(spec.lineCompression * 1000.0f));
   mix(spec.extraParagraphSpacing);
-  mix(spec.forceParagraphIndents);
+  mix(spec.paragraphIndentation);
   mix(spec.paragraphAlignment);
   mix(spec.viewportWidth);
   mix(spec.viewportHeight);

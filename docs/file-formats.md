@@ -549,7 +549,7 @@ struct ReaderSettingsBin {
     u8 textAntiAliasing;
     u8 imageRendering;
     u8 extraParagraphSpacing;
-    u8 forceParagraphIndents;
+    u8 paragraphIndentation; // 0 = Book's Style, 1 = Auto, 2-7 = zero to five spaces; was a toggle with the same 0 and 1
     u8 focusReadingEnabled;
     u8 guideReadingEnabled;
     u8 snapshotRenderMode;
@@ -1166,6 +1166,14 @@ body-only and built-in font identities stay unchanged. No binary payload changes
 
 ## `section.bin`
 
+### Version 115
+
+Complete caches use `115`; suspended partial caches use `0xDC`, and `0xDD` joins the
+retired sentinels. The forced-indent `bool` is now a `u8` with the whole Paragraph
+Indentation choice (0 Book's Style, 1 Auto, 2-7 zero to five spaces). All sections
+rebuild once, because Extra Paragraph Spacing no longer hides the book's own indents
+and the line after a `<br>` starts at the margin.
+
 ### Version 114
 
 Complete caches use `114`; suspended partial caches use `0xDD`, and `0xDE` and
@@ -1773,7 +1781,7 @@ struct SectionBin {
     s32 fontId;
     float lineCompression;
     bool extraParagraphSpacing;
-    bool forceParagraphIndents;
+    u8 paragraphIndentation;
     u8 paragraphAlignment;
     u16 viewportWidth;
     u16 viewportHeight;

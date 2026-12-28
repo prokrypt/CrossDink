@@ -170,19 +170,20 @@ Guide Dots adds small dots between words. The idea comes from speed-reading guid
 
 Toggle it from **Reader settings**.
 
-## Force Paragraph Indents
+## Paragraph Indentation
 
-Some books do not define paragraph indents in a way the firmware understands, which can make the page look like one large wall of text.
+**Settings > Reader > Page Layout > Paragraph Indentation** sets how the first line of a paragraph starts in EPUBs.
+The reader menu's **Layout** tab sets it for one book.
 
-Force Paragraph Indents adds an indent at each new paragraph regardless of how the book is formatted.
+| Setting | First line of a paragraph |
+| --- | --- |
+| **Book's Style** | Follows the book. Without a book indent, or with **Embedded Style** off, it starts at the margin. |
+| **Auto** | Keeps the book's indents and adds one em where the indent is missing or zero. This was **Force Paragraph Indents**. |
+| **0** | Starts at the margin, even when the book asks for an indent. |
+| **1-5** | Indents by that many spaces instead of the book's indent. The width follows the font and **Word Spacing**. |
 
-This works when **Reader Paragraph Alignment** is set to:
-
-- Left
-- Justify
-- Book's Style
-
-Toggle it from **Reader settings**.
+**Extra Paragraph Spacing** only sets the vertical gap and works with every choice. Centered text stays centered, and
+hanging indents (later lines inset farther than the first) stay as the book has them.
 
 ## Auto Page Turn
 

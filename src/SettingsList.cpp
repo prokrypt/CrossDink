@@ -184,8 +184,10 @@ const std::vector<SettingInfo>& getBaseSettingsList() {
                             "disableReaderTouchscreen", StrId::STR_CAT_READER));
     add(SettingInfo::Toggle(StrId::STR_EXTRA_SPACING, &CrossPointSettings::extraParagraphSpacing,
                             "extraParagraphSpacing", StrId::STR_CAT_READER));
-    add(SettingInfo::Toggle(StrId::STR_FORCE_PARAGRAPH_INDENTS, &CrossPointSettings::forceParagraphIndents,
-                            "forceParagraphIndents", StrId::STR_CAT_READER));
+    add(SettingInfo::Enum(StrId::STR_PARAGRAPH_INDENTATION, &CrossPointSettings::paragraphIndentation,
+                          {StrId::STR_BOOK_S_STYLE, StrId::STR_INDENT_AUTO, StrId::STR_INDENT_0, StrId::STR_INDENT_1,
+                           StrId::STR_INDENT_2, StrId::STR_INDENT_3, StrId::STR_INDENT_4, StrId::STR_INDENT_5},
+                          "paragraphIndentation", StrId::STR_CAT_READER));
     add(SettingInfo::Toggle(StrId::STR_FOCUS_READING, &CrossPointSettings::focusReadingEnabled, "focusReadingEnabled",
                             StrId::STR_CAT_READER));
     add(SettingInfo::Toggle(StrId::STR_GUIDE_READING, &CrossPointSettings::guideReadingEnabled, "guideReadingEnabled",

@@ -68,7 +68,7 @@ See [CHANGELOG.md](./CHANGELOG.md) for the full list.
 - **Glyphs:** music notation, selected Cyrillic, and the CJK fallback ranges Project Hail Mary needs.
 - **Themes:** `Minimal` and `Dashboard` themes and sleep screens.
 - **Text formatting:** strikethrough, thicker underlines, `<hr>` section breaks, redaction-style text and simple tables.
-- **Reader tools:** bookmarks, Focus Reading, Guide Dots, Force Paragraph Indents, auto page turn (5-120 s) and an in-book menu for reader options.
+- **Reader tools:** bookmarks, Focus Reading, Guide Dots, Paragraph Indentation, auto page turn (5-120 s) and an in-book menu for reader options.
 - **Reading stats and finished books:** reading stats (books finished, time, sessions, pages per minute), which can also be your sleep screen. You can mark books as finished and move them to a Read folder.
 - **Sync between devices:** stats [sync](./docs/reading-stats-sync.md) and [reading progress sync](./docs/nearby-position-sync.md) between two devices.
 - **Controls and Library:** remappable buttons and shortcuts (see [Controls](./docs/controls.md)), and a searchable Library with sort options.
