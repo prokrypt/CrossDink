@@ -463,7 +463,7 @@ bool Xtc::generateCoverBmp() const {
 
   // Load first page (cover)
   size_t bytesRead = const_cast<xtc::XtcParser*>(parser.get())->loadPage(0, pageBuffer.get(), bitmapSize);
-  if (bytesRead == 0) {
+  if (bytesRead != bitmapSize) {
     LOG_ERR("XTC", "Failed to load cover page");
     return false;
   }

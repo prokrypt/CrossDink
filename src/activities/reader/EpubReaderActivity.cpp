@@ -112,6 +112,10 @@
 #endif
 
 namespace {
+uint32_t progressPositionKey(const int spineIndex, const int page) {
+  return (static_cast<uint32_t>(spineIndex) << 16) | static_cast<uint16_t>(page);
+}
+
 // DrawAhead stacks (24 KB) live in PSRAM, so opening a book
 // never needs a large internal block for them. Only jobs that never write
 // flash may use one (these touch the SD card only). The worker parks after
@@ -2520,6 +2524,10 @@ void EpubReaderActivity::onEnter() {
     if (textSpineIndex != 0) {
       currentSpineIndex = textSpineIndex;
     }
+  }
+  if (!progressLoaded && !pendingPercentJump && EpubReaderUtils::hasProgressFile(epub->getCachePath())) {
+    progressSaveDebouncer.protectFallback(progressPositionKey(currentSpineIndex, 0));
+    LOG_ERR("ERS", "Saved position unreadable; keeping its file until the reader moves");
   }
 
   if (resumePageBuildAfterRestart) {
@@ -5348,7 +5356,8 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       std::string localChapterName = (tocIdx >= 0) ? epub->getTocItem(tocIdx).title : "";
       const std::string savedEpubPath = epub->getPath();
 
-      if (!saveProgress(currentSpineIndex, currentPage, totalPages)) {
+      if (progressSaveDebouncer.preservesFallback(progressPositionKey(currentSpineIndex, currentPage)) ||
+          !saveProgress(currentSpineIndex, currentPage, totalPages)) {
         LOG_ERR("NBPS", "Aborting nearby position sync because current progress could not be saved");
         pendingSyncSaveError = true;
         requestUpdate();
@@ -8407,6 +8416,8 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
   if (!epub) {
     return false;
   }
+  const uint32_t positionKey = progressPositionKey(spineIndex, currentPage);
+  if (progressSaveDebouncer.preservesFallback(positionKey)) return true;
   std::optional<uint32_t> visibleTextOffset;
   // A preview section's page table describes the note, not the chapter being saved, so
   // its offsets must never be attached to the reading-origin save.
@@ -8425,7 +8436,6 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
     lastSavedSpineIndex = spineIndex;
     lastSavedPage = currentPage;
     lastSavedPageCount = pageCount;
-    const uint32_t positionKey = (static_cast<uint32_t>(spineIndex) << 16) | static_cast<uint16_t>(currentPage);
     progressSaveDebouncer.markPersisted(positionKey, static_cast<uint32_t>(pageCount));
     ReaderProgressShadow::notePersisted(positionKey, static_cast<uint32_t>(pageCount));
   }
@@ -8514,7 +8524,7 @@ bool EpubReaderActivity::queueProgressSave(const int spineIndex, const int curre
   if (activeFootnotePreview) {
     return true;
   }
-  const uint32_t positionKey = (static_cast<uint32_t>(spineIndex) << 16) | static_cast<uint16_t>(currentPage);
+  const uint32_t positionKey = progressPositionKey(spineIndex, currentPage);
   const bool saveDue = progressSaveDebouncer.observe(positionKey, static_cast<uint32_t>(pageCount));
   // A followed link resumes at the last page read, as a normal exit would.
   if (progressSaveDebouncer.hasPending()) {

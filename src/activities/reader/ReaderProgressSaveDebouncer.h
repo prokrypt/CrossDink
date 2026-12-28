@@ -27,11 +27,25 @@ class ReaderProgressSaveDebouncer {
   uint8_t pendingPageChanges_ = 0;
   bool initialized_ = false;
   bool pending_ = false;
+  bool fallbackProtected_ = false;
+  uint32_t fallbackPositionKey_ = 0;
 
  public:
   bool observe(const uint32_t positionKey) { return observe(positionKey, 0); }
 
+  // The saved position exists but cannot be read, so the book opened at a
+  // fallback. Keep the file's bytes until the reader moves elsewhere.
+  void protectFallback(const uint32_t positionKey) {
+    fallbackProtected_ = true;
+    fallbackPositionKey_ = positionKey;
+  }
+  bool preservesFallback(const uint32_t positionKey) const {
+    return fallbackProtected_ && fallbackPositionKey_ == positionKey;
+  }
+
   bool observe(const uint32_t positionKey, const uint32_t metadataKey) {
+    if (preservesFallback(positionKey)) return false;
+    fallbackProtected_ = false;
     const unsigned long now = millis();
     if (!initialized_) {
       initialized_ = true;

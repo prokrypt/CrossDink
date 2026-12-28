@@ -1,11 +1,14 @@
 #include <JPEGDEC.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <vector>
+
+#include "../../lib/Epub/Epub/converters/JpegSamplingBounds.h"
 
 namespace {
 struct DecodedImage {
@@ -66,3 +69,27 @@ INSTANTIATE_TEST_SUITE_P(ScanLayouts, JpegDecoderTest,
                          ::testing::Values("luma-422", "luma-420", "luma-440", "luma-444", "luma-422-partial",
                                            "luma-422-wide", "interleaved-422", "interleaved-420", "baseline-422"));
 }  // namespace
+
+// Enlarged pictures blend two neighbouring source pixels; both must lie in the decoded block.
+TEST(JpegSamplingBounds, InteriorNeverReadsOutsideTheBlock) {
+  for (int source = 90; source <= 110; ++source) {
+    for (int target = source; target <= 800; target += 7) {
+      const int32_t scale = static_cast<int32_t>((int64_t{target} << 16) / source);
+      const int32_t inverse = static_cast<int32_t>((int64_t{source} << 16) / target);
+      for (int block = 0; block < source; block += 16) {
+        const int width = std::min(16, source - block);
+        const int start = static_cast<int>((int64_t{block} * scale) >> 16);
+        const int end = block + width >= source ? target : static_cast<int>((int64_t{block + width} * scale) >> 16);
+        const auto interior = jpegSampling::interiorRange(start, end, block, width, inverse);
+        ASSERT_LE(start, interior.start);
+        ASSERT_LE(interior.start, interior.end);
+        ASSERT_LE(interior.end, end);
+        for (int x = interior.start; x < interior.end; ++x) {
+          const int left = ((x * inverse) >> 16) - block;
+          ASSERT_GE(left, 0) << source << "->" << target << " block " << block << " x " << x;
+          ASSERT_LT(left + 1, width) << source << "->" << target << " block " << block << " x " << x;
+        }
+      }
+    }
+  }
+}

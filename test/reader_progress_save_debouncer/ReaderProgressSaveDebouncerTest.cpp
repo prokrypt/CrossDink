@@ -76,3 +76,22 @@ TEST(ReaderProgressSaveDebouncer, ShadowedReaderNeverSavesMidSession) {
   }
   EXPECT_TRUE(debouncer.observe(300 + interval));
 }
+
+TEST(ReaderProgressSaveDebouncer, UnreadablePositionIsKeptUntilTheReaderMoves) {
+  ReaderProgressSaveDebouncer debouncer;
+  constexpr uint32_t fallback = 2U << 16;
+  debouncer.protectFallback(fallback);
+
+  EXPECT_FALSE(debouncer.observe(fallback, 10));
+  EXPECT_FALSE(debouncer.observe(fallback, 12));
+  EXPECT_FALSE(debouncer.hasPending());
+  EXPECT_TRUE(debouncer.preservesFallback(fallback));
+  EXPECT_FALSE(debouncer.preservesFallback(fallback + 1));
+
+  debouncer.observe(fallback + 1, 12);
+  EXPECT_TRUE(debouncer.hasPending());
+  // Turning back is a position the reader chose.
+  EXPECT_FALSE(debouncer.preservesFallback(fallback));
+  debouncer.observe(fallback, 12);
+  EXPECT_EQ(debouncer.lastObservedPosition(), fallback);
+}
