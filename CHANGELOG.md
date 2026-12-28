@@ -288,6 +288,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - The main text of an EPUB now has the size chosen in the reader, also in books that style their text smaller or larger. Headings and notes keep their proportions. This applies with Embedded Style on, outside Light mode.
 - The EPUB optimizer in File Transfer keeps the book's styles, image sizes and soft hyphens, and removes only CSS that nothing in the book uses. A new **Normalize Body Text Size** switch (on by default) gives regular paragraphs the size chosen on the reader.
 - **Gray pictures:** a book page with pictures draws both of its gray layers in one go instead of one after the other (and on X4 Classic and Sticky, instead of in seven strips each), so its gray appears a little sooner.
+- On touch readers, the Dashboard Home and Dashboard sleep screen fill the whole screen: reading progress is a bar under the cover, with the title, author and chapter below it, and the stats column shows Avg Session where the percentage was. The reading speed label is now just WPM.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
@@ -447,6 +448,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Library no longer shows one author's name on another author's books when their names start alike; the Library index updates itself once. Web, WebDAV and USB file transfer now protect the same system folders whatever their upper or lower case. A long press on a word runs the chosen Long-press Text action even when the finger moves slightly. The folder picker opens a folder on the first press. A Confirm press held while Wi-Fi connects no longer acts on the next screen. The dictionary close button lines up with the word, and the web settings name the Home button actions.
 - A chapter heading that links to the book's contents page now opens the whole contents page, and its chapter links work: a tap opens the chapter, a swipe up or down scrolls, Back returns to the page you came from. A Previous Chapter button press while a chapter is being laid out again no longer skips the chapter you are in.
 - **Optimized books:** pictures and covers shown a little smaller than the File Transfer optimizer made them (for example with wider margins) no longer get stripes or a coarse pattern in even gray areas.
+- The Dashboard Home shows the chapter you are in as soon as it opens, not only after closing the quick settings panel.
 
 ### Added
 
