@@ -62,6 +62,7 @@ class EpubReaderDrawerActivity final : public Activity {
   // Line spacing the shown page got from auto-fit, in 0.1%; 0 when it was not fitted.
   void setFittedSpacing(uint16_t tenths) { fittedSpacingTenths = tenths; }
   void setCanZoomImage(bool can) { canZoomImage = can; }
+  void setCanSearchBook(bool can) { canSearchBook = can; }
   void setChapterTitle(std::string title) { chapterTitle = std::move(title); }
 #if CROSSDINK_SCALABLE_FONTS
   using PublisherBodyFontProbe = uint32_t (*)(void* context);
@@ -135,6 +136,7 @@ class EpubReaderDrawerActivity final : public Activity {
   std::string chapterTitle;
   uint16_t fittedSpacingTenths = 0;
   bool canZoomImage = false;
+  bool canSearchBook = true;
   ReaderTimeLeftLabels timeLeft;
 #if CROSSDINK_SCALABLE_FONTS
   uint32_t publisherBodyFontFamily = 0;

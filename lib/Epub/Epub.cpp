@@ -2090,33 +2090,8 @@ uint8_t* Epub::readItemContentsToBytes(const std::string& itemHref, size_t* size
   return content;
 }
 
-bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, const size_t chunkSize,
-                                    const bool allowEarlyStop) const {
-  if (itemHref.empty()) {
-    LOG_DBG("EBP", "Failed to read item, empty href");
-    return false;
-  }
-
-  const std::string path = FsHelpers::normalisePath(itemHref);
-  if (decryptor && decryptor->isEncrypted(path)) {
-    struct Sink {
-      Print& out;
-      bool stopped = false;
-    } sink{out};
-    auto append = [](void* context, const uint8_t* bytes, size_t length) {
-      auto& sink = *static_cast<Sink*>(context);
-      if (sink.stopped) return true;
-      sink.stopped = sink.out.write(bytes, length) != length;
-      // Finish decryption/decompression even when a parser stops early.
-      return true;
-    };
-    return decryptor->decryptToSink(path, append, &sink) && (!sink.stopped || allowEarlyStop);
-  }
-  return ZipFile(filepath).readFileToStream(path.c_str(), out, chunkSize, allowEarlyStop);
-}
-
 namespace {
-// Forwards to the file until cancelled; a short write then ends the ZIP stream.
+// Forwards to the output until cancelled; a short write then ends the ZIP stream.
 class CancellableSink final : public Print {
  public:
   CancellableSink(Print& out, const std::atomic<bool>& cancel) : out(out), cancel(cancel) {}
@@ -2131,6 +2106,39 @@ class CancellableSink final : public Print {
 };
 }  // namespace
 
+bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, const size_t chunkSize,
+                                    const bool allowEarlyStop, const std::atomic<bool>* cancel) const {
+  if (itemHref.empty()) {
+    LOG_DBG("EBP", "Failed to read item, empty href");
+    return false;
+  }
+
+  const std::string path = FsHelpers::normalisePath(itemHref);
+  if (decryptor && decryptor->isEncrypted(path)) {
+    struct Sink {
+      Print& out;
+      const std::atomic<bool>* cancel;
+      bool stopped = false;
+    } sink{out, cancel};
+    auto append = [](void* context, const uint8_t* bytes, size_t length) {
+      auto& sink = *static_cast<Sink*>(context);
+      if (sink.cancel && sink.cancel->load(std::memory_order_relaxed)) return false;
+      if (sink.stopped) return true;
+      sink.stopped = sink.out.write(bytes, length) != length;
+      // Finish decryption/decompression even when a parser stops early.
+      return true;
+    };
+    return decryptor->decryptToSink(path, append, &sink) && (!sink.stopped || allowEarlyStop);
+  }
+  if (cancel) {
+    CancellableSink sink(out, *cancel);
+    // A cancelled sink writes short, which early stop would report as success.
+    return ZipFile(filepath).readFileToStream(path.c_str(), sink, chunkSize, allowEarlyStop) &&
+           !cancel->load(std::memory_order_relaxed);
+  }
+  return ZipFile(filepath).readFileToStream(path.c_str(), out, chunkSize, allowEarlyStop);
+}
+
 bool Epub::extractItemToFile(const std::string& itemHref, const std::string& destPath, const size_t chunkSize,
                              const std::atomic<bool>* cancel) const {
   FsFile out;
@@ -2139,13 +2147,7 @@ bool Epub::extractItemToFile(const std::string& itemHref, const std::string& des
   }
 
   const uint32_t start = millis();
-  bool success;
-  if (cancel) {
-    CancellableSink sink(out, *cancel);
-    success = readItemContentsToStream(itemHref, sink, chunkSize);
-  } else {
-    success = readItemContentsToStream(itemHref, out, chunkSize);
-  }
+  const bool success = readItemContentsToStream(itemHref, out, chunkSize, false, cancel);
   const uint32_t written = millis();
   const size_t bytes = out.size();
   out.flush();

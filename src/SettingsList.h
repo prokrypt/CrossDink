@@ -406,7 +406,8 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
       return static_cast<uint8_t>(action);
     case ShortcutOptionCatalog::PowerButton:
       // The Power button keeps its existing choices.
-      if (action == Action::ROTATE_CCW || action == Action::ROTATE_CW || action == Action::ZOOM_IMAGE)
+      if (action == Action::ROTATE_CCW || action == Action::ROTATE_CW || action == Action::ZOOM_IMAGE ||
+          action == Action::SEARCH_BOOK)
         return SHORTCUT_OPTION_UNAVAILABLE;
       return static_cast<uint8_t>(action);
     case ShortcutOptionCatalog::ButtonChord:
@@ -443,6 +444,8 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return Chord::CHORD_LIBRARY;
         case Action::SELECT_CHAPTER:
           return Chord::CHORD_SELECT_CHAPTER;
+        case Action::SEARCH_BOOK:
+          return Chord::CHORD_SEARCH_BOOK;
         case Action::ZOOM_IMAGE:
           return Chord::CHORD_ZOOM_IMAGE;
         case Action::ROTATE_CCW:
@@ -551,6 +554,8 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return LongPress::LONG_MENU_BACK_HOME;
         case Action::SELECT_CHAPTER:
           return LongPress::LONG_MENU_SELECT_CHAPTER;
+        case Action::SEARCH_BOOK:
+          return LongPress::LONG_MENU_SEARCH_BOOK;
         case Action::ZOOM_IMAGE:
           return LongPress::LONG_MENU_ZOOM_IMAGE;
         case Action::ROTATE_CCW:

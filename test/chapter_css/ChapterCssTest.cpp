@@ -90,7 +90,7 @@ std::string FsHelpers::decodeUriEscapes(const std::string& path) {
   return out;
 }
 size_t HtmlInflateStream::read(void*, size_t) { return 0; }
-bool Epub::readItemContentsToStream(const std::string& href, Print& out, size_t, bool) const {
+bool Epub::readItemContentsToStream(const std::string& href, Print& out, size_t, bool, const std::atomic<bool>*) const {
   ++extractions;
   for (const auto& [name, text] : sheets) {
     if (name == href && name != failingSheet)

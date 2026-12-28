@@ -35,12 +35,14 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
 #include "../settings/DictionarySelectActivity.h"
 #include "../settings/KOReaderSettingsActivity.h"
 #include "AutoPageTurnInterval.h"
+#include "BookSearchActivity.h"
 #include "BookStatsActivity.h"
 #include "BookStatsTracking.h"
 #include "ClipSelectionActivity.h"
@@ -81,6 +83,7 @@
 #include "ReadingSessionStats.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
+#include "SearchText.h"
 #include "SilentRestart.h"
 #include "TtfRenderProfileStore.h"
 #include "WordRef.h"
@@ -89,6 +92,7 @@
 #include "activities/settings/StatusBarSettingsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/IntervalSelectionActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "clippings/ClippingHighlightGeometry.h"
 #include "clippings/ClippingPageMatcher.h"
 #include "clippings/ClippingsManager.h"
@@ -706,6 +710,81 @@ uint16_t resolveClippingJumpPage(Section& section, const Clipping& clipping, con
     findClippingPageNear(section, clippingText, resolvedPage, SEARCH_RADIUS, resolvedPage, expectedTableColumn);
   }
   return resolvedPage;
+}
+
+// Keep only hashes for a query and its two neighbors on each side. Each
+// bit represents one matching prefix ending at the current visible word.
+std::optional<uint16_t> findSearchMatchOnPage(const Page& page, const std::vector<std::string>& tokens,
+                                              const uint16_t context[4], int& bestScore, int maxScore) {
+  constexpr size_t maxWords = (BookTextScanner::SNIPPET_BYTES + 1) / 2;
+  const size_t count = tokens.size();
+  if (!count || count > maxWords) return std::nullopt;
+  uint16_t hashes[maxWords + 4] = {};
+  uint64_t prefixes = 0;
+  unsigned pending = 0;
+  std::optional<uint16_t> best;
+  size_t index = 0;
+  std::string word;
+  const auto advance = [&](uint16_t hash) {
+    hashes[index % std::size(hashes)] = hash;
+    if (pending & 4) {
+      const size_t start = index - count - 1;
+      const auto agrees = [&](size_t slot, size_t pos) {
+        return context[slot] && hashes[pos % std::size(hashes)] == context[slot];
+      };
+      const int score = (start >= 2 && agrees(0, start - 2)) + (start >= 1 && agrees(1, start - 1)) +
+                        agrees(2, index - 1) + agrees(3, index);
+      if (score > bestScore) {
+        bestScore = score;
+        best = static_cast<uint16_t>(start);
+      }
+    }
+    pending = (pending & 3) << 1;
+    ++index;
+  };
+  forEachVisiblePageWord(page, [&](uint16_t, const PageTextLine&, const TextBlock& block, size_t i) {
+    const char* text = block.wordText(static_cast<uint16_t>(i));
+    SearchText::normalizeWord(text + (hasEmSpacePrefix(text) ? 3 : 0), word);
+    uint64_t candidates = (prefixes << 1) | 1;
+    prefixes = 0;
+    for (size_t k = 0; candidates && k < count; ++k, candidates >>= 1) {
+      if ((candidates & 1) && SearchText::wordMatchesWildcard(word, tokens[k])) prefixes |= uint64_t{1} << k;
+    }
+    if (prefixes & (uint64_t{1} << (count - 1))) pending |= 1;
+    advance(SearchText::wordHash(word));
+    return bestScore < maxScore;
+  });
+  advance(0);
+  advance(0);
+  return best;
+}
+
+// Mirrors findClippingPageNear's alternating-outward scan: a search hit only gives an
+// approximate paragraph (like a clipping with no cached source range), so every page in
+// the window is checked by text instead of assuming the paragraph-resolved page is exact.
+bool findSearchHighlightPageNear(Section& section, const std::vector<std::string>& queryTokens,
+                                 const uint16_t context[4], const uint16_t center, const uint16_t radius,
+                                 uint16_t& outPage, uint16_t& startWord) {
+  if (section.pageCount == 0 || queryTokens.empty()) return false;
+  const uint16_t pageCount = static_cast<uint16_t>(section.pageCount);
+  const uint16_t clampedCenter = clampSectionPage(center, pageCount);
+  int bestScore = -1;
+  const int maxScore = std::count_if(context, context + 4, [](uint16_t hash) { return hash != 0; });
+  // Closer pages win ties. Stop as soon as every available neighbor agrees.
+  const auto consider = [&](uint16_t candidate) {
+    auto page = section.loadPage(candidate);
+    if (!page) return;
+    if (auto match = findSearchMatchOnPage(*page, queryTokens, context, bestScore, maxScore)) {
+      startWord = *match;
+      outPage = candidate;
+    }
+  };
+  consider(clampedCenter);
+  for (uint16_t distance = 1; distance <= radius && bestScore < maxScore; ++distance) {
+    if (clampedCenter >= distance) consider(clampedCenter - distance);
+    if (bestScore < maxScore && clampedCenter + distance < pageCount) consider(clampedCenter + distance);
+  }
+  return bestScore >= 0;
 }
 
 void drawPublisherPageMarkers(const GfxRenderer& renderer, const Page& page, const int contentTop,
@@ -1642,7 +1721,7 @@ float EpubReaderActivity::getCurrentBookProgressPercent(float unavailable) const
 }
 
 void EpubReaderActivity::pauseReadingPaceTimer(const char* reason) {
-  if (!activeFootnotePreview) {
+  if (!positionIsPreview()) {
     recordCurrentPageReadingTime(reason);
   }
   pageShownAtMs = 0UL;
@@ -1676,13 +1755,13 @@ void EpubReaderActivity::syncStatsTrackingState() {
   sessionReadingSeconds = 0;
   dailyReadingSession.reset();
   readingSessionDates.reset();
-  pageShownAtMs = section && !activeFootnotePreview ? millis() : 0UL;
+  pageShownAtMs = section && !positionIsPreview() ? millis() : 0UL;
   startDailyReadingInterval();
   armReadingPaceWarmup("stats_toggle");
 }
 
 void EpubReaderActivity::resumeReadingPaceTimer(const char*) {
-  if (activeFootnotePreview) {
+  if (positionIsPreview()) {
     pageShownAtMs = 0UL;
     return;
   }
@@ -1754,7 +1833,7 @@ void EpubReaderActivity::armReadingPaceWarmup(const char*) {
 
 bool EpubReaderActivity::forwardPageReadElapsed(uint32_t& seconds, const char*) const {
   seconds = 0;
-  if (activeFootnotePreview || pageShownAtMs == 0UL) {
+  if (positionIsPreview() || pageShownAtMs == 0UL) {
     return false;
   }
 
@@ -1769,7 +1848,7 @@ bool EpubReaderActivity::forwardPageReadElapsed(uint32_t& seconds, const char*) 
 
 bool EpubReaderActivity::currentPageReadingSecondsForStats(uint32_t& seconds, const char* source) const {
   seconds = 0;
-  if (activeFootnotePreview || !statsTrackingActive || pageShownAtMs == 0UL) {
+  if (positionIsPreview() || !statsTrackingActive || pageShownAtMs == 0UL) {
     return false;
   }
 
@@ -1777,7 +1856,7 @@ bool EpubReaderActivity::currentPageReadingSecondsForStats(uint32_t& seconds, co
 }
 
 void EpubReaderActivity::recordCurrentPageReadingTime(const char* source) {
-  if (activeFootnotePreview) {
+  if (positionIsPreview()) {
     pageShownAtMs = 0UL;
     return;
   }
@@ -1835,7 +1914,7 @@ bool EpubReaderActivity::getTimeLeftPaceSeconds(float& avgSeconds, const char*& 
 }
 
 void EpubReaderActivity::refreshBookPageEstimate() {
-  if (!epub || !section || activeFootnotePreview) return;
+  if (!epub || !section || positionIsPreview()) return;
   const size_t previous = currentSpineIndex > 0 ? epub->getCumulativeSpineItemSize(currentSpineIndex - 1) : 0;
   const size_t cumulative = epub->getCumulativeSpineItemSize(currentSpineIndex);
   if (cumulative <= previous) return;
@@ -1886,7 +1965,7 @@ bool EpubReaderActivity::estimateRemainingTimeLeftPages(const bool bookEstimate,
 void EpubReaderActivity::refreshStableTextProgress() {
   hasStableTextPosition = false;
   // Image placeholders insert alt text absent from the reference manifest.
-  if (SETTINGS.imageRendering == CrossPointSettings::IMAGES_PLACEHOLDER || !epub || !section || activeFootnotePreview ||
+  if (SETTINGS.imageRendering == CrossPointSettings::IMAGES_PLACEHOLDER || !epub || !section || positionIsPreview() ||
       section->currentPage < 0 || !epub->hasStablePageNumbers()) {
     pendingStableReadSeconds = 0;
     return;
@@ -1908,7 +1987,7 @@ bool EpubReaderActivity::estimateTimeLeftSeconds(const bool bookEstimate, uint32
   seconds = 0;
   // Both distance and pace use the manifest's source units. Incremental layout,
   // font size and the number of screenfuls in a chapter cannot change this ETA.
-  if (bookEstimate && hasStableTextPosition && !activeFootnotePreview && section &&
+  if (bookEstimate && hasStableTextPosition && !positionIsPreview() && section &&
       stableTextSpine == currentSpineIndex && stableTextPage == section->currentPage) {
     if (stableReadingPace.estimate(stableTextTotal - stableTextPosition, seconds)) {
       lastBookTimeLeftSeconds = seconds;
@@ -1927,7 +2006,7 @@ bool EpubReaderActivity::estimateTimeLeftSeconds(const bool bookEstimate, uint32
   const bool hasPace = getTimeLeftPaceSeconds(paceSeconds, paceSource, paceSampleCount);
   // A relearning pace keeps this chapter's last estimate on screen meanwhile.
   const bool hasChapterFallback =
-      !bookEstimate && !activeFootnotePreview && lastChapterTimeLeftSpine == currentSpineIndex;
+      !bookEstimate && !positionIsPreview() && lastChapterTimeLeftSpine == currentSpineIndex;
   const bool hasRemainingPages =
       (hasPace || hasChapterFallback) && estimateRemainingTimeLeftPages(bookEstimate, remainingPages);
   if (hasPace && hasRemainingPages) {
@@ -2079,7 +2158,7 @@ bool EpubReaderActivity::isAtOrPastCompletionTrigger() const {
 }
 
 bool EpubReaderActivity::shouldQueueCompletionPromptOnChapterExit() const {
-  if (completionPromptShown || completionPromptQueued || stats.isCompleted || activeFootnotePreview ||
+  if (completionPromptShown || completionPromptQueued || stats.isCompleted || positionIsPreview() ||
       !pendingFootnotePreviewAnchor.empty() || !completionTriggerCrossed || !epub || !section ||
       section->pageCount == 0 || completionTriggerSpineIndex < 0 || section->isBuilding() || section->isPartial()) {
     return false;
@@ -2093,7 +2172,7 @@ bool EpubReaderActivity::shouldQueueCompletionPromptOnChapterExit() const {
 }
 
 void EpubReaderActivity::queueCompletionPromptIfNeeded() {
-  if (completionPromptShown || completionPromptQueued || stats.isCompleted || activeFootnotePreview ||
+  if (completionPromptShown || completionPromptQueued || stats.isCompleted || positionIsPreview() ||
       !pendingFootnotePreviewAnchor.empty()) {
     return;
   }
@@ -2718,7 +2797,7 @@ void EpubReaderActivity::onExit() {
     LOG_ERR("ERS", "Failed to flush debounced reader progress on exit");
   }
   ReaderProgressShadow::unbind(progressFlushed);
-  pluginEvents.exit(getCurrentBookPath(), getScreenshotInfo().progressPercent);
+  pluginEvents.exit(getCurrentBookPath(), searchPreview ? searchOriginPercent : getScreenshotInfo().progressPercent);
 
   // Reset orientation back to portrait for the rest of the UI
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
@@ -2887,6 +2966,7 @@ void EpubReaderActivity::openReaderMenu() {
   }
   menuActivity->setFittedSpacing(fittedSpacing);
   menuActivity->setCanZoomImage(canZoomImage);
+  menuActivity->setCanSearchBook(!previewActive && !searchPreview);
   menuActivity->setChapterTitle(std::move(chapterTitle));
   menuActivity->setBookWordHoldAction(bookSettings.wordHoldAction, [](void* context, const uint8_t action) {
     const auto& cachePath = static_cast<EpubReaderActivity*>(context)->epub->getCachePath();
@@ -3149,7 +3229,7 @@ bool EpubReaderActivity::nextSectionWantsTick() const {
 }
 
 void EpubReaderActivity::queueNextSectionBuild() {
-  if (nextSection || !section || section->isBuilding() || section->isPartial() || activeFootnotePreview ||
+  if (nextSection || !section || section->isBuilding() || section->isPartial() || positionIsPreview() ||
       buildViewportWidth == 0 || millis() - lastRenderCompleteMs < NEXT_SECTION_BUILD_IDLE_MS) {
     return;
   }
@@ -3294,7 +3374,7 @@ void EpubReaderActivity::idlePrewarmNextPage() {
   RenderLock lock(*this, RenderLock::Mode::Try);
   if (!lock.ownsLock()) return;
 
-  if (!section || section->isBuilding() || activeFootnotePreview || automaticPageTurnActive ||
+  if (!section || section->isBuilding() || positionIsPreview() || automaticPageTurnActive ||
       !renderer.hasFrameBuffer() || lastRenderCompleteMs == 0 ||
       (millis() - lastRenderCompleteMs) < IDLE_SD_FONT_PREWARM_DELAY_MS) {
     return;
@@ -3445,7 +3525,7 @@ std::unique_ptr<Page> EpubReaderActivity::takePrerenderedPage(const uint32_t lay
   if (!prerenderedReady) return nullptr;
   prerenderedReady = false;
   auto page = std::move(prerenderedPage);
-  const bool matches = section && !activeFootnotePreview && prerenderedSection == section.get() &&
+  const bool matches = section && !positionIsPreview() && prerenderedSection == section.get() &&
                        prerenderedSpine == currentSpineIndex && prerenderedPageIndex == section->currentPage &&
                        prerenderedKey == layoutKey;
   return matches ? std::move(page) : nullptr;
@@ -3918,7 +3998,7 @@ void EpubReaderActivity::loop() {
           ? std::max(UITheme::getStatusBarHeight(renderer),
                      UITheme::getProgressBarHeight() + UITheme::getReaderStatusBarTextHeight(renderer))
           : UITheme::getStatusBarHeight(renderer);
-  if (SETTINGS.tapToHideStatusBar && touch.tapped &&
+  if (SETTINGS.tapToHideStatusBar && touch.tapped && !searchPreview &&
       (ReaderUtils::isBottomStatusBarTap(renderer, touch.y, bottomTapHeight) ||
        ReaderUtils::isTopStatusBarTap(renderer, touch.y,
                                       UITheme::getReaderStatusBarHeight(ReaderStatusBarPosition::Top, renderer)))) {
@@ -3936,6 +4016,9 @@ void EpubReaderActivity::loop() {
     // make the next build replay from page 0. Yield until the requested render starts.
     backgroundBuildYieldForInput.store(true, std::memory_order_relaxed);
   }
+
+  // Before the Back handling below: Back from a match lists the matches, also while its chapter is laid out.
+  if ((searchPreview || searchInput != SearchInput::None) && handleSearchPreviewInput(touch, confirmReleased)) return;
 
   if (goHomeAfterBuildCancel.load(std::memory_order_relaxed) && !RenderLock::peek()) {
     goHomeAfterBuildCancel.store(false, std::memory_order_relaxed);
@@ -4044,7 +4127,7 @@ void EpubReaderActivity::loop() {
 
   // Auto Sync > At open: a remote position further on is applied only once confirmed.
   DocumentMatchMethod autoMethod = DocumentMatchMethod::FILENAME;
-  const KOReaderProgress* autoRemote = section && !activeFootnotePreview && !onEndOfBookScreen
+  const KOReaderProgress* autoRemote = section && !positionIsPreview() && !onEndOfBookScreen
                                            ? kosync_auto::takePull(epub->getPath(), autoMethod)
                                            : nullptr;
   if (autoRemote) {
@@ -4116,7 +4199,7 @@ void EpubReaderActivity::loop() {
     }
   }
 
-  if (keptOffer && section && !activeFootnotePreview && !onEndOfBookScreen && offerKeptPosition()) return;
+  if (keptOffer && section && !positionIsPreview() && !onEndOfBookScreen && offerKeptPosition()) return;
 
   if (completionPromptQueued) {
     completionPromptQueued = false;
@@ -4538,6 +4621,9 @@ bool EpubReaderActivity::handleTwoFingerSwipeAction(const CrossPointSettings::TW
     case CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
       return true;
+    case CrossPointSettings::TWO_FINGER_SWIPE_SEARCH_BOOK:
+      executeReaderQuickAction(CrossPointSettings::LONG_MENU_SEARCH_BOOK);
+      return true;
     case CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_FONT_SIZE:
       if (ReaderUtils::changeReaderFontSizeWithFeedback(renderer, /*larger=*/true, FontSizeStepMode::Clamp))
         reindexCurrentSection();
@@ -4906,6 +4992,11 @@ void EpubReaderActivity::openWordSelect(bool framebufferContainsPage, int initia
 
 void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const bool returnToReaderMenu,
                                              const PendingOverlayResume* replacementResume) {
+  if (searchPreview && action != EpubReaderMenuAction::SEARCH_BOOK) {
+    // Any other action works from the match shown, so it is the reading position now.
+    RenderLock lock(*this);
+    if (section) keepSearchHit();
+  }
   switch (action) {
     case EpubReaderMenuAction::STATUS_BAR_SETTINGS: {
       auto statusBar = makeUniqueNoThrow<StatusBarSettingsActivity>(renderer, mappedInput, true,
@@ -5545,6 +5636,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
           });
       break;
     }
+    case EpubReaderMenuAction::SEARCH_BOOK:
+      openBookSearch(returnToReaderMenu);
+      break;
     case EpubReaderMenuAction::ZOOM_IMAGE:
       openImageZoom();
       break;
@@ -6146,6 +6240,13 @@ void EpubReaderActivity::executeReaderQuickAction(CrossPointSettings::LONG_PRESS
         onReaderMenuConfirm(EpubReaderMenuAction::SELECT_CHAPTER);
       }
       break;
+    case CrossPointSettings::LONG_MENU_SEARCH_BOOK:
+      if (epub) {
+        mappedInput.suppressNextConfirmRelease();
+        suppressPowerShortcutRelease();
+        onReaderMenuConfirm(EpubReaderMenuAction::SEARCH_BOOK);
+      }
+      break;
     case CrossPointSettings::LONG_MENU_LIBRARY:
       activityManager.goToLibrary();
       break;
@@ -6194,6 +6295,9 @@ bool EpubReaderActivity::handleShortcutAction(const uint8_t rawAction) {
       return true;
     case CrossPointSettings::SHORT_PWRBTN::ZOOM_IMAGE:
       openImageZoom();
+      return true;
+    case CrossPointSettings::SHORT_PWRBTN::SEARCH_BOOK:
+      executeReaderQuickAction(CrossPointSettings::LONG_MENU_SEARCH_BOOK);
       return true;
     case CrossPointSettings::SHORT_PWRBTN::SELECT_CHAPTER:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
@@ -6303,6 +6407,9 @@ bool EpubReaderActivity::handleShortcutAction(const CrossPointSettings::SHORT_PW
     case CrossPointSettings::SHORT_PWRBTN::ZOOM_IMAGE:
       openImageZoom();
       return true;
+    case CrossPointSettings::SHORT_PWRBTN::SEARCH_BOOK:
+      executeReaderQuickAction(CrossPointSettings::LONG_MENU_SEARCH_BOOK);
+      return true;
     case CrossPointSettings::SHORT_PWRBTN::SELECT_CHAPTER:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
       return true;
@@ -6400,6 +6507,7 @@ void EpubReaderActivity::openQuickActionsPopup() {
         dispatchShortcutAction(action);
       },
       [this](const auto action) {
+        if (action == CrossPointSettings::SHORT_PWRBTN::SEARCH_BOOK) return !positionIsPreview();
         return action != CrossPointSettings::SHORT_PWRBTN::READING_STATS || statsTrackingActive;
       });
   if (quickActionsPopup.isActive()) {
@@ -7052,6 +7160,7 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn, const char* source) {
     clearPendingManualPageTurns(true, "book-start");
     return;
   }
+  if (searchPreview) endSearchPreview();  // the Power button's page turn reads on from the match
   pageLoadRetryCount = 0;
   lastTurnBackward = !isForwardTurn;
   turnFromSpine = currentSpineIndex;
@@ -7333,6 +7442,8 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   // Only the original, compatible cache may pick between pages sharing a saved offset;
   // a rebuild (changed fonts, geometry, ...) follows the text anchor.
   bool resumeUsingMatchingCache = false;
+  // Another layout or chapter takes over from the match shown.
+  if (!section && searchPreview && !pendingSearchHighlightResolve) endSearchPreview();
   if (!section) {
     // Suspends a half-built next chapter so the load below resumes its partial cache. Saving any other
     // part would only delay this page: that waits until the page sits, if there is memory to keep both.
@@ -7489,11 +7600,21 @@ void EpubReaderActivity::render(RenderLock&& lock) {
                                     pendingClippingIndex != UINT16_MAX || pendingParagraphIndex != UINT16_MAX;
         bool buildSucceeded = false;
         if (needsFullBuild) {
+          if (searchPreview) {
+            // Another match or Back must not wait for this chapter's layout.
+            buildOptions.cancelContext = this;
+            buildOptions.shouldCancel = [](void* self) {
+              return static_cast<EpubReaderActivity*>(self)->sectionBuildCancelRequested.load(
+                  std::memory_order_relaxed);
+            };
+            buildOptions.cancellationObserved = &buildCancelledForBack;
+          }
           showIndexingPopup();
           {
             GfxRenderer::FrameBufferLoan loan(renderer);
             buildSucceeded =
-                section->createSectionFile(spec, popupFn, nullptr, &attemptLayoutAbortedForLowMemory, buildOptions);
+                section->createSectionFile(spec, popupFn, nullptr, &attemptLayoutAbortedForLowMemory, buildOptions) ||
+                buildCancelledForBack;
             if (buildSucceeded && pendingReferenceUnitOffset) {
               pendingResolvedReferencePage = resolvedReferencePage;
             }
@@ -7861,6 +7982,13 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
   }
 
+  if (pendingSearchHighlightResolve) {
+    pendingSearchHighlightResolve = false;
+    resolveSearchHighlight();
+  } else if (searchPreview && section->currentPage != searchHitPage) {
+    endSearchPreview();
+  }
+
   // Extend the build to the requested page if needed. This covers a partial cache that is
   // already loaded but not actively building; pages already available do no work here.
   const int requestedPageBeforeCatchUp = section->currentPage;
@@ -8099,7 +8227,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     if (heapShapeRedrawStages & HEAP_SHAPE_REDRAW_DICT) {
       MemoryBudget::logHeapShape("dict.reader_redrawn");
     }
-    if (!activeFootnotePreview) {
+    if (!positionIsPreview()) {
       const float percent = getCurrentBookProgressPercent(-1.0f);
       renderedProgressPermille = percent >= 0.0f && percent <= 100.0f ? static_cast<int16_t>(percent * 10 + 0.5f)
                                                                       : ReadingSessionJournal::UNKNOWN_PROGRESS;
@@ -8107,15 +8235,15 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
     // A redraw of the page being read restarts its timer: too short for all its words.
     if (pageShownAtMs != 0UL) readingSpeedWarmupPending = true;
-    pageShownAtMs = activeFootnotePreview ? 0UL : millis();
+    pageShownAtMs = positionIsPreview() ? 0UL : millis();
     startDailyReadingInterval();
     // Counted once the page is on the panel, so it never delays a turn; a page already being left has no use for it.
-    if (statsTrackingActive && !activeFootnotePreview && !pendingManualPageTurns.hasPending() &&
+    if (statsTrackingActive && !positionIsPreview() && !pendingManualPageTurns.hasPending() &&
         readingSpeedHasWordBoundaries(epub->getLanguage())) {
       readingSpeedPageWords = countReadingSpeedWords(*p, readingSpeedContinuation);
     }
   }
-  if (!activeFootnotePreview) {
+  if (!positionIsPreview()) {
     const int totalPages = section->estimatedTotalPages();
     // render() also runs on menu/bookmark/screenshot re-renders. Avoid repeating
     // the same progress.bin write unless the rendered position or estimated total changed.
@@ -8506,6 +8634,7 @@ bool EpubReaderActivity::applyDeferredReposition(const bool resumeUsingMatchingC
 
 bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount,
                                       const bool allowDuringFootnotePreview, const bool hold) {
+  if (searchPreview) return true;  // saved before the first match was shown
   if (activeFootnotePreview && !allowDuringFootnotePreview) {
     return true;
   }
@@ -8583,7 +8712,7 @@ void EpubReaderActivity::checkpointReadingStatsBeforeRestart() {
   dailyReadingSession.reset();
   readingSessionDates.reset();
   if (timerRunning) {
-    pageShownAtMs = section && !activeFootnotePreview ? millis() : 0UL;
+    pageShownAtMs = section && !positionIsPreview() ? millis() : 0UL;
     startDailyReadingInterval();
   }
 }
@@ -8617,7 +8746,7 @@ bool EpubReaderActivity::flushProgressForSync() {
 
 bool EpubReaderActivity::queueProgressSave(const int spineIndex, const int currentPage, const int pageCount,
                                            const bool forceSave) {
-  if (activeFootnotePreview) {
+  if (positionIsPreview()) {
     return true;
   }
   const uint32_t positionKey = progressPositionKey(spineIndex, currentPage);
@@ -8782,7 +8911,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
                             !sdFontSystem.fontUsesMonochromeRaster(renderer, fontId, SETTINGS.sdFontFamilyName);
 
   // The page this render shows, as a kept drawing names it (0: never kept).
-  const uint32_t keptKey = updatePanel && !activeFootnotePreview && section
+  const uint32_t keptKey = updatePanel && !positionIsPreview() && section
                                ? keptPageKey(renderer, *epub, *section, currentSpineIndex, fontId, orientedMarginTop,
                                              orientedMarginRight, orientedMarginBottom, orientedMarginLeft)
                                : 0;
@@ -8909,6 +9038,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
 
   const auto finalizeBufferComposition = [&]() {
     drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
+    if (searchPreview) drawSearchHighlight(*page, fontId, orientedMarginTop, orientedMarginLeft);
     drawPublisherPageMarkers(renderer, *page, orientedMarginTop, contentBottom, foregroundBlack);
 #if CROSSDINK_APP_CAP_TOUCH
     if (activeFootnotePreview) {
@@ -9198,7 +9328,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     // base waveform and the AA planes run here. Its kick loads the page from
     // SD, so async bases start first and blocking ones after the kick.
     if (pagesUntilFullRefresh <= 1) {
-      if (!activeFootnotePreview) kickDrawAhead();
+      if (!positionIsPreview()) kickDrawAhead();
       // Cleanup turns still need the stronger HALF pass, but X3 grayscale overlays settle better if the OEM
       // precondition step runs before the gray planes are written.
       renderer.displayBuffer(ReaderUtils::cleanupRefreshMode(pagesUntilFullRefresh));
@@ -9206,14 +9336,14 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
       pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
     } else if (overlapRefresh) {
       ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, /*async=*/true);
-      if (!activeFootnotePreview) kickDrawAhead();
+      if (!positionIsPreview()) kickDrawAhead();
     } else if (deferredGrayscaleBase) {
       // Same base waveform as below, left running while the AA planes render.
       baseRefreshPending = renderer.displayGrayscaleBaseAsync(HalDisplay::FAST_REFRESH);
-      if (!activeFootnotePreview) kickDrawAhead();
+      if (!positionIsPreview()) kickDrawAhead();
       pagesUntilFullRefresh--;
     } else {
-      if (!activeFootnotePreview) kickDrawAhead();
+      if (!positionIsPreview()) kickDrawAhead();
       // Use the grayscale-aware base waveform so the first visible pass is
       // closer to the final anti-aliased result instead of flashing darker
       // text first and softening after the grayscale overlay.
@@ -9224,7 +9354,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     // The worker draws the next page into PSRAM on the other core while this
     // send and its waveform block the render task.
     const bool earlyInkShown = earlyHash != 0 && pagesUntilFullRefresh > 1 && frameHash(renderer) == earlyHash;
-    if (!activeFootnotePreview) kickDrawAhead();
+    if (!positionIsPreview()) kickDrawAhead();
     if (earlyInkShown) {
       // inkKeptPageEarly() already put these exact pixels on the panel with this Fast refresh.
       LOG_DBG("ERS", "Early ink matches the first page: no second refresh");
@@ -9249,7 +9379,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     renderer.setRenderMode(GfxRenderer::BW);
     // Most of the ~670 ms base waveform is still running: warm the next page's
     // SD-font glyphs now rather than after the idle delay.
-    if (baseRefreshPending && !activeFootnotePreview && !automaticPageTurnActive) {
+    if (baseRefreshPending && !positionIsPreview() && !automaticPageTurnActive) {
       prewarmNextPageFonts("Refresh");
     }
     renderer.waitRefreshComplete();
@@ -9538,6 +9668,307 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
   });
 }
 
+void EpubReaderActivity::openBookSearch(const bool returnToReaderMenu) {
+  {
+    RenderLock lock(*this);
+    if (positionIsPreview() || !pendingFootnotePreviewAnchor.empty()) return;
+  }
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_SEARCH), "",
+                                                           BookTextScanner::MAX_QUERY_BYTES);
+  if (!keyboard) {
+    LOG_ERR("ERS", "OOM: search keyboard");
+    requestUpdate();
+    return;
+  }
+  const auto leaveSearch = [this, returnToReaderMenu] {
+    resumeReadingPaceTimer("book_search_cancel");
+    if (returnToReaderMenu)
+      openReaderMenu();
+    else
+      requestUpdate();
+  };
+  pauseReadingPaceTimer("book_search");
+  startActivityForResult(std::move(keyboard), [this, leaveSearch](const ActivityResult& result) {
+    std::string query = result.isCancelled ? std::string() : std::get<KeyboardResult>(result.data).text;
+    if (query.empty()) {
+      leaveSearch();
+      return;
+    }
+    auto search = makeUniqueNoThrow<BookSearchActivity>(renderer, mappedInput, epub, query, bookSearchSelection);
+    if (!search) {
+      LOG_ERR("ERS", "OOM: book search");
+      leaveSearch();
+      return;
+    }
+    {
+      // The search opens the EPUB; both chapter builds resume from their saved offsets.
+      RenderLock lock(*this);
+      if (section) section->releaseBuildFile();
+      if (nextSection) nextSection->releaseBuildFile();
+      bookSearchSelection.releaseList();
+    }
+    startActivityForResult(std::move(search),
+                           [this, leaveSearch, query = std::move(query)](const ActivityResult& searchResult) {
+                             if (searchResult.isCancelled) {
+                               leaveSearch();
+                               return;
+                             }
+                             RenderLock lock(*this);
+                             searchHighlightQuery = query;
+                             captureSearchOrigin();
+                             jumpToSearchHit();
+                           });
+  });
+}
+
+// Caller holds RenderLock.
+void EpubReaderActivity::captureSearchOrigin() {
+  automaticPageTurnActive = false;
+  searchInput = SearchInput::None;
+  searchOriginSpine = currentSpineIndex;
+  searchOriginPage = std::max(0, section ? section->currentPage : nextPageNumber);
+  searchOriginPercent = getScreenshotInfo().progressPercent;
+  if (!saveReadingProgress()) pendingSyncSaveError = true;
+}
+
+// Shows the match selected in bookSearchSelection. Caller holds RenderLock; render() finds the exact words.
+void EpubReaderActivity::jumpToSearchHit() {
+  const auto& hit = bookSearchSelection.listHits[static_cast<size_t>(bookSearchSelection.selected)];
+  const bool unresolved = pendingSearchHighlightResolve;  // its layout may have been cancelled
+  clearPendingManualPageTurns(true, "search");
+  clearFootnotePreviewState();
+  pageLoadRetryCount = 0;
+  searchPreview = true;
+  searchWordCount = 0;
+  pendingSearchHighlightResolve = true;
+  pendingPageJump.reset();
+  pendingAnchor.clear();
+  if (section && !unresolved && currentSpineIndex == hit.spineIndex && !section->isPartial() &&
+      !section->isBuilding()) {
+    pendingPercentJump = false;
+    pendingParagraphIndex = UINT16_MAX;
+    section->currentPage = resolveParagraphJumpPage(*section, hit.paragraphIndex,
+                                                    pageFromStoredProgress(hit.chapterProgress, section->pageCount));
+    nextPageNumber = section->currentPage;
+  } else {
+    currentSpineIndex = hit.spineIndex;
+    pendingSpineProgress = hit.chapterProgress;
+    pendingParagraphIndex = hit.paragraphIndex;
+    pendingPercentJump = true;
+    section.reset();
+  }
+  armReadingPaceWarmup("book_search_jump");
+  pauseReadingPaceTimer("book_search_jump");
+  requestUpdate();
+}
+
+// Caller holds RenderLock.
+void EpubReaderActivity::endSearchPreview() {
+  searchPreview = false;
+  pendingSearchHighlightResolve = false;
+  sectionBuildCancelRequested.store(false, std::memory_order_relaxed);
+  bookSearchSelection.releaseList();
+  searchHighlightQuery.clear();
+}
+
+// Caller holds RenderLock and has a section.
+void EpubReaderActivity::keepSearchHit() {
+  endSearchPreview();
+  if (!saveProgress(currentSpineIndex, section->currentPage, section->estimatedTotalPages())) {
+    pendingSyncSaveError = true;
+  }
+}
+
+void EpubReaderActivity::openSearchResultsList() {
+  auto search =
+      makeUniqueNoThrow<BookSearchActivity>(renderer, mappedInput, epub, searchHighlightQuery, bookSearchSelection);
+  if (!search) {
+    LOG_ERR("ERS", "OOM: book search list");
+    RenderLock lock(*this);
+    sectionBuildCancelRequested.store(false, std::memory_order_relaxed);
+    jumpToSearchHit();
+    return;
+  }
+  startActivityForResult(std::move(search), [this](const ActivityResult& result) {
+    RenderLock lock(*this);
+    sectionBuildCancelRequested.store(false, std::memory_order_relaxed);
+    if (!result.isCancelled) {
+      jumpToSearchHit();
+      return;
+    }
+    // Back to the page the search was opened from.
+    if (pendingSearchHighlightResolve || currentSpineIndex != searchOriginSpine) section.reset();
+    endSearchPreview();
+    pendingPercentJump = false;
+    pendingParagraphIndex = UINT16_MAX;
+    pendingPageJump.reset();
+    currentSpineIndex = searchOriginSpine;
+    nextPageNumber = searchOriginPage;
+    if (section)
+      section->currentPage = searchOriginPage;
+    else
+      pendingPageJump = searchOriginPage;
+    armReadingPaceWarmup("book_search_return");
+    requestUpdate();
+  });
+}
+
+// Buttons, tilt and touch while a match is shown; true when the input was used here. Never waits for the
+// render lock: a chapter layout is told to stop, and the input runs once the render task has let go.
+bool EpubReaderActivity::handleSearchPreviewInput(const ReaderUtils::TouchPageTurn& touch, const bool confirmReleased) {
+  using Button = MappedInputManager::Button;
+  if (!searchPreview) {
+    // The render task ended the preview before this input could run.
+    searchInput = SearchInput::None;
+    sectionBuildCancelRequested.store(false, std::memory_order_relaxed);
+    return false;
+  }
+  const auto tilt = detectReaderTiltPageTurn(halTiltSensor, SETTINGS.tiltPageTurn, SETTINGS.tiltNextPageOnly);
+  const bool back = mappedInput.wasReleased(Button::Back);
+  const bool left = mappedInput.wasReleased(Button::Left);
+  const bool right = mappedInput.wasReleased(Button::Right);
+  const bool up = mappedInput.wasReleased(Button::Up);
+  const bool down = mappedInput.wasReleased(Button::Down);
+  const auto hintBar = searchHintBar();
+  const bool hintTapped =
+      touch.tapped && hintBar &&
+      (*hintBar == ReaderStatusBarPosition::Bottom
+           ? ReaderUtils::isBottomStatusBarTap(renderer, touch.y, UITheme::getStatusBarHeight(renderer))
+           : ReaderUtils::isTopStatusBarTap(renderer, touch.y,
+                                            UITheme::getReaderStatusBarHeight(ReaderStatusBarPosition::Top, renderer)));
+  const bool leftHalf = touch.x < renderer.getScreenWidth() / 2;
+
+  SearchInput input = SearchInput::None;
+  if (back || (hintTapped && leftHalf)) {
+    input = SearchInput::List;
+  } else if (confirmReleased || hintTapped || ReaderUtils::isTouchMenuGesture(mappedInput)) {
+    input = SearchInput::Stay;
+  } else if (left || up || tilt.prev || touch.prev) {
+    input = SearchInput::Previous;
+  } else if (right || down || tilt.next || touch.next) {
+    input = SearchInput::Next;
+  }
+  if (input != SearchInput::None) {
+    searchInput = input;
+    cancelGrayscalePass("search");
+    if (input != SearchInput::Stay && RenderLock::peek()) {
+      sectionBuildCancelRequested.store(true, std::memory_order_relaxed);
+    }
+  }
+
+  if (searchInput == SearchInput::None) {
+    const bool held = mappedInput.isPressed(Button::Back) || mappedInput.isPressed(Button::Confirm) ||
+                      mappedInput.isPressed(Button::Left) || mappedInput.isPressed(Button::Right) ||
+                      mappedInput.isPressed(Button::Up) || mappedInput.isPressed(Button::Down);
+    if (touch.tapped) backgroundBuildYieldForInput.store(false, std::memory_order_relaxed);
+    return held || touch.tapped;
+  }
+  RenderLock lock(*this, RenderLock::Mode::Try);
+  if (!lock.ownsLock()) return true;
+  // The words are not found yet: Stay Here keeps the page they turn out to be on.
+  if (searchInput == SearchInput::Stay && (!section || pendingSearchHighlightResolve)) return true;
+  const SearchInput action = std::exchange(searchInput, SearchInput::None);
+  if (action == SearchInput::List) {
+    // A match still queued for drawing must not start its layout before the list covers the reader.
+    sectionBuildCancelRequested.store(true, std::memory_order_relaxed);
+    lock.unlock();
+    openSearchResultsList();
+    return true;
+  }
+  sectionBuildCancelRequested.store(false, std::memory_order_relaxed);
+  if (action == SearchInput::Stay) {
+    keepSearchHit();
+    requestUpdate();
+  } else {
+    const int next = bookSearchSelection.selected + (action == SearchInput::Next ? 1 : -1);
+    if (next >= 0 && next < static_cast<int>(bookSearchSelection.listHits.size())) {
+      bookSearchSelection.selected = next;
+      jumpToSearchHit();
+    } else if (pendingSearchHighlightResolve) {
+      jumpToSearchHit();  // no further match, but this one's layout was just cancelled
+    } else {
+      backgroundBuildYieldForInput.store(false, std::memory_order_relaxed);
+    }
+  }
+  return true;
+}
+
+// Render task: goes from the match's approximate page to the page that has its words.
+void EpubReaderActivity::resolveSearchHighlight() {
+  constexpr uint16_t SEARCH_RADIUS = 8;
+  searchWordCount = 0;
+  const auto& hit = bookSearchSelection.listHits[static_cast<size_t>(bookSearchSelection.selected)];
+  uint16_t context[4];
+  std::vector<std::string> tokens;
+  SearchText::wildcardTokens(hit.previewQuery(searchHighlightQuery), tokens);
+  SearchText::contextFromSnippet(hit.snippet, hit.snippetMatchOffset, tokens.size(), context);
+  uint16_t page = 0;
+  if (findSearchHighlightPageNear(*section, tokens, context, static_cast<uint16_t>(section->currentPage), SEARCH_RADIUS,
+                                  page, searchStartWord)) {
+    searchWordCount = static_cast<uint8_t>(tokens.size());
+    section->currentPage = page;
+  }
+  searchHitPage = section->currentPage;
+}
+
+// Outlines the match word by word, so a phrase over two lines boxes nothing else.
+void EpubReaderActivity::drawSearchHighlight(const Page& page, const int fontId, const int orientedMarginTop,
+                                             const int orientedMarginLeft) const {
+  if (!searchWordCount || renderer.getRenderMode() != GfxRenderer::BW) return;
+  const bool ink = ReaderUtils::readerForegroundBlack();
+  forEachVisiblePageWord(
+      page, [&](const uint16_t index, const PageTextLine& line, const TextBlock& block, const size_t i) {
+        if (index < searchStartWord) return true;
+        if (index >= searchStartWord + searchWordCount) return false;
+        const PageWordGeometry geometry = pageWordGeometry(renderer, fontId, line, block, static_cast<uint16_t>(i));
+        const auto band = ClippingHighlightGeometry::lineBand(
+            orientedMarginTop + line.yPos - block.getBlockStyle().ruledTextOffset,
+            SETTINGS.ruledLines && line.lineHeight ? line.lineHeight : block.maxLineHeight(renderer, fontId),
+            line.lineHeight, SETTINGS.lineHeightPercent);
+        if (geometry.width > 0 && band.height > 2) {
+          const int x = orientedMarginLeft + line.xPos + geometry.xOffset;
+          renderer.drawRect(x - 3, band.y, geometry.width + 6, band.height, ink);
+          renderer.drawRect(x - 2, band.y + 1, geometry.width + 4, band.height - 2, ink);
+        }
+        return true;
+      });
+}
+
+// The status bar whose text line names the controls while a match is shown, if the page has one.
+std::optional<ReaderStatusBarPosition> EpubReaderActivity::searchHintBar() const {
+  if (!statusBarVisible) return std::nullopt;
+  for (const auto position : {ReaderStatusBarPosition::Bottom, ReaderStatusBarPosition::Top}) {
+    const auto bar = SETTINGS.readerStatusBar(position);
+    if (!bar.hidden && bar.hasTextItems(halClock.isAvailable())) return position;
+  }
+  return std::nullopt;
+}
+
+void EpubReaderActivity::drawSearchHints() const {
+  const auto position = searchHintBar();
+  if (!position) return;
+  auto bar = SETTINGS.readerStatusBar(*position);
+  bar.slots.fill(ReaderStatusBarItem::Empty);
+  ReaderStatusBarContent content;
+  content.darkMode = ReaderUtils::readerDarkModeEnabled();
+  content.showProgress = false;
+#if CROSSDINK_APP_CAP_TOUCH
+  // handleSearchPreviewInput() splits a tap on this line in halves.
+  bar.slots[ReaderStatusBarConfig::LEFT_FIRST] = ReaderStatusBarItem::TitleBook;
+  bar.slots[ReaderStatusBarConfig::RIGHT_FIRST] = ReaderStatusBarItem::TitleChapter;
+  content.bookTitle = tr(STR_BACK);
+  content.chapterTitle = tr(STR_STAY_HERE);
+#else
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_STAY_HERE),
+                                            tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
+  char hints[160];
+  snprintf(hints, sizeof(hints), "%s    %s    %s    %s", labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  bar.slots[ReaderStatusBarConfig::CENTER] = ReaderStatusBarItem::TitleChapter;
+  content.chapterTitle = hints;
+#endif
+  GUI.drawReaderStatusBar(renderer, *position, content, &bar);
+}
+
 bool EpubReaderActivity::inkKeptPageEarly(GfxRenderer& renderer, const std::string& bookPath) {
   earlyInkHash.store(0);
   const char* skip = nullptr;
@@ -9581,6 +10012,10 @@ void EpubReaderActivity::renderStatusBar(const bool keep) const {
     keptStatus.bookPath = epub->getPath();
   }
   if (!statusBarVisible) {
+    return;
+  }
+  if (searchPreview) {
+    drawSearchHints();
     return;
   }
 

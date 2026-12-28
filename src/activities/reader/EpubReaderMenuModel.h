@@ -38,6 +38,7 @@ enum class EpubReaderMenuAction : uint8_t {
   RESET_BOOK_READER_SETTINGS,
   SET_BOOK_READER_SETTINGS_AS_DEFAULT,
   ZOOM_IMAGE,
+  SEARCH_BOOK,
 };
 
 enum class ReaderDrawerTab : uint8_t { Font = 0, Layout = 1, More = 2, Location = 3, Settings = 4, Count };
@@ -159,6 +160,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   SendNearbyBook,
   BookWordHoldAction,
   ZoomImage,
+  SearchBook,
 };
 
 struct ReaderDrawerAvailability {
@@ -172,6 +174,7 @@ struct ReaderDrawerAvailability {
   bool globalStatsEnabled = true;
   bool bookStatsEnabled = true;
   bool canZoomImage = false;
+  bool canSearchBook = true;
 };
 
 struct ReaderDrawerTabCatalog {
@@ -219,6 +222,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   more.add(ReaderDrawerCatalogItem::SelectChapter);
   more.add(ReaderDrawerCatalogItem::GoToPercent);
   if (available.hasStablePageNumbers) more.add(ReaderDrawerCatalogItem::GoToStablePage);
+  if (available.canSearchBook) more.add(ReaderDrawerCatalogItem::SearchBook);
   more.add(ReaderDrawerCatalogItem::AutoPageTurn);
   if (available.buttonDevice && available.globalStatsEnabled && available.bookStatsEnabled)
     more.add(ReaderDrawerCatalogItem::ReadingStats);

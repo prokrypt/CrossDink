@@ -758,10 +758,16 @@ class SimulatorSmokeTest {
     if (!offers("longPressMenuAction", CrossPointSettings::LONG_MENU_ZOOM_IMAGE) ||
         !QuickActions::isQuickActionSlotActionAvailable(CrossPointSettings::ZOOM_IMAGE))
       fail("Zoom Image is missing from a shortcut picker");
+    if (!offers("longPressMenuAction", CrossPointSettings::LONG_MENU_SEARCH_BOOK) ||
+        !QuickActions::isQuickActionSlotActionAvailable(CrossPointSettings::SEARCH_BOOK))
+      fail("Search Book is missing from a shortcut picker");
     if (offers("shortPwrBtn", CrossPointSettings::ROTATE_CW) || offers("longPwrBtn", CrossPointSettings::ROTATE_CW) ||
         offers("powerChordAction", CrossPointSettings::CHORD_ROTATE_CW) ||
         offers("shortPwrBtn", CrossPointSettings::ZOOM_IMAGE) || offers("longPwrBtn", CrossPointSettings::ZOOM_IMAGE) ||
-        offers("powerChordAction", CrossPointSettings::CHORD_ZOOM_IMAGE))
+        offers("powerChordAction", CrossPointSettings::CHORD_ZOOM_IMAGE) ||
+        offers("shortPwrBtn", CrossPointSettings::SEARCH_BOOK) ||
+        offers("longPwrBtn", CrossPointSettings::SEARCH_BOOK) ||
+        offers("powerChordAction", CrossPointSettings::CHORD_SEARCH_BOOK))
       fail("The Power button choices changed");
     verifyLibraryChoice("longPressMenuAction", ShortcutOptionCatalog::LongPress);
     verifyLibraryChoice("longPressBackAction", ShortcutOptionCatalog::LongPress);
@@ -2227,8 +2233,8 @@ class SimulatorSmokeTest {
       inputScript.push_back(touchDown(20, drawerTop + 26));
       inputScript.push_back(touchRelease(20, drawerTop + 26));
       inputScript.push_back(render("Touch Reader More tab restored", 3));
-      inputScript.push_back(touchDown(width / 2, drawerTop + rootRowStep * 2 + rootRowCenterOffset));
-      inputScript.push_back(touchRelease(width / 2, drawerTop + rootRowStep * 2 + rootRowCenterOffset));
+      inputScript.push_back(touchDown(width / 2, drawerTop + rootRowStep * 3 + rootRowCenterOffset));
+      inputScript.push_back(touchRelease(width / 2, drawerTop + rootRowStep * 3 + rootRowCenterOffset));
       inputScript.push_back(render("Touch Reader Auto Page Turn pane", 4));
       inputScript.push_back(assertActivity("EpubReaderDrawer"));
       inputScript.push_back(touchDown(20, drawerTop + 26));
