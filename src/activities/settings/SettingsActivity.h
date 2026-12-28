@@ -331,6 +331,7 @@ class SettingsActivity final : public Activity {
   void addThemePackSetting();
 
   void enterCategory(int categoryIndex);
+  void selectCategoryFromTouch(int category);
   void setCurrentSettingsForCategory();
   StrId activeSubmenuTitleId() const;
   void openSubmenu(SettingAction action);

@@ -55,6 +55,8 @@ On every Home theme, hold a book cover to open the same action menu as in
 
 - Tap a visible button, row, folder, or book to select it.
 - In long lists, swipe up or down to move through the list.
+- In Settings, swipe left for the next tab (Display, Reader, Controls, System)
+  or right for the previous one. A right swipe from the left edge still goes back.
 - Swipe right from the left edge, or use the on-screen back arrow when shown,
   to go back from most screens.
 - Reader-specific page-turn and menu gestures are documented in

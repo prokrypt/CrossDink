@@ -15,6 +15,10 @@ cmd GOTO settings
 wait 1
 cmd WAITIDLE 30000
 shot settings
+cmd SWIPE 380 400 100 400
+wait 1
+cmd WAITIDLE 30000
+shot settings-reader
 cmd GOTO goodies
 wait 1
 cmd WAITIDLE 30000
