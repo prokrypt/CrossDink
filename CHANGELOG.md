@@ -124,6 +124,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - **Search in a book:** find a word or phrase anywhere in an EPUB with **Search Book** under **More** in the reader menu, Quick Actions, the long-press menus, the **Up + Down Combo** or a two-finger swipe. `*` stands for any run of letters and `^` for one. Step from match to match with the page-turn controls; your reading position stays put until you choose **Stay Here**.
 - Swipe left or right in Settings to go to the next or previous tab. A right swipe from the left edge still goes back.
 - Page Turn Directions on the reTerminal Sticky. With **Orientation Aware** on, its side buttons now follow the direction they point at in both landscape orientations.
+- Run user-made apps on the reader: a plugin folder with a Dessen `app.bin` opens from **Home > Plugins** (see `docs/sd-plugins.md`).
 ### Changed
 - The Touch Reader Controls toggle is gone from device and web settings; Disable Touchscreen remains the full reader touch lock. A saved Off value no longer blocks touch gestures.
 - Reading stats dashboard: shorter labels in the community translations (German, Spanish, Polish and 24 more) so they fit their cards like the English ones.
