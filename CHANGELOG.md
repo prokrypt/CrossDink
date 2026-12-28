@@ -280,6 +280,7 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 - Dictionary lookup checks alternate word forms on its own when a word has no direct match, instead of asking first, and the definition says it is a possible alternative.
 - With a **UI Fallback Font** chosen, the reader starts without loading it. The font loads the first time a title or file name needs a character the built-in fonts lack, so that first list or screen can pause once.
 - Pages with bold, italic or several fonts draw and lay out faster. Scalable fonts now keep more letter pairs and letter shapes ready, and the built-in fonts load without being checked byte by byte.
+- Version 1.7.0. Release bins for the X4 Pro, X4 Classic and Sticky come from this repository's [releases page](https://github.com/prokrypt/CrossDink/releases); a reader on 1.6.0 gets them with Settings > System > Check for Updates. The X4 Classic and Sticky builds are untested on real devices.
 
 ### Fixed
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
