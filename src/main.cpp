@@ -1768,11 +1768,14 @@ static void pollLowBatteryWrites() {
 
 // Sleep entry has no task watchdog: a wait that never returns leaves the device
 // dark and deaf to the power button until a reset (seen once on 1001aa, cause
-// unknown). After 30 s, log the step it stuck in (PSRAM ring survives the
-// reset) and reset. Idempotent; deep sleep or a restart ends it, and charging
-// preparation pauses it.
+// unknown). After 30 s in one step, log that step (PSRAM ring survives the
+// reset) and reset. setSleepStep() restarts the time, so a slow but working step
+// (book sync over a weak Wi-Fi link) takes none from the next. Idempotent; deep
+// sleep or a restart ends it, and charging preparation pauses it.
+constexpr uint32_t SLEEP_STEP_LIMIT_S = 30;
 #ifndef SIMULATOR
 static esp_timer_handle_t sleepGuard = nullptr;
+static uint32_t sleepGuardLimitS = SLEEP_STEP_LIMIT_S;
 #endif
 static void armSleepGuard() {
 #ifndef SIMULATOR
@@ -1783,7 +1786,8 @@ static void armSleepGuard() {
             // A panic reset skips the shutdown handlers (they could block on the
             // same stuck display), and checkPanic() reports the message on boot.
             static char why[64];
-            snprintf(why, sizeof(why), "sleep entry stuck at '%s' for 30 s", HalPowerManager::sleepStep);
+            snprintf(why, sizeof(why), "sleep entry stuck at '%s' for %u s", HalPowerManager::sleepStep,
+                     static_cast<unsigned>(sleepGuardLimitS));
             LOG_ERR("SLP", "%s", why);
             esp_system_abort(why);
           },
@@ -1792,7 +1796,8 @@ static void armSleepGuard() {
       .name = "sleepGuard",
       .skip_unhandled_events = true,
   };
-  if (esp_timer_create(&args, &sleepGuard) != ESP_OK || esp_timer_start_once(sleepGuard, 30 * 1000 * 1000) != ESP_OK) {
+  if (esp_timer_create(&args, &sleepGuard) != ESP_OK ||
+      esp_timer_start_once(sleepGuard, SLEEP_STEP_LIMIT_S * 1000000ULL) != ESP_OK) {
     LOG_ERR("SLP", "sleep guard not armed");
   }
 #endif
@@ -1886,12 +1891,16 @@ static void disarmBootGuard() {
 #endif
 }
 
+// Restarts an armed sleep guard with this step's limit.
 // The simulator's HalPowerManager keeps the step name only (no [SLP] t timing).
-void setSleepStep(const char* step) {
+void setSleepStep(const char* step, [[maybe_unused]] const uint32_t limitS = SLEEP_STEP_LIMIT_S) {
 #ifdef SIMULATOR
   HalPowerManager::sleepStep = step;
 #else
   HalPowerManager::setSleepStep(step);
+  if (sleepGuard == nullptr) return;
+  sleepGuardLimitS = limitS;
+  esp_timer_restart(sleepGuard, limitS * 1000000ULL);
 #endif
 }
 
@@ -1904,7 +1913,7 @@ void syncBookBeforeSleep() {
   const bool readerFlushed = !path.empty();
   if (!readerFlushed) path = kosync_auto::pendingPushPath();
   if (path.empty()) return;
-  setSleepStep("kosync push");
+  setSleepStep("kosync push", 60);  // render lock 3 s + pushFinish() 30 s + toasts, with room to spare
   activityManager.cancelOptionalRenderWork("kosync sleep push");
   // Held throughout so the reader cannot repaint over the toasts; bounded so a
   // busy render task only costs the toasts, never the push or the sleep.
