@@ -180,6 +180,38 @@ void releaseClient(freeink::SecureHttpClient& http, const int httpCode) {
   if (httpCode <= 0 || &http != gSessionClient.get()) http.end();
 }
 
+// The answer to a sync request. A 2xx body is kept up to MAX_SYNC_RESPONSE_BYTES; any body
+// past that stops the transfer, so a server that keeps sending cannot fill the heap.
+// The server keeps its answers under 8 KB.
+constexpr size_t MAX_SYNC_RESPONSE_BYTES = 64 * 1024;
+struct BoundedBody {
+  std::string text;
+  size_t received = 0;
+  bool tooLarge = false;
+
+  freeink::SecureHttpClient::DataCallback sink(const freeink::SecureHttpClient& http) {
+    return [this, &http](const uint8_t* data, const size_t len) {
+      if (len > MAX_SYNC_RESPONSE_BYTES - received) {
+        tooLarge = true;
+        return false;
+      }
+      received += len;
+      if (isSuccessfulHttpCode(http.getStatus())) text.append(reinterpret_cast<const char*>(data), len);
+      return true;
+    };
+  }
+};
+
+// Sends a request whose answer is not read: only the status comes back. The body is let go by, up to the cap.
+int sendStatusOnly(freeink::SecureHttpClient& http, const char* method, const std::string& payload) {
+  size_t received = 0;
+  return http.sendRequest(method, reinterpret_cast<const uint8_t*>(payload.data()), payload.size(),
+                          [&received](const uint8_t*, const size_t len) {
+                            received += len;
+                            return received <= MAX_SYNC_RESPONSE_BYTES;
+                          });
+}
+
 // Apply the shared KOSync auth headers after begin(). x-auth-* is the native
 // KOSync scheme; Basic auth is added for Calibre-Web-Automated compatibility.
 void applyAuthHeaders(freeink::SecureHttpClient& http) {
@@ -356,7 +388,11 @@ KOReaderSyncClient::Error KOReaderSyncClient::createUser() {
   applyCustomHttpHeaders(http, KOREADER_STORE.getCustomHeaders());
   http.addHeader("Accept", "application/vnd.koreader.v1+json");
   http.addHeader("Content-Type", "application/json");
+#ifdef SIMULATOR
   const int httpCode = http.sendRequest("POST", body);
+#else
+  const int httpCode = sendStatusOnly(http, "POST", body);
+#endif
   http.end();
   lastHttpCode = httpCode;
 #ifndef SIMULATOR
@@ -457,7 +493,8 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
     return NETWORK_ERROR;
   }
   applyAuthHeaders(http);
-  const int httpCode = http.GET();
+  BoundedBody response;
+  const int httpCode = http.GET(response.sink(http));
   lastHttpCode = httpCode;
   lastTransportError = transportError(http, httpCode);
 
@@ -466,6 +503,12 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   if (httpCode <= 0) {
     releaseClient(http, httpCode);
     return NETWORK_ERROR;
+  }
+  if (response.tooLarge && isSuccessfulHttpCode(httpCode)) {
+    LOG_ERR("KOSync", "Get progress response exceeded %u bytes (HTTP %d)",
+            static_cast<unsigned>(MAX_SYNC_RESPONSE_BYTES), httpCode);
+    releaseClient(http, httpCode);
+    return JSON_ERROR;
   }
 
   // 204 = success with no stored progress for this document (Spring-style
@@ -478,7 +521,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   }
 
   if (isSuccessfulHttpCode(httpCode)) {
-    const std::string& body = http.getString();
+    const std::string& body = response.text;
     JsonDocument doc;
     const DeserializationError error = deserializeJson(doc, body);
 
@@ -604,7 +647,7 @@ int putJson(const std::string& url, const std::string& body) {
   }
   applyAuthHeaders(http);
   http.addHeader("Content-Type", "application/json");
-  const int httpCode = http.sendRequest("PUT", body);
+  const int httpCode = sendStatusOnly(http, "PUT", body);
   releaseClient(http, httpCode);
   KOReaderSyncClient::lastTransportError = transportError(http, httpCode);
 #endif
@@ -875,23 +918,22 @@ KOReaderSyncClient::Error getAndParse(const std::string& url, const Parse& parse
     return Client::NETWORK_ERROR;
   }
   applyAuthHeaders(http);
-  const int httpCode = http.GET();
+  BoundedBody response;
+  const int httpCode = http.GET(response.sink(http));
   Client::lastHttpCode = httpCode;
   Client::lastTransportError = transportError(http, httpCode);
-  if (httpCode <= 0) {
-    http.end();
-    return Client::NETWORK_ERROR;
-  }
+  http.end();
+  if (httpCode <= 0) return Client::NETWORK_ERROR;
   if (!isSuccessfulHttpCode(httpCode)) {
-    http.end();
     if (httpCode == 401) return Client::AUTH_FAILED;
     if (httpCode == 404) return Client::NOT_FOUND;
     return Client::SERVER_ERROR;
   }
-  const std::string& body = http.getString();
-  const auto result = parse(body.c_str(), body.size());
-  http.end();
-  return result;
+  if (response.tooLarge) {
+    LOG_ERR("KOSync", "Response exceeded %u bytes (HTTP %d)", static_cast<unsigned>(MAX_SYNC_RESPONSE_BYTES), httpCode);
+    return Client::JSON_ERROR;
+  }
+  return parse(response.text.c_str(), response.text.size());
 #endif
 }
 }  // namespace
