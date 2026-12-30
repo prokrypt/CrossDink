@@ -1,7 +1,6 @@
 #if CROSSPOINT_DESSEN_APPS
 #include "DessenAppActivity.h"
 
-#include <Arduino.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -121,8 +120,9 @@ void DessenAppActivity::leaveApp(const bool failed) {
     releaseGuest();
     if (failed) Toast::show(renderer, tr(STR_APP_FAILED));
   }
-  // The next screen draws at once and would wipe the message before it can be read.
-  if (failed) delay(Toast::DURATION_MS);
+  // The next screen may draw at once and wipe the message: loop() leaves when the toast is over.
+  leaveAfterToast = failed;
+  if (failed) return;
   if (homeLauncher)
     activityManager.goHome(HomeMenuItem::NONE, HalDisplay::FAST_REFRESH, /*builtIn=*/true);
   else
@@ -201,7 +201,10 @@ void DessenAppActivity::openLaunchTarget() {
 }
 
 void DessenAppActivity::loop() {
-  if (!loaded) return;
+  if (!loaded) {
+    if (leaveAfterToast && !Toast::holding()) leaveApp();
+    return;
+  }
   using Button = MappedInputManager::Button;
   if (mappedInput.isPressed(Button::Back) && mappedInput.getHeldTime() >= FORCE_QUIT_HOLD_MS) {
     LOG_INF("DSN", "Force quit: %s", appPath.c_str());
