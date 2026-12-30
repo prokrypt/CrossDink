@@ -91,7 +91,8 @@ up to 4 MiB of memory.
 
 Apps run inside an interpreter that checks every memory access, so a broken app
 stops with **App Failed** and the reader goes on. Leave an app with its own Back
-control, the Home key or gesture, or by holding Back for a second.
+control, the Home key or gesture, or by holding Back or the app's top-left corner
+for a second.
 
 An app can use:
 

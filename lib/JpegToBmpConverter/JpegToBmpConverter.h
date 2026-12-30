@@ -21,7 +21,8 @@ class JpegToBmpConverter {
   static bool jpegFileToBmpStream(FsFile& jpegFile, Print& bmpOut, bool crop = true, bool imageLevels = false);
   // Convert with custom target size (for thumbnails)
   // Convert to 1-bit BMP (black and white only, no grays) for fast home screen rendering
+  // crop false: the whole picture, scaled to fit inside the target size.
   static bool jpegFileTo1BitBmpStreamWithSize(FsFile& jpegFile, Print& bmpOut, int targetMaxWidth, int targetMaxHeight,
                                               bool adaptiveContain = false,
-                                              MonoDither monoDither = MonoDither::Atkinson);
+                                              MonoDither monoDither = MonoDither::Atkinson, bool crop = true);
 };

@@ -62,6 +62,7 @@ class DessenAppActivity final : public Activity {
   dessen::FreeInkHost::Swipe pendingSwipe = dessen::FreeInkHost::SwipeNone;
   std::unique_ptr<CrosspointServices> services;
   bool loaded = false;
+  bool leaveAfterToast = false;  // the app failed: its toast is up, then loop() leaves
   bool startedWifi = false;
   // The app's last frame. A parked app cannot redraw, so this restores it when a
   // screen pushed over the app (frontlight panel, keyboard) closes.
