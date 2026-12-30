@@ -103,15 +103,6 @@ bool chooseBackupName(const bool manual, char* out, const size_t outLen) {
   return nextIncrementingBackupName(out, outLen);
 }
 
-bool readStatsFile(std::array<uint8_t, GlobalReadingStats::CURRENT_FILE_SIZE>& buffer, size_t& outSize) {
-  outSize = GlobalReadingStats::readLocalFile(buffer);
-  if (outSize < GlobalReadingStats::MIN_SUPPORTED_FILE_SIZE) {
-    LOG_ERR(LOG_TAG, "No readable global stats to back up");
-    return false;
-  }
-  return true;
-}
-
 bool writeBackupFile(const char* path, const uint8_t* data, const size_t size) {
   const std::string tmpPath = std::string(path) + ".tmp";
   if (Storage.exists(tmpPath.c_str()) && !Storage.remove(tmpPath.c_str())) {
@@ -195,8 +186,13 @@ bool backupGlobalStats(const bool manual, char* outFileName, const size_t outFil
   }
 
   std::array<uint8_t, GlobalReadingStats::CURRENT_FILE_SIZE> data{};
-  size_t dataSize = 0;
-  if (!readStatsFile(data, dataSize)) return false;
+  const size_t dataSize = GlobalReadingStats::readLocalFile(data);
+  if (dataSize < GlobalReadingStats::MIN_SUPPORTED_FILE_SIZE) {
+    // Before the first reading session there is nothing to back up: no error at every sleep.
+    if (!manual && dataSize == 0) return true;
+    LOG_ERR(LOG_TAG, "No readable global stats to back up");
+    return false;
+  }
 
   if (!writeBackupFile(backupPath, data.data(), dataSize)) return false;
   pruneBackups(DEFAULT_BACKUP_KEEP_COUNT);
