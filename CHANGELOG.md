@@ -581,7 +581,7 @@ First CrossDink release, for the Xteink X4 Pro, Xteink X4 Classic and Seeed Stud
 - Ruled Lines keep their room for accents and descenders when a chapter is laid out page by page on first open.
 - SD fonts converted with the `cjk` preset include enclosed characters such as ㈱, ㉑ and ㋐ when the source font has them.
 - Small caps in EPUBs have smooth edges when text anti-aliasing is on.
-- EPUB footnotes open at the selected note, also when many notes share one section, when the note's mark is missing from the page index, and in books converted from older HTML. Links to a chapter are no longer listed as footnotes, and a heading that links back to the book's contents opens it with a way back to your page. On touch readers the Footnotes picker outlines every note you can tap.
+- EPUB footnotes open at the selected note, also when many notes share one section, when the note's mark is missing from the page index, and in books converted from older HTML. Links to a chapter are no longer listed as footnotes on readers with a touchscreen in use (without touch the Footnotes menu still lists them), and a heading that links back to the book's contents opens it with a way back to your page. On touch readers the Footnotes picker outlines every note you can tap.
 - Book progress shows 100% only on the last page of an EPUB, and the reader, Home and the statistics count the shown page the same way.
 - Books moved to the Read folder from the End of Book screen are also marked as finished.
 - Clippings can start on any word of a dense page and run across as many pages of the chapter as fit in 4096 bytes of text. A longer selection says so and stays on screen instead of being cut.
@@ -715,6 +715,7 @@ First CrossDink release, for the Xteink X4 Pro, Xteink X4 Classic and Seeed Stud
 - Debug builds: after a task-watchdog reset, the SD crash report names the task each core was running.
 - Debug builds: serial file downloads and CMD:PSRAMLOG dumps no longer lose bytes when the USB buffer is full, and a log line can no longer land inside a serial reply or binary stream. A reply to a host that has closed the port no longer stalls the device for half a second. Blank lines and xink-remote's ">>>>> " echo lines are ignored quietly.
 - The serial log no longer reports errors for normal events: a missing image, section or dictionary cache file on first open, an outdated section cache being rebuilt, and a device without a clock chip or motion sensor. Log lines that were missing a line break now end cleanly, and SD, display, TLS and frontlight messages use the standard log format.
+- Reader fixes from the pre-release check: a long-press or double-press chapter skip no longer leaves a footnote or contents-page preview stuck over the next chapter (inside a preview it does nothing, like the two-finger chapter swipe). Search Book treats accented, Greek, Cyrillic, Hebrew and Arabic letters as part of a word, so `caf` no longer lists "café" as a match it cannot outline, and a match on part of a compound ("known" in "well-known") is outlined on its page.
 
 ### Security
 

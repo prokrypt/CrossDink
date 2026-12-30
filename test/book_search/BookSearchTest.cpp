@@ -143,6 +143,38 @@ TEST(BookSearch, NormalizesEntitiesAndDoesNotJoinParagraphs) {
   EXPECT_STREQ(scanner.hits[0].snippet, "café noir");
 }
 
+TEST(BookSearch, AccentedLettersContinueWordsAndCompoundPartsAreFound) {
+  const auto hits = [](const char* query, const std::string& html) {
+    BookTextScanner scanner;
+    EXPECT_TRUE(scanner.setQuery(query));
+    scan(scanner, html, 3);
+    return scanner.hits.size();
+  };
+  // A two-byte letter before or after the match is part of the word.
+  EXPECT_EQ(hits("caf", "<p>We sat in the café all day.</p>"), 0);
+  EXPECT_EQ(hits("caf*", "<p>We sat in the café all day.</p>"), 1);
+  EXPECT_EQ(hits("café", "<p>We sat in the café all day.</p>"), 1);
+  EXPECT_EQ(hits("na", "<p>A na&iuml;ve plan.</p>"), 0);
+  EXPECT_EQ(hits("t", "<p>été</p>"), 0);
+  EXPECT_EQ(hits("^t", "<p>été at</p>"), 1);
+  EXPECT_EQ(hits("мир", "<p>мирный мир, Владимир</p>"), 1);
+  // Curly quotes, dashes and CJK characters still end a word.
+  EXPECT_EQ(hits("vin", "<p>Vin’s plan—vin</p>"), 2);
+  EXPECT_EQ(hits("日本", "<p>日本語</p>"), 1);
+
+  // The page marks every word the scanner finds, and no other.
+  EXPECT_EQ(hits("known", "<p>A well-known fact.</p>"), 1);
+  EXPECT_TRUE(SearchText::wordMatches("well-known", "known"));
+  EXPECT_TRUE(SearchText::wordMatches("well-known", "well"));
+  EXPECT_TRUE(SearchText::wordMatches("galen's", "galen"));
+  EXPECT_TRUE(SearchText::wordMatches("don't", "t"));
+  EXPECT_TRUE(SearchText::wordMatches("café", "café"));
+  EXPECT_FALSE(SearchText::wordMatches("unknown", "known"));
+  EXPECT_FALSE(SearchText::wordMatches("knowns", "known"));
+  EXPECT_FALSE(SearchText::wordMatches("café", "caf"));
+  EXPECT_FALSE(SearchText::wordMatches("été", "t"));
+}
+
 TEST(BookSearch, LineBreaksAndWildcardPreviewUseVisibleWords) {
   BookTextScanner scanner;
   ASSERT_TRUE(scanner.setQuery("the very"));

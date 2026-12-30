@@ -444,6 +444,8 @@ class EpubReaderActivity final : public Activity {
   // Checked one link per idle pass, so the reader menu opens without reading the SD card for it.
   uint16_t navigationLinks = 0;
   uint8_t checkedLinks = 0;
+  // The links the Footnotes menu leaves to a tap. Without touch the menu is the only way to follow them.
+  uint16_t tapOnlyLinks() const { return mappedInput.hasTouch() ? navigationLinks : 0; }
   // The last link file looked up: the links of a page mostly lead to the same one.
   struct {
     std::string path;

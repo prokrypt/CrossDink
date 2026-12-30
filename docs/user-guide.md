@@ -906,7 +906,13 @@ each match with the words around it, its chapter and its place in the book, up t
 Until you choose **Stay Here**, your reading position stays where you opened the
 search: Back from the list returns to that page, and closing the book or letting
 the device sleep keeps it. The status bar names these controls while a match is
-shown, if it has a text line and is not hidden.
+shown, if it has a text line and is not hidden. The buttons do only what the table
+says while a match is shown: long-press and double-press shortcuts, such as holding
+Back to go Home, work again after **Stay Here**.
+
+Letters with accents and Greek, Cyrillic, Hebrew and Arabic letters are part of a
+word, so `caf` does not find "café" (`caf*` does). Upper and lower case count as the
+same letter only for A to Z: type `étude` to find "étude".
 
 ### Slider Controls
 

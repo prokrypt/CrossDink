@@ -83,11 +83,28 @@ inline void wildcardTokens(const std::string& text, std::vector<std::string>& ou
   forEachToken(text, [&](std::string token) { out.push_back(std::move(token)); }, true);
 }
 
-// A page word matches a search token when equal, or when it extends the token
-// with a possessive or compound ("galen's", "galen-like"), as the search does.
+// Whether the character that starts with this byte is part of a word: ASCII letters and digits, and
+// two-byte characters (accented Latin, Greek, Cyrillic, Hebrew, Arabic), so "caf" is not found in
+// "café". Longer characters end a word: curly quotes, dashes and the ellipsis are among them, and
+// CJK text has no spaces between its words.
+inline bool isWordLead(const uint8_t lead) {
+  return (lead >= 'a' && lead <= 'z') || (lead >= 'A' && lead <= 'Z') || (lead >= '0' && lead <= '9') ||
+         (lead >= 0xC3 && lead <= 0xDF);
+}
+
+// A page word matches a search token when it holds the token as a whole word: equal, or joined
+// to more by a possessive or compound ("galen's", "galen-like", "well-known"), as the search does.
 inline bool wordMatches(const std::string& pageWord, const std::string& token) {
-  if (pageWord.size() < token.size() || pageWord.compare(0, token.size(), token) != 0) return false;
-  return pageWord.size() == token.size() || pageWord[token.size()] == '\'' || pageWord[token.size()] == '-';
+  if (token.empty()) return pageWord.empty();
+  for (size_t at = pageWord.find(token); at != std::string::npos; at = pageWord.find(token, at + 1)) {
+    size_t before = at ? at - 1 : 0;  // first byte of the character in front of the token
+    while (before && (static_cast<uint8_t>(pageWord[before]) & 0xC0) == 0x80) --before;
+    const size_t end = at + token.size();
+    if ((at == 0 || !isWordLead(static_cast<uint8_t>(pageWord[before]))) &&
+        (end == pageWord.size() || !isWordLead(static_cast<uint8_t>(pageWord[end]))))
+      return true;
+  }
+  return false;
 }
 
 // Like wordMatches, but the token may itself carry BookTextScanner's wildcards:

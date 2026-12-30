@@ -9,13 +9,14 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "SearchText.h"
+
 namespace {
 constexpr const char* ELLIPSIS = "\xE2\x80\xA6";
 
 inline uint8_t foldAscii(const uint8_t c) { return (c >= 'A' && c <= 'Z') ? static_cast<uint8_t>(c + 32) : c; }
 
-// Letters and digits continue a word. Bytes of multi-byte UTF-8 characters
-// count as boundaries so "Vin’s" (curly apostrophe) still matches "Vin".
+// Letters and digits of markup: tag and entity names. Words of the text follow SearchText::isWordLead.
 inline bool isWordByte(const uint8_t c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 }
@@ -345,7 +346,8 @@ void BookTextScanner::emit(uint8_t c) {
     lastWasSpace = false;
   }
 
-  if (candidate) confirmCandidate(isWordByte(c));
+  // A match ends on a whole character, so c starts the next one.
+  if (candidate) confirmCandidate(SearchText::isWordLead(c));
 
   ring[emitted % RING] = c;
   ++emitted;
@@ -365,11 +367,20 @@ void BookTextScanner::advanceMatch(const uint8_t folded) {
   if (matched != patternLength) return;
   matched = failure[matched - 1];
   const uint32_t start = emitted - patternLength;
-  if (start != blockStart && isWordByte(ringAt(start - 1))) return;
+  if (wordCharBefore(start)) return;
   candidate = true;
   candidateStart = start;
   candidateOffset = bytesSeen;
   candidateParagraph = paragraph;
+}
+
+// Whether the character in front of ring position `start` belongs to a word of this block.
+bool BookTextScanner::wordCharBefore(const uint32_t start) const {
+  if (start == blockStart) return false;
+  uint32_t lead = start - 1;
+  // At most three continuation bytes lie between a position and its character's first byte.
+  for (int i = 0; i < 3 && lead > blockStart && (ringAt(lead) & 0xC0) == 0x80; ++i) --lead;
+  return SearchText::isWordLead(ringAt(lead));
 }
 
 void BookTextScanner::advanceWildcard(const uint8_t c) {
@@ -382,7 +393,7 @@ void BookTextScanner::advanceWildcard(const uint8_t c) {
     if (continuation) return;
   }
   const uint32_t start = emitted - charBytes;
-  const bool allowStart = leadingWildcard || start == blockStart || !isWordByte(ringAt(start - 1));
+  const bool allowStart = leadingWildcard || !wordCharBefore(start);
   // Walk backwards so a prefix advanced on this character cannot consume it twice.
   const size_t last = matched;
   matched = 0;
