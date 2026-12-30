@@ -18,7 +18,8 @@ class PngToBmpConverter {
   // another task ever needs to cancel its own decodes.
   static void setCancelFlag(const std::atomic<bool>* flag);
   static bool pngFileToBmpStream(FsFile& pngFile, Print& bmpOut, bool crop = true, bool imageLevels = false);
+  // crop false: the whole picture, scaled to fit inside the target size.
   static bool pngFileTo1BitBmpStreamWithSize(FsFile& pngFile, Print& bmpOut, int targetMaxWidth, int targetMaxHeight,
-                                             bool adaptiveContain = false,
-                                             MonoDither monoDither = MonoDither::Atkinson);
+                                             bool adaptiveContain = false, MonoDither monoDither = MonoDither::Atkinson,
+                                             bool crop = true);
 };

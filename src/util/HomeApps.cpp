@@ -12,6 +12,7 @@
 
 namespace {
 constexpr size_t MAX_MANIFEST_SIZE = 8 * 1024;
+constexpr size_t MAX_TITLE_BYTES = 120;  // a longer title falls back to the folder name
 constexpr std::string_view APP_FILE = "/app.bin";
 
 bool regularAppFile(const std::string& path) {
@@ -41,7 +42,7 @@ bool meetsRequirements(JsonVariantConst value) {
 }
 }  // namespace
 
-bool isInstalledDessenApp(const std::string& path, const bool requireHome) {
+bool isInstalledDessenApp(const std::string& path, const bool requireHome, std::string* title) {
   if (!dessenpath::canonical(path) || !path.ends_with(APP_FILE) || !regularAppFile(path)) return false;
   const std::string directory = path.substr(0, path.size() - APP_FILE.size());
   const std::string name = directory.substr(directory.rfind('/') + 1);
@@ -51,16 +52,24 @@ bool isInstalledDessenApp(const std::string& path, const bool requireHome) {
   JsonDocument filter;
   filter["requires"] = true;
   filter["home"] = true;
+  filter["title"] = title != nullptr;
   JsonDocument doc;
-  return deserializeJson(doc, raw, DeserializationOption::Filter(filter)) == DeserializationError::Ok &&
-         meetsRequirements(doc["requires"]) && (!requireHome || doc["home"] == true);
+  if (deserializeJson(doc, raw, DeserializationOption::Filter(filter)) != DeserializationError::Ok ||
+      !meetsRequirements(doc["requires"]) || (requireHome && doc["home"] != true))
+    return false;
+  if (title) {
+    const std::string_view manifestTitle = doc["title"] | "";
+    *title = manifestTitle.empty() || manifestTitle.size() > MAX_TITLE_BYTES ? name : std::string(manifestTitle);
+  }
+  return true;
 }
 
 std::vector<HomeApp> scanHomeApps() {
   std::vector<HomeApp> apps;
   for (const PluginLocations::Entry& plugin : PluginLocations::scanPlugins()) {
     const std::string appPath = plugin.dir + "/app.bin";
-    if (plugin.hasManifest && isInstalledDessenApp(appPath, true)) apps.push_back({plugin.name, appPath});
+    std::string title;
+    if (plugin.hasManifest && isInstalledDessenApp(appPath, true, &title)) apps.push_back({std::move(title), appPath});
   }
   return apps;
 }

@@ -1695,7 +1695,7 @@ void SettingsActivity::toggleCurrentSetting() {
         int current = 0;
         for (const HomeApp& homeApp : apps) {
           if (homeApp.appPath == SETTINGS.customHomeApp) current = static_cast<int>(options.size());
-          options.push_back(homeApp.name);
+          options.push_back(homeApp.title);
         }
         optionPopup.show(StrId::STR_HOME_LAUNCHER, options, current, [apps = std::move(apps)](const int idx) {
           const std::string path = idx > 0 ? apps[idx - 1].appPath : std::string();

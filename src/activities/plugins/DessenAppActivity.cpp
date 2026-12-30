@@ -1,6 +1,7 @@
 #if CROSSPOINT_DESSEN_APPS
 #include "DessenAppActivity.h"
 
+#include <Arduino.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -24,7 +25,8 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr unsigned long FORCE_QUIT_HOLD_MS = 1000;
-// Where a header's back button is: held in a Home launcher, it opens the built-in Home.
+// Where a header's back button is. Held, it leaves the app (a Home launcher: for the built-in
+// Home), also an app that never waits for input on a reader whose Home key does something else.
 constexpr int LEAVE_CORNER_WIDTH = 88;
 constexpr int LEAVE_CORNER_HEIGHT = 72;
 // Yield to firmware input regularly even if an app never waits for an event;
@@ -59,7 +61,9 @@ DessenAppActivity::DessenAppActivity(GfxRenderer& renderer, MappedInputManager& 
 
 bool DessenAppActivity::loadApp() {
   HalFile file;
-  if (!isInstalledDessenApp(appPath, homeLauncher) || !Storage.openFileForRead("DSN", appPath, file)) return false;
+  // goHome() has just checked a launcher; any other path comes from an app or the Plugins list.
+  if (!homeLauncher && !isInstalledDessenApp(appPath)) return false;
+  if (!Storage.openFileForRead("DSN", appPath, file)) return false;
   const size_t size = file.fileSize();
   uint32_t header[2] = {};  // magic and memory size; host.load() checks the whole header
   file.read(header, sizeof(header));
@@ -117,6 +121,8 @@ void DessenAppActivity::leaveApp(const bool failed) {
     releaseGuest();
     if (failed) Toast::show(renderer, tr(STR_APP_FAILED));
   }
+  // The next screen draws at once and would wipe the message before it can be read.
+  if (failed) delay(Toast::DURATION_MS);
   if (homeLauncher)
     activityManager.goHome(HomeMenuItem::NONE, HalDisplay::FAST_REFRESH, /*builtIn=*/true);
   else
@@ -205,7 +211,7 @@ void DessenAppActivity::loop() {
   }
 
   fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-  if (homeLauncher && snap.longPress) {
+  if (snap.longPress) {
     const fui::Rect safe = uiTarget.deviceContext().safeRect();
     if (fui::Rect{safe.x, safe.y, LEAVE_CORNER_WIDTH, LEAVE_CORNER_HEIGHT}.contains(snap.touchX, snap.touchY)) {
       leaveApp();

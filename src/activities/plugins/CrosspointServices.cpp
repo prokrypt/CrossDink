@@ -50,6 +50,7 @@
 #include "network/WifiUtils.h"
 #include "util/BookCacheUtils.h"
 #include "util/DessenPathPolicy.h"
+#include "util/EpubDisplayProgress.h"
 #include "util/LocalClock.h"
 #include "util/PluginHttp.h"
 #if CROSSDINK_GOODIES
@@ -103,6 +104,14 @@ bool publishPart(const std::string& path, const bool complete) {
   }
   Storage.remove((path + ".part").c_str());
   return false;
+}
+
+// A book's % as Home shows it: an EPUB's saved %, which needs no book metadata, rounded the
+// same way. -1 when there is none.
+int shelfPercent(const RecentBook& book) {
+  const float percent = FsHelpers::hasEpubExtension(book.path) ? RecentBookProgress::loadCachedEpubPercent(book)
+                                                               : RecentBookProgress::loadPercent(book);
+  return percent < 0.0f ? -1 : EpubDisplayProgress::wholePercent(percent);
 }
 
 // Appends "path\ttitle\tauthor\tpercent\n" at out + used. False when it does not fit.
@@ -349,11 +358,14 @@ int CrosspointServices::keystore(const char* path, const uint8_t* key, uint32_t 
   return bookkey::write(path, key, n, expires) ? 0 : DSN_ERR_IO;
 }
 
-// A JPEG, PNG or BMP made a BMP by the converters Home makes its cover
-// thumbnails with, at most `height` pixels high and wide.
+// A JPEG, PNG or BMP made a BMP `height` pixels high by the converters Home makes its cover
+// thumbnails with. The whole picture is kept, so its width follows its shape.
 int CrosspointServices::imageConvert(const char* src, const char* dest, uint32_t height) {
   if (!dessenpath::allowed(src, appDir_, false) || !dessenpath::allowed(dest, appDir_, true)) return DSN_ERR_DENIED;
-  if (height < 16 || height > 512) return DSN_ERR_INVALID;
+  // The range apps are promised (Dessen's image_convert). The converters work a row at a time, so
+  // their memory follows the widths (source and output, each at most this), not the height.
+  constexpr int MAX_SIDE = 2048;
+  if (height < 2 || height > MAX_SIDE) return DSN_ERR_INVALID;
   const std::string target(dest);
   HalFile in, out;
   if (!Storage.openFileForReadIfPresent("DSN", src, in)) return DSN_ERR_IO;
@@ -365,11 +377,13 @@ int CrosspointServices::imageConvert(const char* src, const char* dest, uint32_t
   const int size = static_cast<int>(height);
   bool ok = false;
   if (FsHelpers::hasJpgExtension(path))
-    ok = JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(in, out, size, size);
+    ok = JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(in, out, MAX_SIDE, size, false, MonoDither::Atkinson,
+                                                             /*crop=*/false);
   else if (FsHelpers::hasPngExtension(path))
-    ok = PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(in, out, size, size);
+    ok = PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(in, out, MAX_SIDE, size, false, MonoDither::Atkinson,
+                                                           /*crop=*/false);
   else if (FsHelpers::hasBmpExtension(path))
-    ok = BmpToBmpConverter::bmpFileToBmpStream(in, out, size, size, /*crop=*/false, /*imageLevels=*/false);
+    ok = BmpToBmpConverter::bmpFileToBmpStream(in, out, MAX_SIDE, size, /*crop=*/false, /*imageLevels=*/false);
   in.close();
   const bool closed = out.close();
   return publishPart(target, ok && closed) ? 0 : DSN_ERR_FORMAT;
@@ -380,8 +394,7 @@ int CrosspointServices::recents(char* out, uint32_t cap) {
   uint32_t used = 0;
   for (const RecentBook& book : RECENT_BOOKS.getBooks()) {
     if (!dessenpath::allowed(book.path.c_str(), appDir_, false, DSN_BOOK_PATH_MAX)) continue;
-    const int percent = static_cast<int>(RecentBookProgress::loadCachedEpubPercent(book));
-    if (!appendShelfRow(out, cap, used, book.path, book.title, book.author, percent)) return DSN_ERR_TOO_BIG;
+    if (!appendShelfRow(out, cap, used, book.path, book.title, book.author, shelfPercent(book))) return DSN_ERR_TOO_BIG;
   }
   return static_cast<int>(used);
 }
@@ -430,7 +443,7 @@ int CrosspointServices::bookProgress(const char* path) {
   if (!dessenpath::allowed(path, appDir_, false, DSN_BOOK_PATH_MAX)) return -1;
   RecentBook book;
   book.path = path;
-  return static_cast<int>(RecentBookProgress::loadPercent(book));
+  return shelfPercent(book);
 }
 
 // The book's cover from the thumbnail cache, made on first use (slow), dithered
