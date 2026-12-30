@@ -632,7 +632,9 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       }
       strncpy(destination, value.c_str(), info.stringMaxLen - 1);
       destination[info.stringMaxLen - 1] = '\0';
-      if (strcmp(info.key, "deviceName") == 0 && strlen(destination) < MIN_DEVICE_NAME_LENGTH) {
+      // An empty name is the default: nothing to clear, so nothing to save again at every boot.
+      if (strcmp(info.key, "deviceName") == 0 && destination[0] != '\0' &&
+          strlen(destination) < MIN_DEVICE_NAME_LENGTH) {
         destination[0] = '\0';
         needsResave = true;
       }

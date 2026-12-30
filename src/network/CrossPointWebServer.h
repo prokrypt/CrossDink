@@ -13,6 +13,7 @@
 #include <atomic>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "network/WifiPowerSaveGuard.h"
@@ -87,14 +88,17 @@ class PendingAwareWebServer final : public WebServer {
 
  private:
   size_t checkedWrite(size_t wanted, size_t sent) {
-    // WebServer ignores short writes and would block again for every chunk.
-    if (sent < wanted) {
+    // WebServer ignores short writes and would block again for every chunk. The handler keeps
+    // sending the rest of its response to the closed client: one log line, not one per chunk.
+    const bool wasShort = std::exchange(lastWriteShort, sent < wanted);
+    if (lastWriteShort && !wasShort) {
       LOG_ERR("WEB", "Short response write: %u/%u, closing client", static_cast<unsigned>(sent),
               static_cast<unsigned>(wanted));
       _currentClient.stop();
     }
     return sent;
   }
+  bool lastWriteShort = false;
 #else
   int clientStatus() const { return -1; }
   int clientMethod() const { return -1; }

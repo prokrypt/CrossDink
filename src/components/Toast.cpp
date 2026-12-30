@@ -42,7 +42,8 @@ void show(const GfxRenderer& renderer, const char* msg, const bool black) {
 }
 
 bool holding() {
-  if (heldAt != 0 && millis() - heldAt >= DURATION_MS) heldAt = 0;
+  // Signed: the `| 1` can put heldAt a millisecond ahead of the clock, and unsigned that reads as long over.
+  if (heldAt != 0 && static_cast<int32_t>(millis() - heldAt) >= static_cast<int32_t>(DURATION_MS)) heldAt = 0;
   return heldAt != 0;
 }
 
