@@ -65,24 +65,34 @@ TEST(PowerWakeWatch, PressBegunBeforeTheFirstSampleWakes) {
 TEST(UnfinishedBooks, PassesOverABookThatNeverFinished) {
   UnfinishedBooks books;
   memset(&books, 0xA5, sizeof(books));  // power-on garbage
-  books.begin();
+  books.begin(1);
   EXPECT_TRUE(books.start(7));
   books.finish();
   EXPECT_TRUE(books.start(8));
-  books.begin();  // reset while preparing 8
+  books.begin(1);  // reset while preparing 8
   EXPECT_FALSE(books.start(8));
   EXPECT_TRUE(books.start(7));
   books.finish();
-  books.begin();
+  books.begin(1);
   EXPECT_FALSE(books.start(8));
+}
+
+TEST(UnfinishedBooks, AnotherFirmwareBuildTriesEveryBookAgain) {
+  UnfinishedBooks books{};
+  books.begin(1);
+  EXPECT_TRUE(books.start(8));
+  books.begin(1);
+  EXPECT_FALSE(books.start(8));
+  books.begin(2);
+  EXPECT_TRUE(books.start(8));
 }
 
 TEST(UnfinishedBooks, ForgetsTheOldest) {
   UnfinishedBooks books{};
-  books.begin();
+  books.begin(1);
   for (uint32_t book = 1; book <= std::size(books.skipped) + 1; ++book) {
     EXPECT_TRUE(books.start(book));
-    books.begin();
+    books.begin(1);
   }
   EXPECT_FALSE(books.start(2));
   EXPECT_TRUE(books.start(1));

@@ -124,6 +124,8 @@ class HalPowerManager {
   void startDeepSleep(HalGPIO& gpio, bool fullWake = false, bool powerOff = false) const;
   // The sleep-entry step in progress, for main.cpp's stuck-sleep guard log.
   static inline const char* volatile sleepStep = "";
+  // The step that lasts as long as Power stays down: the user's doing, not a hang.
+  static constexpr const char* POWER_RELEASE_STEP = "power button release";
   // Sets sleepStep (a string literal) and times the step for logLastSleepSteps().
   static void setSleepStep(const char* step);
   // Boot: "[SLP] t request=.. ... total=" for the deep sleep entry this wake

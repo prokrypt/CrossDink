@@ -56,7 +56,8 @@ constexpr struct {
     {"sleep refresh", 5},    {"nvs, frontlight", 6},
     {"ghost busters", 7},    {"display sleep", 8},
     {"wifi off", 9},         {"serial end", 9},
-    {"rails off", 10},       {"power button release", 11},
+    {"rails off", 10},       {HalPowerManager::POWER_RELEASE_STEP, 11},
+    {"report stop", 0},      {"plugin events", 0},
 };
 
 // RTC noinit (survives deep sleep and restarts, random after power loss): the
@@ -366,7 +367,7 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool fullWake, bool powerOff
   // wake source. On the ESP32-C3 that overwrites the power pin's sleep input
   // configuration, so short presses can be missed. Isolate first, then restore
   // and arm the board-configured power pin immediately before sleeping.
-  setSleepStep("power button release");
+  setSleepStep(POWER_RELEASE_STEP);
   freeink::PowerManager::waitForPowerButtonRelease();
   const int8_t stat = BoardConfig::ACTIVE.batteryChargeStatus;
   const int statLevel = stat >= 0 ? gpio_get_level(static_cast<gpio_num_t>(stat)) : 0;

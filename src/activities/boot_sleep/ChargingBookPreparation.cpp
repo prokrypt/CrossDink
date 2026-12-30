@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "SdCardFontSystem.h"
 #include "activities/home/BookActions.h"
 #include "activities/reader/EpubReaderActivity.h"
+#include "util/BuildInfo.h"
 #include "util/FolderBookIterator.h"
 #include "util/SleepWakePolicy.h"
 #include "util/UnfinishedBooks.h"
@@ -124,7 +126,8 @@ Result run(GfxRenderer& renderer) {
     WiFi.mode(WIFI_OFF);
   }
   stop.store(false);
-  unfinishedBooks.begin();
+  const char* build = BuildInfo::buildTime();
+  unfinishedBooks.begin(uzlib_crc32(build, static_cast<unsigned int>(strlen(build)), 0));
   LOG_INF("CHG", "Preparing books in %s", APP_STATE.chargePreparationFolder.c_str());
   // Internal stack: it loads fonts and books, which the PSRAM-stack tasks never do.
   if (!worker.start(prepareAll, &renderer, STACK_BYTES, "BookPrep", /*uiCore=*/true)) {
