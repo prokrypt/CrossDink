@@ -9,6 +9,7 @@
 #include <MemoryBudget.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstring>
 
@@ -55,7 +56,17 @@ struct JpegContext {
   // Set when the decode runs on the worker core; blocks then reach
   // jpegDrawCallback() on this task through the pipeline.
   DecodePipeline* pipeline{nullptr};
+
+  // JPEGDEC counts a decode that its draw callback stopped as a success, so
+  // the stop (cancel, or a block that could not be drawn) is kept here. Set
+  // from either core, read after the decode.
+  std::atomic<bool> stopped{false};
 };
+
+int stopDecode(JpegContext* ctx) {
+  if (ctx) ctx->stopped.store(true, std::memory_order_relaxed);
+  return 0;
+}
 
 // JPEGDEC's 8-bit grayscale blocks come from its usUnalignedPixels buffer.
 constexpr size_t JPEG_PIPELINE_SLOT_BYTES = (MAX_BUFFERED_PIXELS + 8) * sizeof(uint16_t);
@@ -421,8 +432,11 @@ int drawGrayBlock(JpegContext* ctx, const int blockX, const int blockY, const in
 int jpegDrawCallback(JPEGDRAW* pDraw) {
   // In EIGHT_BIT_GRAYSCALE mode, pPixels contains 8-bit grayscale values
   // Buffer is densely packed: stride = pDraw->iWidth, valid columns = pDraw->iWidthUsed
-  return drawGrayBlock(static_cast<JpegContext*>(pDraw->pUser), pDraw->x, pDraw->y, pDraw->iWidth, pDraw->iWidthUsed,
-                       pDraw->iHeight, reinterpret_cast<const uint8_t*>(pDraw->pPixels));
+  auto* ctx = static_cast<JpegContext*>(pDraw->pUser);
+  return drawGrayBlock(ctx, pDraw->x, pDraw->y, pDraw->iWidth, pDraw->iWidthUsed, pDraw->iHeight,
+                       reinterpret_cast<const uint8_t*>(pDraw->pPixels))
+             ? 1
+             : stopDecode(ctx);
 }
 
 // Registered with JPEGDEC. Worker core in a split decode: copy the block out
@@ -433,10 +447,10 @@ int jpegDecoderCallback(JPEGDRAW* pDraw) {
   const size_t bytes = static_cast<size_t>(pDraw->iWidth) * static_cast<size_t>(pDraw->iHeight);
   if (pDraw->iWidth <= 0 || pDraw->iHeight <= 0 || bytes > ctx->pipeline->slotBytes()) {
     LOG_ERR("JPG", "Decoded block %dx%d does not fit the pipeline slot", pDraw->iWidth, pDraw->iHeight);
-    return 0;
+    return stopDecode(ctx);
   }
   uint8_t* slot = ctx->pipeline->acquire();
-  if (!slot) return 0;
+  if (!slot) return stopDecode(ctx);
   memcpy(slot, pDraw->pPixels, bytes);
   DecodePipeline::Block block;
   block.x = pDraw->x;
@@ -780,8 +794,13 @@ bool JpegToFramebufferConverter::decodeToFramebuffer(const std::string& imagePat
   LOG_DBG("JPG", "Decoded %s: ok=%d time=%ums", imagePath.c_str(), rc == 1,
           static_cast<unsigned>(millis() - decodeStarted));
 
-  if (rc != 1) {
-    LOG_ERR("JPG", "Decode failed (rc=%d, lastError=%d)", rc, jpeg->getLastError());
+  if (rc != 1 || ctx.stopped.load(std::memory_order_relaxed)) {
+    // A cancel is the caller's doing; the partial cache is dropped either way.
+    if (config.cancel && config.cancel->load(std::memory_order_relaxed)) {
+      LOG_DBG("JPG", "Decode cancelled: %s", imagePath.c_str());
+    } else {
+      LOG_ERR("JPG", "Decode failed (rc=%d, lastError=%d)", rc, jpeg->getLastError());
+    }
     if (ctx.caching) ctx.cache.abort();
     return false;
   }

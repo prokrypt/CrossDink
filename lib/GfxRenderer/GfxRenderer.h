@@ -345,8 +345,8 @@ class GfxRenderer {
   }
 
   void beginStripTarget(uint8_t* scratch, int stripY0, int stripRows) const;
-  // Whole-panel LSB + MSB overlay planes in one pass. Absolute gray planes draw
-  // per plane and must use beginStripTarget twice.
+  // Whole-panel LSB + MSB overlay planes in one pass. Absolute gray planes and
+  // drawBitmap() draw per plane and must use beginStripTarget twice.
   // Call with GRAYSCALE_LSB set; endStripTarget() ends it.
   void beginGrayPairTarget(uint8_t* lsb, uint8_t* msb) const;
   bool isGrayPairTargetActive() const { return grayPairMsb_ != nullptr; }
