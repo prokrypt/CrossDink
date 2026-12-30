@@ -245,7 +245,7 @@ void XtcReaderActivity::loop() {
   }
   if (firstPageShown || currentPage >= xtc->getPageCount()) {  // or opened on the end screen
     finishOpenTail();
-    sleepCovers.poll(xtc->getPath(), pageShownAtMs);
+    sleepCovers.poll(xtc->getPath(), pageShownAtMs, renderer);
   }
   syncStatsTrackingState();
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;

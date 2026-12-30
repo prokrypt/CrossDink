@@ -94,8 +94,10 @@ class TxtReaderActivity final : public Activity {
   void addPageBoundary(size_t next);
   // Measures pages until throughOffset is covered, at most maxPages. RenderLock held.
   void extendIndex(size_t throughOffset, size_t maxPages);
+  // Not while the cover worker runs: back-to-back index passes leave it one tick in each.
   bool hasIndexWork() const {
-    return initialized && (staleIndexFile || indexSavePending || (!pageIndex.complete && !indexPaused));
+    return initialized && !sleepCovers.busy() &&
+           (staleIndexFile || indexSavePending || (!pageIndex.complete && !indexPaused));
   }
   void indexWhenIdle();
   void turnPage(bool forward);
