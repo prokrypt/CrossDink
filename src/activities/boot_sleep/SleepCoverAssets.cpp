@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Epub.h>
 #include <FsHelpers.h>
+#include <GfxRenderer.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <Knobs.h>
@@ -62,22 +63,30 @@ bool prepareXtc(const Xtc& xtc) {
   return success;
 }
 
-bool prepareTxt(const Txt& txt) {
+bool prepareTxt(const Txt& txt, const bool imageLevels) {
   if (!shouldPrepareFullCover() && !shouldPrepareMinimalCover() && !shouldPrepareDashboardCover()) {
     return true;
   }
-  return txt.generateCoverBmp();
+  // Home's recent-book cover is the plain file; a Cover sleep screen may draw the gray-level one.
+  const bool plain = txt.generateCoverBmp();
+  return (!imageLevels || txt.generateCoverBmp(true)) && plain;
 }
 
 }  // namespace
 
 namespace SleepCoverAssets {
 
-bool BackgroundPreparation::poll(const std::string& path, const uint32_t pageShownAtMs) {
+bool usesImageLevels(const GfxRenderer& renderer) {
+  return renderer.supportsAbsoluteGrayscale() &&
+         SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER;
+}
+
+bool BackgroundPreparation::poll(const std::string& path, const uint32_t pageShownAtMs, const GfxRenderer& renderer) {
   if (!attempted && pageShownAtMs != 0 && millis() - pageShownAtMs >= START_IDLE_MS) {
     attempted = true;
     if (shouldPrepareFullCover() || shouldPrepareMinimalCover() || shouldPrepareDashboardCover()) {
       bookPath = path;
+      imageLevels = shouldPrepareFullCover() && usesImageLevels(renderer);
       powerManager.beginBackgroundWork();
       // The stack goes to PSRAM (SD only, no flash). Without a worker the sleep screen makes the cover.
       uncollected = task.start(run, this, 12288, "SleepCovers", /*uiCore=*/false, WorkerTask::Stack::Psram);
@@ -103,7 +112,7 @@ void BackgroundPreparation::run(void* self) {
     Xtc xtc(path, "/.crossdink");
     if (xtc.load()) prepareXtc(xtc);
   } else {
-    prepareTxt(Txt(path, "/.crossdink"));
+    prepareTxt(Txt(path, "/.crossdink"), static_cast<BackgroundPreparation*>(self)->imageLevels);
   }
   powerManager.endBackgroundWork();
 }

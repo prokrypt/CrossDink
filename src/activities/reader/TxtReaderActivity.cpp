@@ -319,7 +319,7 @@ void TxtReaderActivity::loop() {
   pluginEvents.pollWhenIdle(getCurrentBookPath());
   if (firstPageShown && txt) {
     if (recentsPending) updateRecentBookEntry();
-    if (sleepCovers.poll(txt->getPath(), pageShownAtMs)) updateRecentBookEntry();
+    if (sleepCovers.poll(txt->getPath(), pageShownAtMs, renderer)) updateRecentBookEntry();
   }
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
 #if CROSSDINK_APP_CAP_TOUCH
