@@ -65,6 +65,27 @@ TEST_P(JpegDecoderTest, KeepsStripeColumnsAlignedAcrossRows) {
   }
 }
 
+// JpegToFramebufferConverter keeps its own "stopped" flag because of this: a
+// draw callback that stops the decode (a cancel) still ends in decode() == 1.
+TEST(JpegDecoderStop, StoppedDecodeStillReportsSuccess) {
+  std::ifstream file(std::string(JPEG_FIXTURE_DIR) + "/baseline-422.jpg", std::ios::binary);
+  ASSERT_TRUE(file.is_open());
+  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
+  JPEGDEC decoder;
+  int blocks = 0;
+  ASSERT_EQ(decoder.openRAM(bytes.data(), static_cast<int>(bytes.size()),
+                            [](JPEGDRAW* draw) {
+                              ++*static_cast<int*>(draw->pUser);
+                              return 0;
+                            }),
+            1);
+  decoder.setPixelType(EIGHT_BIT_GRAYSCALE);
+  decoder.setUserPointer(&blocks);
+  EXPECT_EQ(decoder.decode(0, 0, 0), 1);
+  EXPECT_EQ(blocks, 1);
+  decoder.close();
+}
+
 INSTANTIATE_TEST_SUITE_P(ScanLayouts, JpegDecoderTest,
                          ::testing::Values("luma-422", "luma-420", "luma-440", "luma-444", "luma-422-partial",
                                            "luma-422-wide", "interleaved-422", "interleaved-420", "baseline-422"));

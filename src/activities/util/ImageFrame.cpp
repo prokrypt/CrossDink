@@ -36,6 +36,7 @@ bool showImageFrame(GfxRenderer& renderer, const bool gray, const std::atomic<bo
   bool success = true;
   if (msbPlane) {
     const auto cancelled = [&cancel]() { return cancel.load(std::memory_order_acquire); };
+    const bool wasAbsolute = renderer.grayPlanesAreAbsolute();
     renderer.setAbsoluteGrayPlanes(true);  // Direct takes complete planes
     for (const auto mode : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
       if (!success || cancelled()) break;
@@ -46,8 +47,10 @@ bool showImageFrame(GfxRenderer& renderer, const bool gray, const std::atomic<bo
       success = drawFrame();
       renderer.endStripTarget();
     }
+    // These planes never reached the panel. Left set, the flag would make setRenderMode() ask the
+    // driver for a gray cleanup, and a cancelled frame would turn the next refresh into a full one.
+    renderer.setAbsoluteGrayPlanes(wasAbsolute);
     renderer.setRenderMode(GfxRenderer::BW);
-    renderer.setAbsoluteGrayPlanes(false);
     if (cancelled()) return true;  // the panel still shows the popup; the next screen repaints over it
     success = success && renderer.displayDirectGrayscaleBase();
     if (success) {
