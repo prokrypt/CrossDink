@@ -2899,7 +2899,7 @@ void EpubReaderActivity::openReaderMenu() {
     previewActive = activeFootnotePreview;
     if (!previewActive) fittedSpacing = currentPageFittedSpacing;
     canZoomImage = !previewActive && !imageTargets.empty();
-    hasFootnotes = !previewActive && std::popcount(navigationLinks) < static_cast<int>(currentPageFootnotes.size());
+    hasFootnotes = !previewActive && std::popcount(tapOnlyLinks()) < static_cast<int>(currentPageFootnotes.size());
     totalPages = section ? section->estimatedTotalPages() : 0;
     chapterPageCount = totalPages;
     chapterPage = section ? section->currentPage + 1 : 0;
@@ -4489,6 +4489,8 @@ void EpubReaderActivity::loop() {
           clearPendingManualPageTurns(true, "chapter-skip");
           // A layout in progress sets the current page when it ends: decide after it.
           RenderLock lock(*this);
+          // A preview pages only inside its note or contents page, as with the two-finger chapter swipe.
+          if (activeFootnotePreview || !pendingFootnotePreviewAnchor.empty()) break;
           if (!next && isAtBookStart()) break;
           if (!side.front && !next && section && section->currentPage > 0) {
             section->currentPage = 0;
@@ -6518,7 +6520,7 @@ void EpubReaderActivity::openQuickActionsPopup() {
 
 void EpubReaderActivity::openFootnoteSelect(const bool returnToReaderMenu, const bool suppressInitialPowerRelease) {
   // The page's links include plain cross-references. Links to a chapter stay
-  // tappable but are not offered as footnotes.
+  // tappable but are not offered as footnotes, unless there is no touch to tap them with.
   std::vector<FootnoteEntry> notes;
   std::unique_ptr<Page> page;
   FootnoteLinkTargets targets{};
@@ -6529,8 +6531,9 @@ void EpubReaderActivity::openFootnoteSelect(const bool returnToReaderMenu, const
     while (checkNextPageLink()) {
     }
     notes.reserve(currentPageFootnotes.size());
+    const uint16_t tapOnly = tapOnlyLinks();
     for (size_t i = 0; i < currentPageFootnotes.size(); ++i) {
-      if (!(navigationLinks & (1U << i))) notes.push_back(currentPageFootnotes[i]);
+      if (!(tapOnly & (1U << i))) notes.push_back(currentPageFootnotes[i]);
     }
     if (notes.size() > 1 && section) {
       page = section->loadPageFromSectionFile();

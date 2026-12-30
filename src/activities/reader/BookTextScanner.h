@@ -99,6 +99,7 @@ class BookTextScanner final : public Print {
   void appendTrailing(uint8_t c);
   void closePending();
   uint8_t ringAt(uint32_t absolute) const { return ring[absolute % RING]; }
+  bool wordCharBefore(uint32_t start) const;
 
   uint8_t pattern[MAX_QUERY_BYTES + 1] = {};
   size_t patternLength = 0;
