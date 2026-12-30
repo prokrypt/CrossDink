@@ -109,6 +109,11 @@ test('HTTPS File Transfer uploads repaired EPUBs without changing valid chapters
       return Array.from(bytes);
     }, chapters);
     await page.waitForFunction(() => document.getElementById('progress-text').textContent === 'All uploads complete!');
+    // The page reloads itself 2 s after the last upload; on a busy host that lands inside the
+    // checks below and destroys their context. Cancel every pending timer.
+    await page.evaluate(() => {
+      for (let id = setTimeout(() => {}, 0); id > 0; id--) clearTimeout(id);
+    });
     assert.equal(uploads.length, 1);
     assert.equal(uploads[0].name, 'Repair Test.epub');
     assert.equal(uploads[0].url, 'https://reader.test/upload?path=%2Fbooks');

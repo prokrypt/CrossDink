@@ -53,7 +53,9 @@ def check_drawer(program: Path, orientation: int) -> None:
                 del env[key]
         # Normalized positions remain valid when boot starts in portrait and
         # the reader subsequently restores a landscape orientation.
-        env.update(SDL_VIDEODRIVER="dummy", CROSSPOINT_SIM_WAKE_REASON="power",
+        # SDL's dummy video driver has no pixels to take a picture of: draw on the display
+        # when there is one (`xvfb-run -a` provides it on a headless Linux host).
+        env.update(SDL_VIDEODRIVER="x11" if env.get("DISPLAY") else "dummy", CROSSPOINT_SIM_WAKE_REASON="power",
                    CROSSPOINT_SIM_INPUT_SCRIPT=("2000:SWIPE:0.5,0.8,0.5,0.4,250;"
                                                 "4000:TAP:0.5,0.4,80;6000:QUIT"),
                    CROSSPOINT_SIM_SCREENSHOTS=f"5000:{screenshot}")
@@ -61,6 +63,8 @@ def check_drawer(program: Path, orientation: int) -> None:
         output = result.stdout + result.stderr
         if result.returncode or "Entering activity: EpubReaderDrawer" not in output:
             raise AssertionError(f"Reader drawer did not open\n{output}")
+        if not screenshot.exists():
+            raise AssertionError("No screenshot: without a display the simulator draws nowhere; use `xvfb-run -a`")
         groups = rule_groups(screenshot)
         if groups != 1:
             raise AssertionError(f"orientation={orientation}: expected one drawer rule, found {groups}")

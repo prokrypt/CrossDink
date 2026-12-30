@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 FIXTURES = r'''
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cctype>
 #include <memory>
@@ -30,6 +31,12 @@ struct TextBlock {
   uint16_t wordCount() const { return words.size(); }
   const char* wordText(size_t i) const { return words[i].c_str(); }
   bool wordEndsWithInsertedHyphen(size_t i) const { return words[i].back() == '-'; }
+  struct SourceRange {
+    uint32_t start = 0, end = 0;
+    bool known() const { return false; }
+    bool valid() const { return false; }
+  };
+  SourceRange wordSourceRange(uint16_t) const { return {}; }
 };
 struct PageTextLine { const TextBlock* block; uint16_t tableSelection = UINT16_MAX; };
 struct Page {
@@ -102,13 +109,21 @@ int main() {
 
 
 def main():
-    source = (ROOT / "src/activities/reader/EpubReaderActivity.cpp").read_text()
-    start = source.index("bool hasEmSpacePrefix(const char*")
-    end = source.index("bool findClippingStoredRangeOnPage(", start)
+    def between(path, first, after=None):
+        text = (ROOT / path).read_text()
+        start = text.index(first)
+        return text[start:text.index(after, start) if after else len(text)]
+
+    # The page matcher's helpers without their includes (the fixtures stand in for the page
+    # types), then the reader's two functions that check a match across a page break.
+    reader = "src/activities/reader/EpubReaderActivity.cpp"
+    source = (between("src/clippings/ClippingPageMatcher.h", "inline bool hasEmSpacePrefix(const char*")
+              + between(reader, "uint16_t countVisiblePageWords(", "// Words on a page for the WPM estimate")
+              + between(reader, "bool findClippingTextOnPage(", "bool findClippingStoredRangeOnPage("))
     with tempfile.TemporaryDirectory(prefix="crossdink-clipping-matcher-") as directory:
         source_path = Path(directory) / "matcher.cpp"
         binary = Path(directory) / "matcher"
-        source_path.write_text(FIXTURES + source[start:end] + CASES)
+        source_path.write_text(FIXTURES + source + CASES)
         subprocess.run(["c++", "-std=c++17", "-I" + str(ROOT / "src"),
                         str(source_path), "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)

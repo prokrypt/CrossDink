@@ -42,13 +42,13 @@
 #include "activities/reader/EpubReaderActivity.h"
 #include "activities/reader/EpubReaderDrawerActivity.h"
 #include "activities/reader/ReaderButtonShortcuts.h"
+#include "activities/reader/ReaderExitSave.h"
 #include "activities/reader/ReaderFontLoading.h"
 #include "activities/reader/ReaderOptionsActivity.h"
 #include "activities/reader/ReaderUtils.h"
 #include "activities/reader/ReadingStatsUtils.h"
 #include "activities/settings/QuickActionsActivity.h"
 #include "activities/util/FrontlightPanelActivity.h"
-#include "components/ReaderBookSummary.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "simulator/SimulatorHomeKeyInput.h"
@@ -341,6 +341,8 @@ class SimulatorSmokeTest {
     int settleFrames;
     int x;
     int y;
+    // y counts from the top of the open light drawer's handle (see lightDrawer()).
+    bool fromLightDrawerHandle = false;
   };
 
   SmokeStep step = SmokeStep::Start;
@@ -1442,6 +1444,8 @@ class SimulatorSmokeTest {
       const std::string cachePath = Epub::resolveCachePathForFilePath(book.path, "/.crossdink");
       const float oldProgress = RecentBookProgress::loadCachedEpubPercent(book);
       RecentBookProgress::saveCachedEpubPercent(cachePath, oldProgress < 50.0f ? 75.0f : 25.0f);
+      // The reader's exit copy is still held and would hide a file written behind it.
+      ReaderExitSave::flush();
       BookReadingStats stats = BookReadingStats::load(cachePath);
       stats.sessionCount = 1;
       stats.totalReadingSeconds += 7200;
@@ -2031,6 +2035,18 @@ class SimulatorSmokeTest {
   static ScriptAction assertActivity(const char* name) {
     return {ScriptActionType::AssertActivity, MappedInputManager::Button::Back, name, 0, 0, 0};
   }
+  // A touch placed against the light drawer's handle: its height depends on the
+  // theme and the book's title lines, so only the drawn drawer can locate it.
+  static ScriptAction lightDrawer(ScriptAction action) {
+    action.fromLightDrawerHandle = true;
+    return action;
+  }
+  static int touchY(const ScriptAction& action) {
+    if (!action.fromLightDrawerHandle) return action.y;
+    if (!activityManager.isCurrentActivityNamed("FrontlightPanel")) fail("Light drawer touch without the drawer");
+    return action.y +
+           static_cast<FrontlightPanelActivity*>(activityManager.simulatorCurrentActivity())->simulatorHandleTop();
+  }
 #endif
 
   void addTap(MappedInputManager::Button button) {
@@ -2134,11 +2150,7 @@ class SimulatorSmokeTest {
         inputScript.push_back(touchRelease(20, 8));
         inputScript.push_back(render("Frontlight Panel remains open after in-drawer swipe up", 4));
         inputScript.push_back(assertActivity("FrontlightPanel"));
-        // The book-progress row puts the portrait sheet's handle near 58% height;
-        // the smoke book's chapter title line pushes the sheet down further.
-        const int chapterLine =
-            ReaderBookSummary::height(renderer, "Chapter") - ReaderBookSummary::height(renderer, nullptr);
-        inputScript.push_back(touchDown(width / 2, height * 23 / 40 + chapterLine));
+        inputScript.push_back(lightDrawer(touchDown(width / 2, 4)));
         inputScript.push_back(touchMove(width / 2, 8));
         inputScript.push_back(touchRelease(width / 2, 8));
         inputScript.push_back(render("Reader restored after Frontlight Panel handle drag up", 4));
@@ -2150,8 +2162,8 @@ class SimulatorSmokeTest {
         inputScript.push_back(assertActivity("FrontlightPanel"));
         // The fourth of six action-bar slots opens Global Settings through the real
         // FrontlightPanelActivity callback path.
-        inputScript.push_back(touchDown(width * 7 / 12, height * 21 / 40 + chapterLine));
-        inputScript.push_back(touchRelease(width * 7 / 12, height * 21 / 40 + chapterLine));
+        inputScript.push_back(lightDrawer(touchDown(width * 7 / 12, -29)));
+        inputScript.push_back(lightDrawer(touchRelease(width * 7 / 12, -29)));
         inputScript.push_back(render("Global Settings opened from Frontlight Panel", 4));
         inputScript.push_back(assertActivity("Settings"));
         inputScript.push_back(touchDown(width / 2, height * 3 / 4));
@@ -2169,8 +2181,8 @@ class SimulatorSmokeTest {
         inputScript.push_back(touchRelease(width / 2, height / 4));
         inputScript.push_back(render("Frontlight Panel reopened after Global Settings", 4));
         inputScript.push_back(assertActivity("FrontlightPanel"));
-        inputScript.push_back(touchDown(width / 4, height * 21 / 40 + chapterLine));
-        inputScript.push_back(touchRelease(width / 4, height * 21 / 40 + chapterLine));
+        inputScript.push_back(lightDrawer(touchDown(width / 4, -29)));
+        inputScript.push_back(lightDrawer(touchRelease(width / 4, -29)));
         inputScript.push_back(render("Sync dialog opened from Frontlight Panel", 4));
         inputScript.push_back(assertActivity("FrontlightPanel"));
         inputScript.push_back(touchDown(width / 2, height - 60));
@@ -2508,17 +2520,17 @@ class SimulatorSmokeTest {
         break;
       case ScriptActionType::TouchDown:
 #if CROSSDINK_APP_CAP_TOUCH
-        mappedInputManager.simulatorInjectTouchDown(action.x, action.y);
+        mappedInputManager.simulatorInjectTouchDown(action.x, touchY(action));
 #endif
         break;
       case ScriptActionType::TouchMove:
 #if CROSSDINK_APP_CAP_TOUCH
-        mappedInputManager.simulatorInjectTouchMove(action.x, action.y);
+        mappedInputManager.simulatorInjectTouchMove(action.x, touchY(action));
 #endif
         break;
       case ScriptActionType::TouchRelease:
 #if CROSSDINK_APP_CAP_TOUCH
-        mappedInputManager.simulatorInjectTouchRelease(action.x, action.y);
+        mappedInputManager.simulatorInjectTouchRelease(action.x, touchY(action));
 #endif
         break;
       case ScriptActionType::AssertActivity:
