@@ -53,6 +53,12 @@ This document shows common issues and possible solutions while using the device 
 4. Refresh the browser page and try again
 5. If WebSocket upload fails repeatedly, refresh the page and retry with the HTTP fallback path
 
+### Book Missing After an Interrupted Replace
+
+**Problem:** A book that was being replaced over USB, WebDAV or a download is gone after the reader lost power or restarted in the middle of it.
+
+**Solution:** The old copy is still on the card, next to where the book was, under a side name: `<name>.usbold` (USB transfer), `<name>.davold` (WebDAV) or `<name>.old` (downloads). Rename it back from the web file manager or a computer, or send the book again and delete the side file.
+
 ### Saved Password Not Working
 
 **Problem:** Device fails to connect with saved credentials. This often happens when swapping between firmwares or devices due to the password hashing mechanism.

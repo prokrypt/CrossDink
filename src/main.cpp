@@ -1787,6 +1787,12 @@ static void armSleepGuard() {
   const esp_timer_create_args_t args = {
       .callback =
           [](void*) {
+            // Power still down (a bag or case on the button): keep guarding the steps after the release.
+            if (strcmp(HalPowerManager::sleepStep, HalPowerManager::POWER_RELEASE_STEP) == 0) {
+              LOG_INF("SLP", "Power held at sleep entry: waiting for its release");
+              esp_timer_start_once(sleepGuard, SLEEP_STEP_LIMIT_S * 1000000ULL);
+              return;
+            }
             // A panic reset skips the shutdown handlers (they could block on the
             // same stuck display), and checkPanic() reports the message on boot.
             static char why[64];
@@ -2155,7 +2161,10 @@ void enterDeepSleep(bool fromTimeout, bool powerOff) {
   syncBookBeforeSleep();
   setSleepStep("activity exit");
   kosync_auto::yieldRadio();  // likewise auto sync's Wi-Fi start/stop; deep sleep drops the rest
+  // Its own step, like plugin delivery below: each is a bounded wait (16 s, 20 s), together past one step's limit.
+  setSleepStep("report stop");
   BugReport::stopForSleep();  // no report upload may hold an SD file through Storage.shutdown()
+  setSleepStep("activity exit");
   // Scope the CPU frequency lock so it can be released before deep sleep entry.
   // The lock is held during sleep prep to ensure full speed for file I/O and state
   // save, but it must be released before esp_deep_sleep_start() or the PM system
@@ -2198,7 +2207,10 @@ void enterDeepSleep(bool fromTimeout, bool powerOff) {
                                    mode == CrossPointSettings::BLANK;
         deliverPluginsAfterScreen =
             builtInScreen && (activityManager.isReaderActivity() || activityManager.isHomeActivity());
-        if (!deliverPluginsAfterScreen) pluginevents::deliverSleepEvents();
+        if (!deliverPluginsAfterScreen) {
+          setSleepStep("plugin events");
+          pluginevents::deliverSleepEvents();
+        }
       }
     }
     trustedtime::note();
