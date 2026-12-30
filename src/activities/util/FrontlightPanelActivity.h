@@ -111,5 +111,7 @@ class FrontlightPanelActivity final : public Activity {
     prepareChapterLines(maxLines);
     return readerChapterLines;
   }
+  // The handle's top edge as last drawn; it moves with the theme and the book's title lines.
+  int simulatorHandleTop() const { return drawerHandleRect.y; }
 #endif
 };
