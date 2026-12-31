@@ -130,7 +130,8 @@ void XtcReaderActivity::onEnter() {
 
   // Held exit stats are read from RAM here and written by finishOpenTail().
   stats = BookReadingStats::load(xtc->getCachePath());
-  globalStats = GlobalReadingStats::load();
+  // finishOpenTail() reads the all-time stats; a held copy is free to take and may be newer than the card.
+  if (ReaderExitSave::global()) globalStats.get();
   bookStatsEnabled = BookStatsTracking::isBookEnabled(xtc->getCachePath());
   statsTrackingActive = SETTINGS.shouldTrackReadingStats() && bookStatsEnabled;
   paceDirty = false;
@@ -150,6 +151,7 @@ void XtcReaderActivity::onEnter() {
 void XtcReaderActivity::finishOpenTail() {
   if (!openTailPending || !xtc) return;
   openTailPending = false;
+  globalStats.get();
   ReaderExitSave::flushStats();  // before this session's saves, which supersede them
   if (!skipRecentBookUpdateOnEntry) {
     RECENT_BOOKS.addOrUpdateBook(xtc->getPath(), xtc->getTitle(), xtc->getAuthor(), xtc->getThumbBmpPath());
@@ -631,10 +633,10 @@ void XtcReaderActivity::syncStatsTrackingState() {
   if (statsTrackingActive) {  // active differs, so tracking is turning off
     recordCurrentPageReadingTime("session_commit");
     readingSessionJournal.flush();
-    commitReadingSession(stats, globalStats, sessionReadingSeconds, &readingSessionDates);
+    commitReadingSession(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates);
     pendingStatsCommit = true;
     if (stats.save(xtc->getCachePath())) {
-      globalStats.save();
+      globalStats.get().save();
       pendingStatsCommit = false;
     }
   }
@@ -757,7 +759,7 @@ void XtcReaderActivity::recordForwardPageTurn(const uint32_t seconds, const bool
   }
   if (statsTrackingActive) {
     stats.totalPagesTurned++;
-    globalStats.totalPagesTurned++;
+    globalStats.get().totalPagesTurned++;
   }
 }
 
@@ -814,14 +816,14 @@ void XtcReaderActivity::commitReadingStats() {
   if (statsTrackingActive) {
     recordCurrentPageReadingTime("reader_exit");
     readingSessionJournal.flush();
-    commitReadingSession(stats, globalStats, sessionReadingSeconds, &readingSessionDates);
+    commitReadingSession(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates);
   }
   sessionReadingSeconds = 0;
   readingSessionDates.reset();
   // Written at the next flush point, as the EPUB reader's are (ReaderExitSave).
   if (statsTrackingActive || paceDirty || pendingStatsCommit) {
     ReaderExitSave::queue(xtc->getCachePath(), &stats,
-                          statsTrackingActive || pendingStatsCommit ? &globalStats : nullptr, xtc->getPath(),
+                          statsTrackingActive || pendingStatsCommit ? &globalStats.get() : nullptr, xtc->getPath(),
                           SyncPending::STATS_BIT);
   }
 }
@@ -850,11 +852,11 @@ void XtcReaderActivity::setBookCompleted(const bool isCompleted) {
   }
   if (saved && statsTrackingActive) {
     if (isCompleted) {
-      globalStats.completedBooks++;
-    } else if (globalStats.completedBooks > 0) {
-      globalStats.completedBooks--;
+      globalStats.get().completedBooks++;
+    } else if (globalStats.get().completedBooks > 0) {
+      globalStats.get().completedBooks--;
     }
-    globalStats.save();
+    globalStats.get().save();
   }
 }
 
@@ -898,13 +900,14 @@ std::unique_ptr<Activity> XtcReaderActivity::createFrontlightReadingStatsActivit
   }
 
   const bool hasSyncedStats = GlobalReadingStats::hasSyncedStats();
+  const GlobalReadingStats& global = globalStats.get();
   auto statsActivity =
       hasSyncedStats
           ? makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, xtc->getTitle(), xtc->getCachePath(),
-                                                 displayStats, getCurrentBookProgressPercent(), false, 0, globalStats,
-                                                 GlobalReadingStats::loadAggregated(globalStats))
+                                                 displayStats, getCurrentBookProgressPercent(), false, 0, global,
+                                                 GlobalReadingStats::loadAggregated(global))
           : makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, xtc->getTitle(), xtc->getCachePath(),
-                                                 displayStats, getCurrentBookProgressPercent(), false, 0, globalStats);
+                                                 displayStats, getCurrentBookProgressPercent(), false, 0, global);
   if (statsActivity) statsActivity->setSyncBookPath(xtc->getPath());
   return statsActivity;
 }
@@ -913,7 +916,7 @@ void XtcReaderActivity::onFrontlightPanelClosed() {
   // Keep live counters: the drawer stats screen may have saved a preview that
   // already includes the pending session.
   if (xtc) importBookStatsEdits(stats, BookReadingStats::load(xtc->getCachePath()));
-  refreshGlobalStatsAfterOverlay(globalStats, globalStatsResetRevisionAtPanelOpen);
+  refreshGlobalStatsAfterOverlay(globalStats.get(), globalStatsResetRevisionAtPanelOpen);
   resumeReadingStatsTimer("frontlight_panel_return");
   requestUpdate();
 }
@@ -1001,7 +1004,7 @@ void XtcReaderActivity::openReadingStats() {
     // The stats screen saves a preview that includes the pending session, so
     // keep live counters and import only edits.
     if (xtc) importBookStatsEdits(stats, BookReadingStats::load(xtc->getCachePath()));
-    globalStats.completedBooks = GlobalReadingStats::load().completedBooks;
+    globalStats.get().completedBooks = GlobalReadingStats::load().completedBooks;
     resumeReadingStatsTimer("book_stats_return");
     requestUpdate();
   });
@@ -1581,12 +1584,12 @@ void XtcReaderActivity::checkpointReadingStatsBeforeRestart() {
     return;  // nothing read since the last save: no SD write
   }
   readingSessionJournal.flush();
-  commitReadingSession(stats, globalStats, sessionReadingSeconds, &readingSessionDates);
+  commitReadingSession(stats, globalStats.get(), sessionReadingSeconds, &readingSessionDates);
   sessionReadingSeconds = 0;
   pendingStatsCommit = true;
   ReaderExitSave::flushStats();  // held stats from the last close land first
   if (stats.save(xtc->getCachePath())) {
-    globalStats.save();
+    globalStats.get().save();
     pendingStatsCommit = false;
   } else {
     LOG_ERR("XTR", "Failed to save reading stats before restart");

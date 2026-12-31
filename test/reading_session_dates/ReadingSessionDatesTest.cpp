@@ -2,8 +2,14 @@
 
 #include "ReadingSessionStats.h"
 
-// refreshGlobalStatsAfterOverlay() links these; the tests below never call it.
-GlobalReadingStats GlobalReadingStats::load() { return {}; }
+static int globalLoads = 0;
+GlobalReadingStats GlobalReadingStats::load() {
+  ++globalLoads;
+  GlobalReadingStats onCard;
+  onCard.totalPagesTurned = 700;
+  return onCard;
+}
+// refreshGlobalStatsAfterOverlay() links this; the tests below never call it.
 uint32_t GlobalReadingStats::localResetRevision() { return 0; }
 
 namespace {
@@ -140,4 +146,13 @@ TEST(ReadingStreak, IgnoresFutureBitsAndStopsAtTheWindowBoundary) {
   EXPECT_EQ(computeReadingHistoryCurrentStreak(anchor, bits, &today), 730);
   EXPECT_EQ(computeReadingHistoryCurrentStreak(anchor + 729, bits, &today), 1);
   EXPECT_EQ(computeReadingHistoryCurrentStreak(anchor + 730, bits, &today), 0);
+}
+
+TEST(LazyGlobalStats, FirstUseContinuesTheCountersOnTheCardAndLaterUsesKeepThem) {
+  globalLoads = 0;
+  LazyGlobalReadingStats lazy;
+  EXPECT_EQ(globalLoads, 0);
+  lazy.get().totalPagesTurned++;
+  EXPECT_EQ(lazy.get().totalPagesTurned, 701u);
+  EXPECT_EQ(globalLoads, 1);
 }

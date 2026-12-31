@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -69,4 +70,21 @@ struct GlobalReadingStats {
   uint16_t displayLongestReadingStreak() const;
   // Separate server calendar; never included in loadForUpload() or Nearby exports.
   static bool saveServerStreak(const GlobalReadingStats& streak);
+};
+
+// An open reader's stats, read from the card on first use. The counters cannot be
+// reached before they are loaded, so a save can never write zeros over the file.
+class LazyGlobalReadingStats {
+ public:
+  GlobalReadingStats& get() {
+    if (!loaded.load(std::memory_order_acquire)) {
+      stats = GlobalReadingStats::load();
+      loaded.store(true, std::memory_order_release);
+    }
+    return stats;
+  }
+
+ private:
+  GlobalReadingStats stats;
+  std::atomic<bool> loaded{false};  // the render task checkpoints the stats before a low-memory restart
 };

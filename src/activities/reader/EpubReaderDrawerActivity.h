@@ -198,6 +198,7 @@ class EpubReaderDrawerActivity final : public Activity {
   std::vector<std::string> dictionaryLabels;
   std::vector<std::string> dictionaryPaths;
   std::string bookDictionaryPath;
+  bool dictionariesDiscovered = false;  // the three above are valid; main loop only
   std::array<std::string, WINDOW_SIZE> labelWindow{};
   std::array<freeink::ui::ListItem, WINDOW_SIZE> itemWindow{};
   // Owned here rather than as a render-local array, matching itemWindow/labelWindow
