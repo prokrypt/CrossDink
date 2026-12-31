@@ -4,6 +4,9 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 
 ## [Unreleased]
 
+### Added
+- X4 Pro: after a power-on reset, the boot log says whether the power was lost asleep, waking or in use, and whether Power was held.
+
 ## [1.7.0] - 2027-01-01
 
 First CrossDink release, for the Xteink X4 Pro, Xteink X4 Classic and Seeed Studio Sticky. The X4 Classic and Sticky builds are untested on real devices. The changes below are since CrossInk 1.6.0; a reader that already runs a CrossDink 1.6.0 build gets this release with Settings > System > Check for Updates.
