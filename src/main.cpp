@@ -1845,12 +1845,7 @@ static void runBootTail(const bool sleeping = false) {
   if (!sleeping && bootTailPluginRecovery) recoverPluginInstall();
   // Plugin scan (~350 ms of SD reads) after the first frame, on the worker core so
   // input stays live; a query that comes first builds the table or waits on its lock.
-  if (!sleeping && SETTINGS.pluginsEnabled) {
-    static WorkerTask pluginScanTask;
-    if (!pluginScanTask.start([](void*) { pluginevents::refreshSubscriptions(); }, nullptr, 4096, "PlugScan")) {
-      pluginevents::refreshSubscriptions();
-    }
-  }
+  if (!sleeping) pluginevents::refreshIfStale();
   if (bootTailDictionary && !sleeping) {
     Dictionary::isValidDictionary();
     // Folder walks on the worker core at the background priority, so a slow

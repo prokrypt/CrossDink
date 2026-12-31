@@ -33,6 +33,10 @@ class SdCardFontSystem {
   /// Also re-discovers if the registry has been marked dirty (e.g. by web upload).
   void ensureLoaded(GfxRenderer& renderer);
 
+  /// True when ensureLoaded() has nothing to load for the current settings and
+  /// the font catalog needs no card walk, so a screen can skip its loading popup.
+  bool readerFontReady(const GfxRenderer& renderer) const;
+
   // Book-level bitmap size preferences, in 1/256 em. Font loading and cache
   // identities are settled before layout; dictionary return reuses these hints.
   // Changed hints may still select the same files; ensureLoaded checks that
@@ -148,6 +152,7 @@ class SdCardFontSystem {
 
  private:
   int restoreReaderFont(GfxRenderer& renderer, bool retryContentSizes);
+  bool selectedSdFontLoaded() const;
   void persistSettingsChange() const;
 
   SdCardFontRegistry registry_;

@@ -80,7 +80,7 @@ void FontSelectionActivity::onEnter() {
   Activity::onEnter();
   if (registry_ == &sdFontSystem.registry()) {
     RenderLock lock;
-    GUI.drawPopup(renderer, tr(STR_LOADING_POPUP), true);
+    if (!sdFontSystem.readerFontReady(renderer)) UITheme::drawDeferredPopup(renderer, tr(STR_LOADING_POPUP), true);
     sdFontSystem.refreshIfDirty();
     sdFontSystem.ensureLoaded(renderer);
   }
@@ -127,7 +127,13 @@ void FontSelectionActivity::activateSelected() {
     return;
   }
   RenderLock lock;
-  GUI.drawPopup(renderer, tr(STR_LOADING_POPUP), true);
+  // The font loads while the panel shows the popup; every path below requests the redraw that clears it.
+  const auto loadPreviewFont = [this] {
+    if (!sdFontSystem.readerFontReady(renderer)) {
+      UITheme::drawDeferredPopup(renderer, tr(STR_LOADING_POPUP), true);
+    }
+    sdFontSystem.ensureLoaded(renderer);
+  };
   const uint8_t previousFamily = SETTINGS.fontFamily;
   char previousSdFamily[sizeof(SETTINGS.sdFontFamilyName)];
   std::memcpy(previousSdFamily, SETTINGS.sdFontFamilyName, sizeof(previousSdFamily));
@@ -135,14 +141,14 @@ void FontSelectionActivity::activateSelected() {
   if (font.isBuiltin) {
     SETTINGS.fontFamily = font.settingIndex;
     SETTINGS.sdFontFamilyName[0] = '\0';
-    sdFontSystem.ensureLoaded(renderer);
+    loadPreviewFont();
   } else if (registry_) {
     const int sdIdx = font.settingIndex - CrossPointSettings::BUILTIN_FONT_COUNT;
     const auto& families = registry_->getFamilies();
     if (sdIdx < static_cast<int>(families.size())) {
       strncpy(SETTINGS.sdFontFamilyName, families[sdIdx].name.c_str(), sizeof(SETTINGS.sdFontFamilyName) - 1);
       SETTINGS.sdFontFamilyName[sizeof(SETTINGS.sdFontFamilyName) - 1] = '\0';
-      sdFontSystem.ensureLoaded(renderer);
+      loadPreviewFont();
       const bool integrityWarning = sdFontSystem.lastLoadHadIntegrityWarning();
       if (sdFontSystem.resolveFontId(SETTINGS.sdFontFamilyName, SETTINGS.readerFontPointSize) == 0) {
         LOG_ERR("FONT", "Cannot preview SD font: %s", SETTINGS.sdFontFamilyName);

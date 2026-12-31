@@ -2601,7 +2601,7 @@ static void removePartialUpload(CrossPointWebServer::UploadState& state) {
 
 static bool flushUploadBuffer(CrossPointWebServer::UploadState& state) {
   if (state.bufferPos > 0 && state.file) {
-    const size_t written = state.file.write(state.buffer.data(), state.bufferPos);
+    const size_t written = state.file.write(state.buffer.get(), state.bufferPos);
 
     if (written != state.bufferPos) {
       LOG_DBG("WEB", "[UPLOAD] Buffer flush failed: expected %d, wrote %d", state.bufferPos, written);
@@ -2691,6 +2691,14 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
       return;
     }
 
+    if (!state.buffer) state.buffer = makeDefaultByteBufferNoThrow(UploadState::UPLOAD_BUFFER_SIZE);
+    if (!state.buffer) {
+      state.errorStatus = 500;
+      state.error = "Out of memory";
+      LOG_ERR("WEB", "[UPLOAD] OOM: %u byte write buffer", static_cast<unsigned>(UploadState::UPLOAD_BUFFER_SIZE));
+      return;
+    }
+
     const String part = filePath + ".part";
     state.resumable = server->hasArg("offset");
     const size_t offset = state.resumable ? strtoul(server->arg("offset").c_str(), nullptr, 10) : 0;
@@ -2728,7 +2736,7 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
         const size_t space = UploadState::UPLOAD_BUFFER_SIZE - state.bufferPos;
         const size_t toCopy = (remaining < space) ? remaining : space;
 
-        memcpy(state.buffer.data() + state.bufferPos, data, toCopy);
+        memcpy(state.buffer.get() + state.bufferPos, data, toCopy);
         state.bufferPos += toCopy;
         data += toCopy;
         remaining -= toCopy;
@@ -4278,6 +4286,12 @@ void CrossPointWebServer::handleFontUploadData() {
       fontUpload.valid = false;
       fontUpload.bytesWritten = 0;
       fontUpload.bufferPos = 0;
+      if (!fontUpload.buffer) fontUpload.buffer = makeDefaultByteBufferNoThrow(FontUploadState::BUFFER_SIZE);
+      fontUpload.outOfMemory = !fontUpload.buffer;
+      if (fontUpload.outOfMemory) {
+        LOG_ERR("WEB", "OOM: %u byte font upload buffer", static_cast<unsigned>(FontUploadState::BUFFER_SIZE));
+        break;
+      }
 
       if (!FontInstaller::isValidFamilyName(family.c_str())) {
         LOG_ERR("WEB", "Invalid font family name: %s", family.c_str());
@@ -4340,13 +4354,13 @@ void CrossPointWebServer::handleFontUploadData() {
       while (remaining > 0) {
         size_t space = FontUploadState::BUFFER_SIZE - fontUpload.bufferPos;
         size_t chunk = (remaining < space) ? remaining : space;
-        memcpy(fontUpload.buffer.data() + fontUpload.bufferPos, src, chunk);
+        memcpy(fontUpload.buffer.get() + fontUpload.bufferPos, src, chunk);
         fontUpload.bufferPos += chunk;
         src += chunk;
         remaining -= chunk;
 
         if (fontUpload.bufferPos >= FontUploadState::BUFFER_SIZE) {
-          if (fontUpload.file.write(fontUpload.buffer.data(), fontUpload.bufferPos) != fontUpload.bufferPos) {
+          if (fontUpload.file.write(fontUpload.buffer.get(), fontUpload.bufferPos) != fontUpload.bufferPos) {
             LOG_ERR("WEB", "Font upload SD write failed");
             fontUpload.valid = false;  // END removes the partial file
             break;
@@ -4361,8 +4375,7 @@ void CrossPointWebServer::handleFontUploadData() {
     case UPLOAD_FILE_END: {
       // Flush remaining buffer
       if (fontUpload.valid && fontUpload.bufferPos > 0) {
-        fontUpload.valid =
-            fontUpload.file.write(fontUpload.buffer.data(), fontUpload.bufferPos) == fontUpload.bufferPos;
+        fontUpload.valid = fontUpload.file.write(fontUpload.buffer.get(), fontUpload.bufferPos) == fontUpload.bufferPos;
         fontUpload.bytesWritten += fontUpload.bufferPos;
         fontUpload.bufferPos = 0;
       }
@@ -4392,6 +4405,8 @@ void CrossPointWebServer::handleFontUpload() {
     LOG_DBG("WEB", "Font upload complete: %s", fontUpload.filePath.c_str());
     fontUpload.valid = false;
     fontUpload.filePath.clear();
+  } else if (fontUpload.outOfMemory) {
+    server->send(500, "application/json", "{\"error\":\"Out of memory\"}");
   } else {
     server->send(400, "application/json", "{\"error\":\"Unsupported or damaged font file\"}");
   }

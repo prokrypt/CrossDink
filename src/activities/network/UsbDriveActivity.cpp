@@ -20,6 +20,7 @@
 #include "fontIds.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/BatteryLog.h"
+#include "util/Dictionary.h"
 #include "util/PluginEvents.h"
 #include "util/StatsStorage.h"
 
@@ -59,6 +60,7 @@ void UsbDriveActivity::onEnter() {
   // Invalidate while FAT is still mounted. USB writes bypass firmware hooks,
   // and endUsbDrive() leaves the filesystem detached until the reboot.
   ImageFolderIndex::invalidate();
+  pluginevents::waitForScan();  // no card reads may be left when the filesystem detaches
   if (!Storage.beginUsbDrive()) {
     LOG_ERR("USB", "Unable to start USB Drive");
     preparing = false;
@@ -89,6 +91,7 @@ void UsbDriveActivity::onExit() {
   }
   Epub::forgetCacheKeys();  // the host may have replaced books
   StatsStorage::forget();   // and stats origin records
+  Dictionary::forgetGlobalDictPath();
 #endif
   filenameFontSystem.resume();
   Activity::onExit();

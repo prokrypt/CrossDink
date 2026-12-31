@@ -55,6 +55,31 @@ class DictionaryLookup : public ::testing::Test {
   }
   DictLocation lookup(const std::string& word) { return Dictionary::locate(Dictionary::cleanWord(word)); }
 };
+TEST_F(DictionaryLookup, GlobalPathIsReadOnceUntilSavedOrForgotten) {
+  Dictionary::clearLookupDictPathOverride();
+  Dictionary::forgetGlobalDictPath();
+  const std::string file = "/.crossdink/dictionary.bin";
+  EXPECT_EQ(Dictionary::readDictPath(), "");  // missing: looked up again next time
+  files[file] = "/a";
+  failRead = true;
+  EXPECT_EQ(Dictionary::readDictPath(), "");  // a read fault is not remembered
+  failRead = false;
+  EXPECT_EQ(Dictionary::readDictPath(), "/a");
+  const size_t read = bytesRead[file];
+  EXPECT_EQ(Dictionary::readDictPath(), "/a");
+  EXPECT_EQ(bytesRead[file], read);
+
+  Dictionary::saveGlobalDictPath("/b");
+  EXPECT_EQ(Dictionary::readDictPath(), "/b");
+  Dictionary::saveGlobalDictPath("");
+  EXPECT_EQ(Dictionary::readDictPath(), "");
+
+  files[file] = "/c";  // written by a transfer
+  EXPECT_EQ(Dictionary::readDictPath(), "");
+  Dictionary::forgetGlobalDictPath();
+  EXPECT_EQ(Dictionary::readDictPath(), "/c");
+  Dictionary::forgetGlobalDictPath();
+}
 TEST_F(DictionaryLookup, ExactPointedWinsAndUnpointedDoesNotChooseAmbiguousPointedEntry) {
   index({"שָׁלוֹם", "שלום", "שֶׁלוֹם"});
   EXPECT_EQ(lookup("שָׁלוֹם").headword, "שָׁלוֹם");

@@ -253,7 +253,8 @@ void ReaderOptionsActivity::openSubmenu(SettingAction action) {
   activeSubmenu = action;
   if (action == SettingAction::ReaderFontOptions) {
     RenderLock lock;
-    GUI.drawPopup(renderer, tr(STR_LOADING_POPUP), true);
+    // Reading the font index takes less time than the popup's own refresh; walking the card may not.
+    if (sdFontSystem.registry().needsRefresh()) UITheme::drawDeferredPopup(renderer, tr(STR_LOADING_POPUP), true);
     rebuildSettingsList();
   }
   setCurrentSettings();

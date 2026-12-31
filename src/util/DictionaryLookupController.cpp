@@ -87,7 +87,8 @@ void DictionaryLookupController::startLookup(const std::string& word, bool recor
     // (e.g. from navigation) may still be mid-refresh, and concurrent framebuffer / SPI
     // access from two tasks crashes the e-ink driver.
     RenderLock lock;
-    GUI.drawPopup(renderer, tr(STR_DICT_LOOKING_UP));  // refreshes the panel itself
+    // Deferred: the lookup below runs under the popup's refresh, not after it.
+    UITheme::drawDeferredPopup(renderer, tr(STR_DICT_LOOKING_UP));
   } else if (!lookupToastEnabled_) {
     owner.requestUpdate();
   }

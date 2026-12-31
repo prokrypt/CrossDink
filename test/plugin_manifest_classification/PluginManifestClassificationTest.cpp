@@ -20,6 +20,14 @@ TEST(PluginManifestClassification, DirectPluginBundlesMayReuseInstalledRoot) {
   EXPECT_FALSE(PluginLocations::shouldReuseInstalledBundleDir("/.crossdink/plugins", ""));
 }
 
+TEST(PluginManifestClassification, OnlyPluginFolderChangesAffectAScan) {
+  for (const char* path : {"/.crossdink/plugins/foo/device.json", "/plugins", "/.PLUGINS/foo",
+                           "/.crosspoint/plugins/foo", "//plugins/foo/.installing", "/.crossdink"})
+    EXPECT_TRUE(PluginLocations::mayAffectScan(path)) << path;
+  for (const char* path : {"/", "", "/book.epub", "/.crossdink/settings.json", "/plug/ins.txt"})
+    EXPECT_FALSE(PluginLocations::mayAffectScan(path)) << path;
+}
+
 TEST(PluginManifestClassification, BrowseUrlIsCatalog) {
   EXPECT_EQ(PluginLocations::classifyDeviceManifest(true, false), PluginLocations::DeviceKind::Catalog);
   EXPECT_EQ(PluginLocations::classifyDeviceManifest(true, true), PluginLocations::DeviceKind::Catalog);

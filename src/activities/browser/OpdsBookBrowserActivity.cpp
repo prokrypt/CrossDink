@@ -199,7 +199,6 @@ void OpdsBookBrowserActivity::onEnter() {
     requestUpdate();
     return;
   }
-  loadLibraryKeys();
 
   if (psramHeapAvailable()) {
     // The server list may have prefetched this server's root page already.
@@ -404,6 +403,8 @@ void OpdsBookBrowserActivity::loop() {
   }
 
   if (state == BrowserState::BROWSING) {
+    // The first list was folders: read the index under its refresh, before a book list needs it.
+    if (listDrawn && !libraryKeysLoaded) loadLibraryKeys();
     if (!streaming()) keepWindowAroundView();
     // Queued feed downloads start only from the browsing list; a network
     // fetch (the streamed page included) or a book download pauses them.
@@ -742,6 +743,8 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   } else {
     shownDownloadFrame.valid = false;
   }
+  // Before the display call, which blocks through the waveform when the refresh cannot be deferred.
+  if (state == BrowserState::BROWSING) listDrawn = true;
   renderer.displayBuffer(screenTransitionRefresh.modeFor(static_cast<uint8_t>(state)));
 }
 
@@ -1356,6 +1359,7 @@ void OpdsBookBrowserActivity::markBooksOnSd(const size_t from, size_t to) {
   size_t wanted = 0;
   for (size_t i = from; i < to; ++i) {
     if (entries[i].type != OpdsEntryType::BOOK) continue;
+    if (!libraryKeysLoaded) loadLibraryKeys();
     const std::string path = bookDownloadPath(entries[i], server.filenameFormat, folder);
     names[i].assign(path, path.rfind('/') + 1, std::string::npos);
     // Library index first: the same file name in any folder.
@@ -1388,11 +1392,13 @@ void OpdsBookBrowserActivity::markBooksOnSd(const size_t from, size_t to) {
           millis() - startMs);
 }
 
-// One pass over the Library index on entry (2000 books: 256 KB of records plus
-// names, read from a PSRAM copy) into 8 bytes per book, so marking a page costs
-// no I/O. The index can lag the card until the Library next rebuilds it, which
-// is why the download-folder scan stays.
+// One pass over the Library index (2000 books: 256 KB of records plus names,
+// read from a PSRAM copy) into 8 bytes per book, so marking a page costs no
+// I/O. Runs at the first book row, or under the first list's refresh. The
+// index can lag the card until the Library next rebuilds it, which is why the
+// download-folder scan stays.
 void OpdsBookBrowserActivity::loadLibraryKeys() {
+  libraryKeysLoaded = true;  // no index is an answer too: one try per visit
   libraryKeys.clear();
   library::LibraryIndexFile index;
   if (!index.open(library::libraryIndexPath())) return;  // no index yet: folder scan only

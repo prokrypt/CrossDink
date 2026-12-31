@@ -115,6 +115,9 @@ class Dictionary {
   // Writes folderPath to /.crossdink/dictionary.bin (global setting).
   // Pass empty string to clear the global dictionary.
   static void saveGlobalDictPath(const char* folderPath);
+  // The global path is kept in RAM after the first read. Call when anything else
+  // may have written the file (transfers, USB Drive). Any task.
+  static void forgetGlobalDictPath();
 
   // Returns true when /.crossdink/dictionary.bin exists, even if it is empty
   // because the user explicitly selected "None".

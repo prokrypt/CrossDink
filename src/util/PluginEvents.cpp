@@ -34,6 +34,7 @@ static uint32_t esp_random() { return std::random_device{}(); }
 #include "PluginHttp.h"
 #include "PluginLocations.h"
 #include "WifiCredentialStore.h"
+#include "WorkerTask.h"
 #include "components/UITheme.h"
 #include "network/ProtectedPaths.h"
 
@@ -73,6 +74,9 @@ std::mutex outboxMutex;
 // query during a boot-tail scan then waits on the lock instead of scanning again.
 // The scan costs ~350 ms of SD work (5 plugins), so sleep reuses the table.
 std::atomic<bool> scanned{false};
+// A plugin's files changed since the last scan started.
+std::atomic<bool> stale{false};
+WorkerTask scanTask;
 
 uint8_t eventBit(const pluginevents::Event e) { return static_cast<uint8_t>(1u << static_cast<uint8_t>(e)); }
 
@@ -157,6 +161,7 @@ namespace pluginevents {
 
 void refreshSubscriptions() {
   std::lock_guard<std::mutex> guard(outboxMutex);
+  stale = false;  // before the scan: a write during it marks the table again
   rebuildSubscriptions(PluginLocations::scanPlugins());
 }
 
@@ -164,6 +169,19 @@ void refreshSubscriptions(const std::vector<PluginLocations::Entry>& entries) {
   std::lock_guard<std::mutex> guard(outboxMutex);
   rebuildSubscriptions(entries);
 }
+
+void invalidateForPath(const char* path) {
+  if (PluginLocations::mayAffectScan(path)) stale = true;
+}
+
+void refreshIfStale() {
+  if (!SETTINGS.pluginsEnabled) return;
+  scanTask.join();  // a write during it left the table stale again
+  if (scanned && !stale) return;
+  if (!scanTask.start([](void*) { refreshSubscriptions(); }, nullptr, 4096, "PlugScan")) refreshSubscriptions();
+}
+
+void waitForScan() { scanTask.join(); }
 
 bool anySubscriber(const Event e) {
   if (!SETTINGS.pluginsEnabled) return false;
@@ -582,11 +600,14 @@ void drain(GfxRenderer* renderer, size_t maxEvents) { drainQueued(renderer, maxE
 
 void pollOnline() {
   static uint32_t last = 0;
-  if (!SETTINGS.pluginsEnabled || WiFi.status() != WL_CONNECTED || millis() - last < 30000) return;
+  if (!SETTINGS.pluginsEnabled || WiFi.status() != WL_CONNECTED || millis() - last < 30000 || scanTask.running()) {
+    return;
+  }
   last = millis();
   trustedtime::startSync();
-  refreshSubscriptions();
-  drain(nullptr, 1);
+  // Deliver first: a scan holds the lock drain() needs, and frequent plugin writes must not starve it.
+  if (scanned) drain(nullptr, 1);
+  refreshIfStale();
 }
 void queueSleep(const char* book, int progress) {
   // The table from boot or the last plugin change is current: no rescan here.

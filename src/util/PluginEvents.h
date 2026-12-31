@@ -65,8 +65,18 @@ struct Var {
 // static subscription table. Not cheap (~350 ms of SD work with 5 plugins):
 // boot calls it after the first frame, the queries below build it on first
 // use, and callers refresh it whenever plugins may have changed (plugin list
-// opened, web-server or USB Drive session ended). Sleep reuses the table.
+// opened, bundle installed, USB Drive session ended). Sleep reuses the table.
 void refreshSubscriptions();
+
+// Files written or deleted by any transfer (via SdCardFontSystem::markRegistryDirtyForPath)
+// mark the table stale when they may belong to a plugin. Any task.
+void invalidateForPath(const char* path);
+// Rescans on the worker core when the table is stale or was never built; the
+// queries below keep answering from the old table until the scan starts.
+// Main loop only.
+void refreshIfStale();
+// Ends a worker scan before the card leaves the firmware's hands.
+void waitForScan();
 
 // Reuse a scan already made by the caller instead of walking the plugin roots again.
 void refreshSubscriptions(const std::vector<PluginLocations::Entry>& entries);
