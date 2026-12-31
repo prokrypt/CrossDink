@@ -1208,15 +1208,20 @@ void HomeActivity::onFrontlightPanelOpened() {
 
 void HomeActivity::reloadGlobalStats() {
   globalStats = GlobalReadingStats::load();
-  showAllDevicesStats = GlobalReadingStats::hasSyncedStats();
+  syncedStatsPresent.reset();
   allDevicesStatsLoaded = false;
   // The menu reads the synced totals only when this device has none; otherwise Stats loads them when opened.
-  if (showAllDevicesStats && !hasAnyGlobalStats(globalStats)) ensureAllDevicesStats();
+  if (!hasAnyGlobalStats(globalStats) && showAllDevicesStats()) ensureAllDevicesStats();
+}
+
+bool HomeActivity::showAllDevicesStats() {
+  if (!syncedStatsPresent) syncedStatsPresent = GlobalReadingStats::hasSyncedStats();
+  return *syncedStatsPresent;
 }
 
 const GlobalReadingStats& HomeActivity::ensureAllDevicesStats() {
   if (!std::exchange(allDevicesStatsLoaded, true)) {
-    allDevicesGlobalStats = showAllDevicesStats ? GlobalReadingStats::loadAggregated(globalStats) : globalStats;
+    allDevicesGlobalStats = showAllDevicesStats() ? GlobalReadingStats::loadAggregated(globalStats) : globalStats;
   }
   return allDevicesGlobalStats;
 }
@@ -1303,7 +1308,7 @@ void HomeActivity::updateHighlightedBookContext() {
 
   hasReadingStats =
       SETTINGS.shouldTrackReadingStats() && (hasAnyBookStats(currentBookStats) || hasAnyGlobalStats(globalStats) ||
-                                             (showAllDevicesStats && hasAnyGlobalStats(allDevicesGlobalStats)));
+                                             (showAllDevicesStats() && hasAnyGlobalStats(allDevicesGlobalStats)));
 }
 
 void HomeActivity::onExit() {
@@ -1739,6 +1744,8 @@ void HomeActivity::showBookActionMenu(const size_t index) {
 #endif
 
 void HomeActivity::loop() {
+  // One card lookup for the Stats screen, once Home is on its way to the panel.
+  if (firstRenderDone && !syncedStatsPresent) showAllDevicesStats();
   {
     // Home's boot renders read covers, stats and carousel frames from the card;
     // a walk running alongside halves that bandwidth and stalls the loop.
@@ -3013,7 +3020,7 @@ void HomeActivity::onReadingStatsOpen() {
   const BookReadingStats displayBookStats = showBookStats ? currentBookStats : BookReadingStats{};
   const float progress = showBookStats ? currentBookProgressPercent : -1.0f;
   auto statsActivity =
-      showAllDevicesStats
+      showAllDevicesStats()
           ? std::make_unique<BookStatsActivity>(renderer, mappedInput, bookTitle, cachePath, displayBookStats, progress,
                                                 false, 0, globalStats, ensureAllDevicesStats(), true)
           : std::make_unique<BookStatsActivity>(renderer, mappedInput, bookTitle, cachePath, displayBookStats, progress,

@@ -228,12 +228,13 @@ bool ClippingStore::loadForBook(const std::string& filePath, const std::string& 
   deletedIds.clear();
   storeFilePath = storeFilePathForBook(filePath, bookType);
   const std::string backup = storeFilePath + ".bak";
-  if (!Storage.exists(storeFilePath.c_str()) && Storage.exists(backup.c_str()) &&
-      !Storage.rename(backup.c_str(), storeFilePath.c_str())) {
+  const bool hasFile = Storage.exists(storeFilePath.c_str());
+  const bool hasBackup = !hasFile && Storage.exists(backup.c_str());
+  if (hasBackup && !Storage.rename(backup.c_str(), storeFilePath.c_str())) {
     LOG_ERR("CLIP", "Failed to recover clipping backup: %s", backup.c_str());
     return false;
   }
-  loaded = !Storage.exists(storeFilePath.c_str()) || readFromFile();
+  loaded = (!hasFile && !hasBackup) || readFromFile();
   if (!loaded) clippings.release();
   return loaded;
 }

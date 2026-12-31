@@ -102,7 +102,7 @@ class HomeActivity final : public Activity {
   BookReadingStats currentBookStats;
   GlobalReadingStats globalStats;
   GlobalReadingStats allDevicesGlobalStats;  // Valid only after ensureAllDevicesStats().
-  bool showAllDevicesStats = false;
+  std::optional<bool> syncedStatsPresent;    // Read through showAllDevicesStats().
   bool allDevicesStatsLoaded = false;
 
   // Per-book stats and progress cached at onEnter() to avoid SD reads during navigation.
@@ -210,6 +210,7 @@ class HomeActivity final : public Activity {
   void joinCoverWorker(bool cancel);
   void applyCoverJobs();
   void reloadGlobalStats();
+  bool showAllDevicesStats();
   const GlobalReadingStats& ensureAllDevicesStats();
 
   // Background Library indexing starts once Home's own boot work (first frames,

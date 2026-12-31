@@ -1801,13 +1801,13 @@ bool CssParser::lookupRule(std::string_view selector, CssStyle& outStyle) const 
 bool CssParser::hasCache() const { return Storage.exists((cachePath + rulesCache).c_str()); }
 
 CssParser::CacheStatus CssParser::inspectCache() const {
-  if (cachePath.empty() || !hasCache()) {
+  if (cachePath.empty()) {
     return CacheStatus::Missing;
   }
 
   FsFile file;
-  if (!Storage.openFileForRead("CSS", cachePath + rulesCache, file)) {
-    return CacheStatus::ReadError;
+  if (!Storage.openFileForReadIfPresent("CSS", cachePath + rulesCache, file)) {
+    return hasCache() ? CacheStatus::ReadError : CacheStatus::Missing;
   }
   struct FileGuard {
     FsFile& file;

@@ -43,12 +43,8 @@ inline progress_record::Slot readProgressSlot(const char* moduleName, const std:
   if (const int held = HeldWrites::heldFile(path.c_str(), data, sizeof(data)); held >= 0) {
     return progress_record::decode(data, static_cast<size_t>(held));
   }
-  if (!Storage.exists(path.c_str())) {
-    return slot;
-  }
-
   FsFile f;
-  if (!Storage.openFileForRead(moduleName, path, f)) {
+  if (!Storage.openFileForReadIfPresent(moduleName, path, f)) {
     return slot;
   }
   const size_t fileSize = f.fileSize();
@@ -99,11 +95,14 @@ inline bool hasProgressFile(const std::string& cachePath) {
 // CrossPoint firmware left. Its cache folder name is /.crosspoint/epub_<path
 // hash>_<file size>_<packed FAT modification time>, so only the exact file
 // matches. Read-only; the reader's own saves go to the /.crossdink slots.
-inline bool loadProgressForReader(const Epub& epub, Progress& progress) {
+// unreadable: the book has a saved position that could not be read.
+inline bool loadProgressForReader(const Epub& epub, Progress& progress, bool& unreadable) {
   const std::string& cachePath = epub.getCachePath();
+  unreadable = false;
   if (loadProgressFromCachePath("ERS", cachePath, progress)) return true;
   // A damaged slot is still this book's own: no older position replaces it.
-  if (hasProgressFile(cachePath)) return false;
+  unreadable = hasProgressFile(cachePath);
+  if (unreadable) return false;
 
   FsFile book;
   if (!Storage.openFileForRead("ERS", epub.getPath(), book)) return false;

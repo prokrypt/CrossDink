@@ -41,7 +41,7 @@ class XtcReaderActivity final : public Activity {
   DailyReadingStats::Session dailyReadingSession;
   void startDailyReadingInterval();
   BookReadingStats stats;
-  GlobalReadingStats globalStats;
+  LazyGlobalReadingStats globalStats;  // read once the first page is shown, or on first use
   ReadingSessionDates readingSessionDates;
   ReadingSessionJournal::Session readingSessionJournal;
   int16_t renderedProgressPermille = ReadingSessionJournal::UNKNOWN_PROGRESS;  // last shown page, for sessions

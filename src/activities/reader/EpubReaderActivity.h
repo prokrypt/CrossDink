@@ -345,7 +345,7 @@ class EpubReaderActivity final : public Activity {
   bool bookReaderSettingsSuspendedForGlobalEdit = false;
   ReaderSettingsSnapshot suspendedBookReaderSettings;
   BookReadingStats stats;
-  GlobalReadingStats globalStats;
+  LazyGlobalReadingStats globalStats;  // read once the first page is shown, or on first use
   bool bookStatsEnabled = true;
   bool statsTrackingActive = true;
   bool paceDirty = false;

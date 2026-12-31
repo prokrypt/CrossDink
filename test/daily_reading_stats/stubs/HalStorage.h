@@ -126,6 +126,10 @@ class HalStorage {
     }
     return file;
   }
+  template <typename Path>
+  bool openFileForReadIfPresent(const char* moduleName, const Path& path, HalFile& file) {
+    return openFileForRead(moduleName, path, file);
+  }
   bool openFileForRead(const char*, const std::string& path, HalFile& file) {
     if (faults.failReadPath == path) return false;
     const auto it = files.find(path);

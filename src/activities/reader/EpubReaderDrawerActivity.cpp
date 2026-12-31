@@ -521,7 +521,8 @@ void EpubReaderDrawerActivity::onEnter() {
     }
   }
   paneRows.reserve(7);
-  discoverDictionaries();
+  // Only the Settings tab shows the result; for any other first frame loop() scans once it is sent.
+  if (state.tab == ReaderDrawerTab::Settings || state.pane == ReaderDrawerPane::Dictionary) discoverDictionaries();
   applySharedUiTheme(app, uiTarget);
   app.on(ACTION_ROW, &EpubReaderDrawerActivity::onRowEvent, this);
   app.on(ACTION_TAB, &EpubReaderDrawerActivity::onTabEvent, this);
@@ -548,7 +549,6 @@ void EpubReaderDrawerActivity::onExit() {
     [[maybe_unused]] const auto heap = MemoryBudget::snapshot();
     LOG_DBG("ERDM", "Button preview released: free=%lu maxAlloc=%lu", heap.freeHeap, heap.maxAllocHeap);
   }
-  dictionaryRegistry.clear();
   // The reader remains active beneath this drawer. Keep the small catalog for
   // its resident scalable family so reopening Font Size avoids an SD rescan.
 #if CROSSDINK_SCALABLE_FONTS
@@ -654,6 +654,7 @@ void EpubReaderDrawerActivity::showTtfRenderingOptions(const RowId row) {
 #endif
 
 void EpubReaderDrawerActivity::discoverDictionaries() {
+  dictionariesDiscovered = true;
   dictionaryRegistry.refreshIfDirty();  // marked by the reader's onEnter()
   dictionaryLabels.clear();
   dictionaryPaths.clear();
@@ -1731,6 +1732,8 @@ void EpubReaderDrawerActivity::changeTab(const ReaderDrawerTab tab) {
 #if CROSSDINK_SCALABLE_FONTS
   finishTtfRenderingEdit();
 #endif
+  // A button can get here before the first frame is sent. Before state.tab lets the render task read the result.
+  if (tab == ReaderDrawerTab::Settings && !dictionariesDiscovered) discoverDictionaries();
   state.tab = tab;
   state.pane = ReaderDrawerPane::Root;
   percentKeypadActive = false;
@@ -2876,6 +2879,7 @@ void EpubReaderDrawerActivity::renderPreviewWithAntiAliasing(const int previewFo
 }
 
 void EpubReaderDrawerActivity::loop() {
+  if (!dictionariesDiscovered && firstDrawDoneMs.load() != 0) discoverDictionaries();
   // A swipe begun while the drawer was still drawing must not close it (the reader would then
   // take the release and reopen it): ignore every contact that began before the first frame,
   // except a repeat of the opening swipe (double swipe), which goes Home. A swipe is only known

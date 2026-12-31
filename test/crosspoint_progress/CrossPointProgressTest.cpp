@@ -10,6 +10,7 @@ class CrossPointProgressTest : public testing::Test {
  protected:
   Epub epub;
   EpubReaderUtils::Progress loaded;
+  bool unreadable = false;
   const std::string nativePath = epub.getCachePath() + "/progress.bin";
 
   void SetUp() override {
@@ -29,7 +30,7 @@ class CrossPointProgressTest : public testing::Test {
            std::to_string(size) + "_" + std::to_string(modified) + "/progress.bin";
   }
 
-  bool load() { return EpubReaderUtils::loadProgressForReader(epub, loaded); }
+  bool load() { return EpubReaderUtils::loadProgressForReader(epub, loaded, unreadable); }
 };
 
 TEST_F(CrossPointProgressTest, ResumesTheExactFileThenPrefersItsOwnSave) {
@@ -60,6 +61,10 @@ TEST_F(CrossPointProgressTest, KeepsADamagedOwnSlot) {
   put(source(), {1, 0, 2, 0});
   put(nativePath + ".bak", {255});
   EXPECT_FALSE(load());
+  EXPECT_TRUE(unreadable);
+  Storage.remove((nativePath + ".bak").c_str());
+  EXPECT_TRUE(load());
+  EXPECT_FALSE(unreadable);
 }
 
 TEST_F(CrossPointProgressTest, RejectsBadPositions) {
