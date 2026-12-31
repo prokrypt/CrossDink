@@ -7,6 +7,10 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 ### Added
 - X4 Pro: after a power-on reset, the boot log says whether the power was lost asleep, waking or in use, and whether Power was held.
 
+### Changed
+- Books that use a font from the SD card open faster after the reader wakes from sleep, because the heading sizes are no longer read through in full each time.
+- Waking and starting are faster: the first screen loads while the panel powers up, menu fonts unpack in the background, and files that only exist after an old import, a Quick Resume sleep or an interrupted plugin install are no longer looked up before the first screen.
+
 ## [1.7.0] - 2027-01-01
 
 First CrossDink release, for the Xteink X4 Pro, Xteink X4 Classic and Seeed Studio Sticky. The X4 Classic and Sticky builds are untested on real devices. The changes below are since CrossInk 1.6.0; a reader that already runs a CrossDink 1.6.0 build gets this release with Settings > System > Check for Updates.
