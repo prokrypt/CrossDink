@@ -10,6 +10,11 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 ### Changed
 - Books that use a font from the SD card open faster after the reader wakes from sleep, because the heading sizes are no longer read through in full each time.
 - Waking and starting are faster: the first screen loads while the panel powers up, menu fonts unpack in the background, and files that only exist after an old import, a Quick Resume sleep or an interrupted plugin install are no longer looked up before the first screen.
+- Books, Home and the reader menu open slightly sooner: all-time reading stats, synced stats and the dictionary list are now read from the card just after the first frame instead of before it.
+- Books open slightly sooner, with fewer card reads, a new chapter is laid out while the "Indexing" popup is still being drawn, and pages with already prepared pictures no longer wait for the previous screen refresh.
+
+### Fixed
+- The reader menu's dictionary list no longer comes up empty the second time the menu is opened in a book.
 
 ## [1.7.0] - 2027-01-01
 
