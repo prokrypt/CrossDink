@@ -124,9 +124,11 @@ class OpdsBookBrowserActivity final : public Activity {
   // Sorted folded-basename keys of every book in the Library index, so rows
   // match a file of the same name in any folder. Empty without an index.
   std::vector<uint64_t, PsramPreferAllocator<uint64_t>> libraryKeys;
-  std::array<char, 16> countLabel{};  // scratch for the row provider's count label
-  uint32_t pageCachedAt = 0;          // pageCache->changes() when pageCached was set
-  uint32_t marksPendingMs = 0;        // millis() | 1 when pageCached first changed unshown
+  bool libraryKeysLoaded = false;
+  std::atomic<bool> listDrawn{false};  // set by the render task: a list is on its way to the panel
+  std::array<char, 16> countLabel{};   // scratch for the row provider's count label
+  uint32_t pageCachedAt = 0;           // pageCache->changes() when pageCached was set
+  uint32_t marksPendingMs = 0;         // millis() | 1 when pageCached first changed unshown
   int selectorIndex = 0;
   std::string errorMessage;
   std::string statusMessage;

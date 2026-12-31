@@ -20,6 +20,7 @@
 #include "clippings/ClippingIdentity.h"
 #include "clippings/ClippingPreview.h"
 #include "sync/SyncFiles.h"
+#include "util/AnyFileIn.h"
 
 namespace {
 constexpr uint8_t LEGACY_VERSION = 1;
@@ -940,10 +941,7 @@ bool ClippingStore::writeToFile(const Rewrite& rewrite) {
   return true;
 }
 
-bool ClippingStore::hasAnyClippings() {
-  if (!Storage.exists(CLIPPINGS_DIR)) return false;
-  return !Storage.listFiles(CLIPPINGS_DIR, 1).empty();
-}
+bool ClippingStore::hasAnyClippings() { return anyFileIn("CLIP", CLIPPINGS_DIR); }
 
 bool ClippingStore::getAllClippedBooks(std::vector<ClippedBookEntry>& out) {
   if (!Storage.exists(CLIPPINGS_DIR)) return true;

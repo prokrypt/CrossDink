@@ -3107,7 +3107,7 @@ void EpubReaderActivity::openReaderMenu() {
 
 void EpubReaderActivity::showBuildPopup() {
   if (!buildPopupPending || !renderer.hasFrameBuffer()) return;
-  openingFeedback.showIndexing(renderer);                      // drawPopup() already refreshes with a FAST waveform
+  openingFeedback.showIndexing(renderer);
   if (!renderer.fastTracksPanel()) pagesUntilFullRefresh = 1;  // see showIndexingPopup
   buildPopupPending = false;
 }
@@ -7367,7 +7367,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   };
 
   const auto showIndexingPopup = [this]() {
-    // showIndexing's drawPopup() refreshes the panel itself; a second refresh of the same frame cost ~0.55-0.7 s.
+    // showIndexing() refreshes the panel itself; a second refresh of the same frame cost ~0.55-0.7 s.
     openingFeedback.showIndexing(renderer);
     // The popup is a Fast frame too: where Fast tracks the panel, the chapter's
     // first page needs no cleanup flash.

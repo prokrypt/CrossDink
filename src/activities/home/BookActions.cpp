@@ -238,19 +238,23 @@ bool isBookCompleted(const std::string& fullPath) {
 
 bool isListedBookCompleted(const std::string& fullPath) {
   std::string cachePath;
+  bool found;
   if (FsHelpers::hasEpubExtension(fullPath)) {
     cachePath = Epub::cachePathForFilePath(fullPath, "/.crossdink");
+    found = Storage.exists(cachePath.c_str());
     // Not opened since /.crossdink: read the path-keyed /.crosspoint stats
     // instead of copying that cache in the way opening the book does.
-    if (!Storage.exists(cachePath.c_str())) {
+    if (!found) {
       cachePath = "/.crosspoint/epub_" + std::to_string(ZipFile::fnvHash64(fullPath.c_str(), fullPath.size()));
+      found = Storage.exists(cachePath.c_str());
     }
   } else if (FsHelpers::hasXtcExtension(fullPath)) {
     cachePath = Xtc(fullPath, "/.crossdink").getCachePath();
+    found = Storage.exists(cachePath.c_str());
   } else {
     return false;
   }
-  return Storage.exists(cachePath.c_str()) && BookReadingStats::load(cachePath).isCompleted;
+  return found && BookReadingStats::load(cachePath).isCompleted;
 }
 
 bool isBookStatsTrackingEnabled(const std::string& fullPath) {

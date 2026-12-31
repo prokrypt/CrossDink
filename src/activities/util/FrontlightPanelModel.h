@@ -7,6 +7,8 @@
 #include "util/ReaderTimeLeftLabels.h"
 
 class Activity;
+class GfxRenderer;
+class MappedInputManager;
 
 enum class FrontlightPanelAction : uint8_t {
   None = 0,
@@ -75,6 +77,9 @@ struct FrontlightPanelContext {
   std::string bookTitle;
   std::string bookPath;
   FrontlightPanelBookDetails bookDetails;
+  // Built with buildReadingStats after the drawer's first frame, or by an earlier tap on Stats.
   std::unique_ptr<Activity> readingStatsActivity;
+  std::unique_ptr<Activity> (*buildReadingStats)(const FrontlightPanelContext&, GfxRenderer&,
+                                                 MappedInputManager&) = nullptr;
   FrontlightDrawerState drawerState{};
 };

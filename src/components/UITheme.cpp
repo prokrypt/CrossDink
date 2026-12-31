@@ -97,6 +97,12 @@ UITheme::UITheme() : currentMetrics(&LyraMetrics::values), currentTheme(std::mak
   // main.cpp reloads the saved theme after setup.
 }
 
+void UITheme::drawDeferredPopup(GfxRenderer& renderer, const char* message, const bool preserveBackdrop) {
+  renderer.setDeferFastRefresh(true);
+  GUI.drawPopup(renderer, message, preserveBackdrop);
+  renderer.setDeferFastRefresh(false);
+}
+
 void UITheme::reload(const bool reloadThemePack) {
   ThemePack::sync(reloadThemePack);  // an active pack sets SETTINGS.uiTheme to its base
   auto themeType = static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme);

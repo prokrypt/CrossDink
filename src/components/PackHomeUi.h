@@ -54,7 +54,8 @@ class PackHomeUi final : public UiAppHost<kUiLargeInteractions, kUiLargeHandlers
   PackHomeUi(GfxRenderer& renderer, const Layout& layout, int16_t top = -1);
   void begin(const std::vector<RecentBook>& books, Available available);
   bool shows(ThemePackHome::Stat stat) const;
-  bool showsCard(int book) const;  // a single-style covers block shows it, with its %
+  bool mayOpen(ThemePackHome::Action action) const;  // the layout has the entry, or a user page that may
+  bool showsCard(int book) const;                    // a single-style covers block shows it, with its %
   int stopCount() const { return stopTotal; }
   void select(int stop);  // render task: Home keeps the stop in its selectorIndex
   int stopForBook(int book) const;

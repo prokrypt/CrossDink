@@ -67,13 +67,18 @@ void restartMdns(const char* hostname, const char* tag) {
 
 }  // namespace
 
-void CrossPointWebServerActivity::releaseFontsForNetwork() {
-  // Build or refresh the compact on-disk font index before Wi-Fi starts. The
-  // C3 has substantially more contiguous heap here than while serving HTTP.
+void CrossPointWebServerActivity::releaseFontsForNetwork(const NetworkMode mode) {
+  // Build or refresh the compact on-disk font index before Wi-Fi starts, for the
+  // web Fonts and Settings pages. The other modes serve neither; with a card font
+  // selected they still walk the card here, so the next book open does not.
   // The in-place relaunch after the mode picker follows a scan made moments
   // ago on the previous entry, so it skips a second one.
   constexpr uint32_t REGISTRY_FRESH_MS = 30000;
-  if (!networkBootReady || !sdFontSystem.registryRefreshedWithin(REGISTRY_FRESH_MS)) {
+  const bool servesFontPages =
+      mode == NetworkMode::JOIN_NETWORK || mode == NetworkMode::CREATE_HOTSPOT || mode == NetworkMode::CONNECT_CALIBRE;
+  // USB Drive ends in a restart, which reads the catalog again anyway.
+  const bool needsIndex = servesFontPages || (mode != NetworkMode::USB_DRIVE && SETTINGS.sdFontFamilyName[0] != '\0');
+  if (needsIndex && (!networkBootReady || !sdFontSystem.registryRefreshedWithin(REGISTRY_FRESH_MS))) {
     sdFontSystem.ensureRegistry();
   }
   sdFontSystem.releaseForNetwork(renderer);
@@ -91,7 +96,7 @@ void CrossPointWebServerActivity::onEnter() {
   enteredUiScale = SETTINGS.uiScale;
   // With the mode picker up, the font work waits for the pick so the picker
   // paints at once (it cost ~145 ms before the first frame).
-  if (hasInitialNetworkMode) releaseFontsForNetwork();
+  if (hasInitialNetworkMode) releaseFontsForNetwork(initialNetworkMode);
 
   LOG_DBG("WEBACT", "Free heap at onEnter: %" PRId32 " bytes", ESP.getFreeHeap());
 
@@ -120,7 +125,6 @@ void CrossPointWebServerActivity::onEnter() {
 }
 
 void CrossPointWebServerActivity::onExit() {
-  pluginevents::refreshSubscriptions();
   // Only lifts the suspension; the parent reloads the font when it redraws.
   filenameFontSystem.resume();
   BatteryLog::event("xfer_end", "file-transfer");
@@ -164,6 +168,8 @@ void CrossPointWebServerActivity::onExit() {
       silentRestartToReader();
     }
   }
+  // After the server and any restart: only if a transfer touched a plugin, and off the input loop.
+  pluginevents::refreshIfStale();
 
   LOG_DBG("WEBACT", "Free heap at onExit end: %" PRId32 " bytes", ESP.getFreeHeap());
 }
@@ -171,7 +177,7 @@ void CrossPointWebServerActivity::onExit() {
 void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) {
   if (!hasInitialNetworkMode) {
     RenderLock lock;  // the picker may still be drawing with the SD font being released
-    releaseFontsForNetwork();
+    releaseFontsForNetwork(mode);
   }
 #if CROSSDINK_GOODIES
   // Port 80 and the radio pass to this screen's own server. A rejoin may have

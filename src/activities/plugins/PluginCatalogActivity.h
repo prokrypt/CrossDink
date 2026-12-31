@@ -145,6 +145,9 @@ class PluginCatalogActivity final : public CatalogActivity {
   size_t itemCount = 0;
   bool allocateItems(size_t capacity);
   void clearItems();
+  bool pluginListCurrent = false;  // installedPlugins matches the card
+  uint8_t listedPluginsEnabled = 0;
+  Language listedLanguage{};
   bool pluginHubAvailable = false;
   bool showPluginHubInstallRow = false;
   bool ignoreHubInstallerBackRelease = false;
@@ -175,7 +178,9 @@ class PluginCatalogActivity final : public CatalogActivity {
   // overlay in drawFooter() after the app has painted.
   freeink::ui::Rect authQrRect{};
 
-  void enterPluginPicker();
+  void readInstalledPlugins();
+  // reread false: keep installedPlugins if nothing that changes it ran since it was read.
+  void enterPluginPicker(bool reread = true);
   void enterCatalog();
   void exitCatalog();
   // Clear items, paging, list and search state, and the row buffer.

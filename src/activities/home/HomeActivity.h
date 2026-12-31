@@ -115,6 +115,7 @@ class HomeActivity final : public Activity {
   bool carouselFramesReady = false;
   bool carouselFramesInverted = false;
   bool carouselWarmupPending = false;
+  bool frontlightPanelCovered = false;  // Stats or Settings ran inside the light drawer.
   ScreenInsets insetsBeforeFrontlightPanel;
   uint8_t themeBeforeFrontlightPanel = 0;
   uint8_t scaleBeforeFrontlightPanel = 0;
@@ -249,6 +250,7 @@ class HomeActivity final : public Activity {
   std::string getCurrentBookTitle() const override;
   std::unique_ptr<Activity> createFrontlightReadingStatsActivity() override;
   void onFrontlightPanelOpened() override;
+  void onFrontlightPanelCovered() override { frontlightPanelCovered = true; }
   void onFrontlightPanelClosed() override;
   bool handleFrontlightPanelResult(const FrontlightPanelResult& result) override;
   void onUserInput() override;

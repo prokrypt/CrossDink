@@ -62,12 +62,7 @@ ReaderActivity::EpubOpenResult ReaderActivity::loadEpub(const std::string& path)
     // The popup replaces the restored Quick Resume frame, so the reader must clean it.
     allowFastInitialRefresh = false;
     const uint32_t popupStartMs = millis();
-    openingFeedback.finish();
-    // Deferred: the panel runs the popup's waveform from a baseline copy while
-    // the index builds below; the next display call finishes it.
-    renderer.setDeferFastRefresh(true);
-    GUI.drawPopup(renderer, tr(STR_INDEXING));
-    renderer.setDeferFastRefresh(false);
+    openingFeedback.showIndexing(renderer);  // its waveform runs while the index builds below
     PerfLog::bookOpenStage("popup", millis() - popupStartMs);
   }
   // Keep one settings snapshot for both EPUB preparation and the reader handoff.

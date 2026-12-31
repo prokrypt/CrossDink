@@ -32,6 +32,15 @@ inline bool isPluginRoot(const std::string& dir) {
   return std::any_of(std::begin(ROOTS), std::end(ROOTS), [&](const char* root) { return dir == root; });
 }
 
+// Whether a file change at `path` can change what a scan finds: anything with
+// "plugins" in it (every root, whatever its spelling), or the folder above a root.
+inline bool mayAffectScan(const std::string_view path) {
+  static constexpr std::string_view NAME = "plugins";
+  return std::search(path.begin(), path.end(), NAME.begin(), NAME.end(),
+                     [](const char a, const char b) { return (a | 0x20) == b; }) != path.end() ||
+         (path.rfind('/') == 0 && path.substr(0, 7) == "/.cross");
+}
+
 // A bundle targeting one direct child of a plugin root may update an existing
 // same-named plugin in place instead of creating a duplicate in another root.
 // Nested and non-plugin bundle destinations keep their configured behavior.

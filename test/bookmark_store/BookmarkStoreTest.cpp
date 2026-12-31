@@ -102,6 +102,17 @@ void testRemovingAllDeletesBothCopies() {
   assert(!fake::files.count(MAIN) && !fake::files.count(BACKUP));
   assert(load() == 0);
 }
+
+void testHasAnyBookmarksNeedsAFile() {
+  fake::reset();
+  assert(!BookmarkStore::hasAnyBookmarks());  // no folder
+  Storage.mkdir("/.crossdink/bookmarks");
+  assert(!BookmarkStore::hasAnyBookmarks());
+  Storage.mkdir("/.crossdink/bookmarks/a");
+  assert(!BookmarkStore::hasAnyBookmarks());
+  fake::add("/.crossdink/bookmarks/b.bin");
+  assert(BookmarkStore::hasAnyBookmarks());
+}
 }  // namespace
 
 int main() {
@@ -112,5 +123,6 @@ int main() {
   testListReadsTheBackupOfAnEmptyFile();
   testFileWithoutCrcLoads();
   testRemovingAllDeletesBothCopies();
+  testHasAnyBookmarksNeedsAFile();
   puts("BookmarkStore tests passed");
 }

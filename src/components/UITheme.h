@@ -34,6 +34,10 @@ class UITheme {
   static int drawCenteredWrappedTextAtCenter(const GfxRenderer& renderer, Rect screen, int fontId, int y,
                                              const char* text, int maxLines, bool black = true,
                                              EpdFontFamily::Style style = EpdFontFamily::REGULAR, int lineSpacing = 0);
+  // A popup whose waveform runs while the caller works on: the panel refreshes from its own copy, so the
+  // backdrop is back in the framebuffer at once, and the next display call finishes the refresh. Main
+  // loop, holding RenderLock.
+  static void drawDeferredPopup(GfxRenderer& renderer, const char* message, bool preserveBackdrop = false);
   // reloadThemePack re-reads the SD theme pack even when its name did not change.
   void reload(bool reloadThemePack = false);
   void setTheme(CrossPointSettings::UI_THEME type);

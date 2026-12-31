@@ -257,6 +257,9 @@ class HalStorage {
   bool openFileForRead(const char* module, const std::string& path, HalFile& file) {
     return openFileForRead(module, path.c_str(), file);
   }
+  bool openFileForReadIfPresent(const char* module, const char* path, HalFile& file) {
+    return openFileForRead(module, path, file);
+  }
   bool openFileForWrite(const char*, const char* path, HalFile& file) {
     fake::add(path, "");
     file = open(path);

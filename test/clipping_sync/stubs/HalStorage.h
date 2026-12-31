@@ -73,6 +73,8 @@ class FsFile {
   bool writer = false;
 };
 
+using HalFile = FsFile;
+
 class HalStorage {
  public:
   std::map<std::string, std::string> files;
@@ -104,6 +106,9 @@ class HalStorage {
   bool openFileForRead(const char*, const std::string& path, FsFile& file) {
     auto it = files.find(path);
     return it != files.end() && file.attach(&it->second, false);
+  }
+  bool openFileForReadIfPresent(const char* module, const std::string& path, FsFile& file) {
+    return openFileForRead(module, path, file);
   }
   bool openFileForWrite(const char*, const std::string& path, FsFile& file) {
     ++writes;

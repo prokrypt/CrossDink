@@ -168,8 +168,8 @@ std::string getRecentBookCachePath(const RecentBook& book) {
   return "";
 }
 
-BookReadingStats visibleRecentBookStats(const RecentBook& book, BookReadingStats stats) {
-  const std::string cachePath = getRecentBookCachePath(book);
+// The helpers below take the book's getRecentBookCachePath(): resolving it costs card lookups.
+BookReadingStats visibleRecentBookStats(const std::string& cachePath, const BookReadingStats& stats) {
   if (!BookStatsTracking::isEnabled(cachePath)) {
     BookReadingStats paceOnly;
     paceOnly.setAverageForwardPageMillis(stats.averageForwardPageMillis());
@@ -180,17 +180,21 @@ BookReadingStats visibleRecentBookStats(const RecentBook& book, BookReadingStats
   return stats;
 }
 
-BookReadingStats loadRecentBookStats(const RecentBook& book) {
+BookReadingStats loadRecentBookStats(const RecentBook& book, const std::string& cachePath) {
   if (!FsHelpers::hasEpubExtension(book.path) && !FsHelpers::hasXtcExtension(book.path)) {
     return BookReadingStats{};
   }
 
-  return visibleRecentBookStats(book, BookReadingStats::load(getRecentBookCachePath(book)));
+  return visibleRecentBookStats(cachePath, BookReadingStats::load(cachePath));
 }
 
-float loadRecentBookProgress(const RecentBook& book, RecentBookProgress::SyncMark* mark = nullptr) {
-  return FsHelpers::hasEpubExtension(book.path) ? RecentBookProgress::loadCachedEpubPercent(book, mark)
+float loadRecentBookProgress(const RecentBook& book, const std::string& cachePath, RecentBookProgress::SyncMark* mark) {
+  return FsHelpers::hasEpubExtension(book.path) ? RecentBookProgress::loadCachedEpubPercentAt(cachePath, mark)
                                                 : RecentBookProgress::loadPercent(book);
+}
+
+float loadRecentBookProgress(const RecentBook& book, RecentBookProgress::SyncMark* mark) {
+  return loadRecentBookProgress(book, getRecentBookCachePath(book), mark);
 }
 
 RecentBookProgress::SyncBadge homeSyncBadge(const RecentBook& book, const float progress,
@@ -202,8 +206,7 @@ RecentBookProgress::SyncBadge homeSyncBadge(const RecentBook& book, const float 
   return RecentBookProgress::syncBadge(Epub::cachePathForFilePath(book.path, "/.crossdink"), progress, mark);
 }
 
-std::string loadEpubHighlightedChapterTitle(const RecentBook& book, const float bookProgress) {
-  const std::string cachePath = getRecentBookCachePath(book);
+std::string loadEpubHighlightedChapterTitle(const std::string& cachePath, const float bookProgress) {
   std::string title;
   if (RecentBookProgress::rememberedChapterTitle(cachePath, bookProgress, title)) return title;
   EpubReaderUtils::Progress progress;
@@ -746,8 +749,9 @@ void HomeActivity::loadAllBookStats() {
   const auto start = millis();
   const int count = std::min(static_cast<int>(recentBooks.size()), kMaxCachedBooks);
   for (int i = 0; i < count; ++i) {
-    cachedBookStats[i] = loadRecentBookStats(recentBooks[i]);
-    cachedBookProgress[i] = loadRecentBookProgress(recentBooks[i], &cachedBookSyncMarks[i]);
+    const std::string cachePath = getRecentBookCachePath(recentBooks[i]);
+    cachedBookStats[i] = loadRecentBookStats(recentBooks[i], cachePath);
+    cachedBookProgress[i] = loadRecentBookProgress(recentBooks[i], cachePath, &cachedBookSyncMarks[i]);
   }
   bookStatsCached = true;
   LOG_DBG("HOME", "carousel: cached stats/progress for %d book(s) in %lums", count, millis() - start);
@@ -920,7 +924,8 @@ void HomeActivity::applyCoverJobs() {
   recentsLoading = false;
   recentsLoaded = !std::exchange(coverReloadPending, false);
   if (HomeCoverSlots* slots = coverSlots()) {
-    slots->refreshPaths();
+    // Without jobs every thumb was there when the frame was drawn: keep its snapshots for the next draw.
+    if (anyJobs) slots->refreshPaths();
     return;
   }
 
@@ -958,9 +963,12 @@ void HomeActivity::onEnter() {
   const bool isCarouselTheme = !packHomeUi && static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) ==
                                                   CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
 
-  // Check if any books have bookmarks (directory scan only, no file parsing)
-  hasBookmarks = BookmarkStore::hasAnyBookmarks();
-  hasClippings = ClippingStore::hasAnyClippings();
+  // Check if any books have bookmarks (directory scan only, no file parsing).
+  // Cover Grid has no Saved entry, and a pack Home only when its layout does.
+  if (packHomeUi ? packHomeUi->mayOpen(ThemePackHome::Action::Saved) : !coverGridUi) {
+    hasBookmarks = BookmarkStore::hasAnyBookmarks();
+    hasClippings = ClippingStore::hasAnyClippings();
+  }
 
   selectorIndex = 0;
   lastCarouselBookIndex = 0;
@@ -1049,11 +1057,11 @@ void HomeActivity::onEnter() {
         break;
     }
     // The featured book's badge ignores the selection: keep its % and mark.
-    if (KOREADER_STORE.hasCredentials() && !recentBooks.empty()) {
+    if (!recentBooks.empty() && (gridHasContinueReading || KOREADER_STORE.hasCredentials())) {
       cachedBookProgress[0] = loadRecentBookProgress(recentBooks[0], &cachedBookSyncMarks[0]);
     }
     coverGridUi->begin(recentBooks, hasPlugins, gridHasContinueReading,
-                       gridHasContinueReading ? loadRecentBookProgress(recentBooks.front()) : -1.0f);
+                       gridHasContinueReading ? cachedBookProgress[0] : -1.0f);
   } else if (!packHomeUi && initialMenuItem != HomeMenuItem::NONE) {
     const bool includeContinueReading = metrics.homeContinueReadingInMenu && !recentBooks.empty();
     const auto menuItems =
@@ -1197,6 +1205,7 @@ std::unique_ptr<Activity> HomeActivity::createFrontlightReadingStatsActivity() {
 }
 
 void HomeActivity::onFrontlightPanelOpened() {
+  frontlightPanelCovered = false;
   insetsBeforeFrontlightPanel = renderer.getViewableInsets();
   themeBeforeFrontlightPanel = SETTINGS.uiTheme;
   scaleBeforeFrontlightPanel = SETTINGS.uiScale;
@@ -1207,6 +1216,7 @@ void HomeActivity::onFrontlightPanelOpened() {
 }
 
 void HomeActivity::reloadGlobalStats() {
+  if (coverGridUi) return;  // it draws no stats
   globalStats = GlobalReadingStats::load();
   syncedStatsPresent.reset();
   allDevicesStatsLoaded = false;
@@ -1243,9 +1253,12 @@ void HomeActivity::onFrontlightPanelClosed() {
     }
     LOG_ERR("HOME", "Cannot rebuild Home after layout change");
   }
-  reloadGlobalStats();
-  bookStatsCached = false;
-  updateHighlightedBookContext();
+  // Only the drawer's own screens (Stats, Settings) can change what Home shows.
+  if (frontlightPanelCovered) {
+    reloadGlobalStats();
+    bookStatsCached = false;
+    updateHighlightedBookContext();
+  }
   requestUpdate();
 }
 
@@ -1279,6 +1292,7 @@ bool HomeActivity::handleFrontlightPanelResult(const FrontlightPanelResult& resu
 }
 
 void HomeActivity::updateHighlightedBookContext() {
+  if (coverGridUi) return;  // it draws only the featured book's %, read in onEnter()
   currentBookStats = BookReadingStats{};
   currentBookProgressPercent = -1.0f;
   currentBookSyncMark = {};
@@ -1288,20 +1302,21 @@ void HomeActivity::updateHighlightedBookContext() {
   const bool useCachedStats = idx >= 0 && bookStatsCached && idx < kMaxCachedBooks;
   if (idx >= 0) {
     const RecentBook& book = recentBooks[idx];
+    const std::string cachePath = getRecentBookCachePath(book);
     const bool isEpub = FsHelpers::hasEpubExtension(book.path);
     const bool loadChapterTitle = isDashboardTheme() && !packHomeUi;
     if (useCachedStats) {
-      currentBookStats = visibleRecentBookStats(book, cachedBookStats[idx]);
+      currentBookStats = visibleRecentBookStats(cachePath, cachedBookStats[idx]);
       currentBookProgressPercent = cachedBookProgress[idx];
       currentBookSyncMark = cachedBookSyncMarks[idx];
       if (loadChapterTitle && isEpub) {
-        currentBookChapterTitle = loadEpubHighlightedChapterTitle(book, currentBookProgressPercent);
+        currentBookChapterTitle = loadEpubHighlightedChapterTitle(cachePath, currentBookProgressPercent);
       }
     } else {
-      currentBookStats = loadRecentBookStats(book);
-      currentBookProgressPercent = loadRecentBookProgress(book, &currentBookSyncMark);
+      currentBookStats = loadRecentBookStats(book, cachePath);
+      currentBookProgressPercent = loadRecentBookProgress(book, cachePath, &currentBookSyncMark);
       if (loadChapterTitle && isEpub) {
-        currentBookChapterTitle = loadEpubHighlightedChapterTitle(book, currentBookProgressPercent);
+        currentBookChapterTitle = loadEpubHighlightedChapterTitle(cachePath, currentBookProgressPercent);
       }
     }
   }
@@ -1676,6 +1691,7 @@ void HomeActivity::openBookDialog(std::unique_ptr<Activity>&& child, ActivityRes
       joinCoverWorker(/*cancel=*/true);
       std::vector<CoverJob>().swap(coverWorker.jobs);
       recentsLoading = false;
+      if (HomeCoverSlots* slots = coverSlots()) slots->refreshPaths();  // covers it made before the cancel
       recentsLoaded = false;
     }
     handler(result);
@@ -1745,7 +1761,7 @@ void HomeActivity::showBookActionMenu(const size_t index) {
 
 void HomeActivity::loop() {
   // One card lookup for the Stats screen, once Home is on its way to the panel.
-  if (firstRenderDone && !syncedStatsPresent) showAllDevicesStats();
+  if (firstRenderDone && !syncedStatsPresent && !coverGridUi) showAllDevicesStats();
   {
     // Home's boot renders read covers, stats and carousel frames from the card;
     // a walk running alongside halves that bandwidth and stalls the loop.
@@ -2456,8 +2472,8 @@ void HomeActivity::activateCoverGridSelection() {
 void HomeActivity::beginPackHome() {
   using ThemePackHome::Action;
   PackHomeUi& ui = *packHomeUi;
-  ui.begin(recentBooks, {!recentBooks.empty(), hasBookmarks, hasClippings, OPDS_STORE.hasServers(),
-                         SETTINGS.shouldTrackReadingStats()});
+  ui.begin(recentBooks, {!recentBooks.empty(), hasBookmarks, hasClippings,
+                         ui.mayOpen(Action::Opds) && OPDS_STORE.hasServers(), SETTINGS.shouldTrackReadingStats()});
   // Book cards show their % (the most recent one its KOSync badge): one small read each, here instead of per draw.
   for (int i = 0; i < std::min(static_cast<int>(recentBooks.size()), kMaxCachedBooks); ++i) {
     if (!ui.showsCard(i)) continue;
@@ -2642,6 +2658,29 @@ void HomeActivity::render(RenderLock&&) {
     renderer.displayBuffer(initialRefreshMode);
     initialRefreshMode = HalDisplay::FAST_REFRESH;
   };
+  // Cover Grid and a pack Home. Each cover slot's size is noted before the cover is painted, so the
+  // first frame already shows the right thumbs.
+  const auto finishCoverHome = [&] {
+    HomeCoverSlots& slots = *coverSlots();
+    displayHomeBuffer();
+    if (slots.takeSizesChanged()) {
+      // Later size changes start the snapshots over; the first frame's are current.
+      if (firstRenderDone) slots.refreshPaths();
+      // A running job makes the old sizes; run again once it is done.
+      if (recentsLoading) {
+        coverReloadPending = true;
+      } else {
+        recentsLoaded = false;
+      }
+    }
+    firstRenderDone = true;
+    // The panel already shows this frame: repaint only for newly resolved artwork or a
+    // reload still owed. A started worker repaints when its covers are done.
+    if (!recentsLoaded && !recentsLoading && (loadCoverGridThumbnails() || (!recentsLoaded && !recentsLoading))) {
+      slots.refreshPaths();
+      requestUpdate();
+    }
+  };
 
   if (packHomeUi) {
     PackHomeUi& ui = *packHomeUi;
@@ -2650,38 +2689,14 @@ void HomeActivity::render(RenderLock&&) {
     ui.stats.booksRead = globalStats.completedBooks;
     ui.stats.bookProgress = currentBookProgressPercent;
     ui.stats.bookSeconds = currentBookStats.totalReadingSeconds;
-    const auto drawFrame = [&] {
-      renderer.clearScreen();
-      beginSyncBadge();
-      ui.render();
-      endSyncBadge();
-      const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_READ), tr(STR_SELECT), tr(STR_DIR_UP),
-                                                tr(STR_DIR_DOWN));
-      GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-    };
-    drawFrame();
-    bool sizesChanged = ui.covers().takeSizesChanged();
-    // The first frame learns the cover slot sizes: draw it again in RAM, not with a second panel refresh.
-    if (sizesChanged && !firstRenderDone) drawFrame();
-    sizesChanged = ui.covers().takeSizesChanged() || sizesChanged;
-    displayHomeBuffer();
-    firstRenderDone = true;
-
-    if (sizesChanged) {
-      // A running job makes the old sizes; run again once it is done.
-      if (recentsLoading) {
-        coverReloadPending = true;
-      } else {
-        recentsLoaded = false;
-      }
-    }
-    if (!recentsLoaded && !recentsLoading) {
-      // Repaint only for newly resolved artwork or a reload still owed; a started worker repaints when done.
-      if (loadCoverGridThumbnails() || (!recentsLoaded && !recentsLoading)) {
-        ui.covers().refreshPaths();
-        requestUpdate();
-      }
-    }
+    renderer.clearScreen();
+    beginSyncBadge();
+    ui.render();
+    endSyncBadge();
+    const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_READ), tr(STR_SELECT), tr(STR_DIR_UP),
+                                              tr(STR_DIR_DOWN));
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    finishCoverHome();
     return;
   }
 
@@ -2694,29 +2709,7 @@ void HomeActivity::render(RenderLock&&) {
     const auto labels = mappedInput.mapLabels(gridHasContinueReading ? tr(STR_READ) : "", tr(STR_SELECT),
                                               tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-    displayHomeBuffer();
-
-    const bool thumbSizesChanged = coverGridUi->covers().takeSizesChanged();
-    if (thumbSizesChanged) {
-      coverGridUi->covers().refreshPaths();
-      // A running job makes the old sizes; run again once it is done.
-      if (recentsLoading) {
-        coverReloadPending = true;
-      } else {
-        recentsLoaded = false;
-      }
-    }
-    // The first frame drew before the slot sizes were known: draw the real covers.
-    if (!std::exchange(firstRenderDone, true) && thumbSizesChanged) {
-      requestUpdate();
-    } else if (!recentsLoaded && !recentsLoading) {
-      // The panel already shows this frame: repaint only for newly resolved artwork or a
-      // reload still owed. A started worker repaints when its covers are done.
-      if (loadCoverGridThumbnails() || (!recentsLoaded && !recentsLoading)) {
-        coverGridUi->covers().refreshPaths();
-        requestUpdate();
-      }
-    }
+    finishCoverHome();
     return;
   }
 

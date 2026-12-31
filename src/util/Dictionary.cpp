@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <string_view>
 
 #include "DictZip.h"
@@ -27,6 +28,11 @@ constexpr char GLOBAL_DICT_DIR[] = "/.crossdink";
 // Hash of the last book cache folder found without a per-book dictionary.bin,
 // so the reader and drawer stop re-probing the card for it on every open.
 std::atomic<size_t> bookDictMiss{0};
+// The global dictionary.bin, read once: settings rows ask for it at every draw. The
+// mutex is held across the file access so a read cannot store a value a save just replaced.
+std::mutex globalPathMutex;
+std::string globalPath;
+bool globalPathKnown = false;
 
 // Query-only fallback for pointed Hebrew/Arabic text. Never fold index
 // entries/comparators: removing marks changes their lexical order.
@@ -292,20 +298,27 @@ std::string Dictionary::readConfiguredDictPath(const char* cachePath) {
     // Per-book file absent or empty ("Use Global") — fall through to global.
   }
 
+  std::lock_guard<std::mutex> guard(globalPathMutex);
+  if (globalPathKnown) return globalPath;
   snprintf(binPath, sizeof(binPath), "%s/%s", GLOBAL_DICT_DIR, DICT_BIN);
   HalFile f;
+  // A failed open or short read is not remembered: it may be a card fault, not an unset dictionary.
   if (!Storage.openFileForRead("DICT", binPath, f)) return "";
   const int sz = static_cast<int>(f.fileSize());
-  if (sz <= 0) {
-    f.close();
-    return "";
-  }
-  std::string result(sz, '\0');
-  const int n = f.read(&result[0], sz);
+  std::string result(std::max(sz, 0), '\0');
+  const int n = sz > 0 ? f.read(&result[0], sz) : 0;
   f.close();
-  if (n <= 0) return "";
-  result.resize(static_cast<size_t>(n));
+  result.resize(static_cast<size_t>(std::max(n, 0)));
+  if (n == sz) {
+    globalPath = result;
+    globalPathKnown = true;
+  }
   return result;
+}
+
+void Dictionary::forgetGlobalDictPath() {
+  std::lock_guard<std::mutex> guard(globalPathMutex);
+  globalPathKnown = false;
 }
 
 void Dictionary::forgetBookDictPathMiss() { bookDictMiss.store(0, std::memory_order_relaxed); }
@@ -321,6 +334,8 @@ void Dictionary::clearLookupDictPathOverride() {
 }
 
 void Dictionary::saveGlobalDictPath(const char* folderPath) {
+  std::lock_guard<std::mutex> guard(globalPathMutex);
+  globalPathKnown = false;  // the next read takes what really landed on the card
   char binPath[128];
   snprintf(binPath, sizeof(binPath), "%s/%s", GLOBAL_DICT_DIR, DICT_BIN);
   HalFile f;

@@ -336,7 +336,6 @@ void SavedItemsHomeActivity::showSavedBookActionMenu(const int bookIndex) {
                   entry.bookTitle);
               if (!confirmation) {
                 LOG_ERR("SVA", "OOM: bookmark clear ConfirmationActivity");
-                reloadSavedBooks();
                 requestUpdate();
                 return;
               }
@@ -344,8 +343,8 @@ void SavedItemsHomeActivity::showSavedBookActionMenu(const int bookIndex) {
                 if (!confirmation.isCancelled) {
                   BOOKMARKS.loadForBook(entry.bookPath, entry.bookTitle, entry.bookAuthor, entry.bookType);
                   BOOKMARKS.clearAll();
+                  reloadSavedBooks();
                 }
-                reloadSavedBooks();
                 requestUpdate();
               });
               return;
@@ -353,12 +352,12 @@ void SavedItemsHomeActivity::showSavedBookActionMenu(const int bookIndex) {
             case FileBrowserAction::DeleteClippings:
               CLIPPINGS.loadForBook(entry.bookPath, entry.bookTitle, entry.bookAuthor, entry.bookType);
               CLIPPINGS.clearAll();
+              reloadSavedBooks();
               break;
             default:
               break;
           }
         }
-        reloadSavedBooks();
         requestUpdate();
       });
 }
@@ -383,7 +382,8 @@ void SavedItemsHomeActivity::openBookmarkList(const SavedBookEntry& entry) {
             requestUpdate();
           }
         } else {
-          reloadSavedBooks();
+          // The list shows only which books have saved items: reading every file again needs a changed count.
+          if (BOOKMARKS.getBookmarks().size() != entry.bookmarkCount) reloadSavedBooks();
           requestUpdate();
         }
       });
@@ -410,7 +410,7 @@ void SavedItemsHomeActivity::openClippingList(const SavedBookEntry& entry) {
                                requestUpdate();
                              }
                            } else {
-                             reloadSavedBooks();
+                             if (CLIPPINGS.clippingCount() != entry.clippingCount) reloadSavedBooks();
                              requestUpdate();
                            }
                          });

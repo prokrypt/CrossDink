@@ -18,6 +18,8 @@
 #include "TtfRenderProfileStore.h"
 #endif
 #include "fontIds.h"
+#include "util/Dictionary.h"
+#include "util/PluginEvents.h"
 
 namespace {
 enum class FontFileSelection : uint8_t { Closest, Exact };
@@ -143,6 +145,19 @@ void SdCardFontSystem::persistSettingsChange() const {
   }
 }
 
+bool SdCardFontSystem::selectedSdFontLoaded() const {
+  return !registryDirty_.load(std::memory_order_acquire) && !fontReloadPending_ &&
+         loadedRegistryRevision_ == registry_.revision() && !contentSizesPending_ &&
+         !manager_.hasTemporaryScalableFamily() && manager_.currentFamilyName() == SETTINGS.sdFontFamilyName &&
+         loadedFontPointSize_ == SETTINGS.getSdFontTargetPointSize() && SETTINGS.legacySdFontSizeStep == UINT8_MAX;
+}
+
+bool SdCardFontSystem::readerFontReady(const GfxRenderer& renderer) const {
+  if (registry_.needsRefresh()) return false;
+  if (SETTINGS.sdFontFamilyName[0] != '\0') return selectedSdFontLoaded();
+  return manager_.currentFamilyName().empty() && renderer.getFontMap().count(SETTINGS.getBuiltInReaderFontId()) != 0;
+}
+
 void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
 #if CROSSDINK_SCALABLE_FONTS
   ScalableFontAccess access;
@@ -170,11 +185,7 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
     return;
   }
 
-  if (!registryWasDirty && !contentSizesPending_ && !manager_.hasTemporaryScalableFamily() &&
-      currentFamily == wantedFamily && loadedFontPointSize_ == targetPointSize &&
-      SETTINGS.legacySdFontSizeStep == UINT8_MAX) {
-    return;
-  }
+  if (selectedSdFontLoaded()) return;
 
   ensureRegistry();
   if (registry_.lastDiscoveryFailed()) {
@@ -584,6 +595,8 @@ int SdCardFontSystem::restoreReaderFont(GfxRenderer& renderer, const bool retryC
 void SdCardFontSystem::markRegistryDirtyForPath(const char* path) {
   filenameFontSystem.invalidateForPath(path);
   if (!path) return;
+  pluginevents::invalidateForPath(path);
+  Dictionary::forgetGlobalDictPath();
   for (const char* root : {SdCardFontRegistry::FONTS_DIR_HIDDEN, SdCardFontRegistry::FONTS_DIR_VISIBLE}) {
     const size_t length = std::strlen(root);
     if (strncasecmp(path, root, length) == 0 && (path[length] == '/' || path[length] == '\0')) {
