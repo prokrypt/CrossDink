@@ -73,10 +73,8 @@ inline Order order(const SlotRead& primary, const SlotRead& backup) {
 inline SlotRead readSlot(const char* tag, const char* path, size_t payloadSize, const OlderSizes olderPayloadSizes,
                          uint8_t* buf) {
   SlotRead read;
-  // openFileForRead logs a failure for missing files; a missing slot is normal.
-  if (!Storage.exists(path)) return read;
   HalFile file;
-  if (!Storage.openFileForRead(tag, path, file)) return read;
+  if (!Storage.openFileForReadIfPresent(tag, path, file)) return read;  // a missing slot is normal
   const size_t fileSize = file.fileSize();
   const size_t want = std::min(fileSize, MAX_FILE_BYTES);
   const int n = file.read(buf, want);

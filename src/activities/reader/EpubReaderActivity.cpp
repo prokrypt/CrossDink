@@ -1630,6 +1630,12 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
                                        !SETTINGS.removeReadBooksFromRecents);
 }
 
+// A screen opened over the book (Settings, dictionary choice) drops the shared list on its way out:
+// have the next drawer scan again.
+void rescanDroppedDictionaries() {
+  if (dictionaryRegistry.getEntries().empty()) dictionaryRegistry.markDirty();
+}
+
 // Draws a page of the passage shown while its chapter is laid out. No status bar: the page
 // number is not known yet. The panel runs the waveform while the layout goes on.
 void showPassagePage(GfxRenderer& renderer, const Page& page, const int fontId, const ReaderViewportLayout& layout) {
@@ -2511,7 +2517,6 @@ void EpubReaderActivity::onEnter() {
   // over, and onExit() unconditionally tears down the setup below. Returning early here
   // instead would leave reader mode and the bookmark/clipping stores unbalanced.
   captureGlobalReaderSettings();
-  epub->setupCacheDir();
   progressSaveDebouncer.setShadowed(ReaderProgressShadow::bind(ReaderProgressShadow::Kind::Epub, epub->getCachePath()));
   // The loan waits out any refresh still running (Home's Ghost busters), so take
   // it only when the index is still to be built, not on every cached open.
@@ -2564,6 +2569,7 @@ void EpubReaderActivity::onEnter() {
       epub->getPath(), restartPageBuildSpine, restartPageBuildTarget, resumeAutoPageTurnAfterRestart);
 
   bool progressLoaded = false;
+  bool progressUnreadable = false;
   if (APP_STATE.pendingBookmarkSpine != UINT16_MAX && APP_STATE.pendingBookmarkProgress >= 0.0f) {
     // Resume from a bookmark selected on the Home screen
     currentSpineIndex = APP_STATE.pendingBookmarkSpine;
@@ -2581,7 +2587,7 @@ void EpubReaderActivity::onEnter() {
     APP_STATE.saveToFile();
   } else {
     EpubReaderUtils::Progress progress;
-    if (EpubReaderUtils::loadProgressForReader(*epub, progress)) {
+    if (EpubReaderUtils::loadProgressForReader(*epub, progress, progressUnreadable)) {
       progressLoaded = true;
       currentSpineIndex = progress.spineIndex;
       nextPageNumber = progress.pageNumber;
@@ -2606,7 +2612,7 @@ void EpubReaderActivity::onEnter() {
       currentSpineIndex = textSpineIndex;
     }
   }
-  if (!progressLoaded && !pendingPercentJump && EpubReaderUtils::hasProgressFile(epub->getCachePath())) {
+  if (progressUnreadable) {
     progressSaveDebouncer.protectFallback(progressPositionKey(currentSpineIndex, 0));
     LOG_ERR("ERS", "Saved position unreadable; keeping its file until the reader moves");
   }
@@ -2764,6 +2770,7 @@ void EpubReaderActivity::onExit() {
   // Drop the scalable-family catalog retained during reading. The active font
   // and its PSRAM face lifetime remain managed by SdCardFontSystem.
   sdFontSystem.releaseRegistry();
+  dictionaryRegistry.clear();
   clearPendingManualPageTurns(/*requestRecoveryRedraw=*/false, "exit");
   mappedInput.setReaderTouchscreenOverride(false);
 
@@ -4978,6 +4985,7 @@ void EpubReaderActivity::openWordSelect(bool framebufferContainsPage, int initia
     return;
   }
   startActivityForResult(std::move(wordSelect), [this](const ActivityResult& result) {
+    rescanDroppedDictionaries();
     if (const auto* request = std::get_if<DictionaryClippingRequest>(&result.data)) {
       resumeReadingPaceTimer("dictionary_lookup_to_clip");
       startClipSelection(request);
@@ -5183,6 +5191,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
                                                                      bookSettings.dictionarySdFontFamilyName,
                                                                      bookSettings.dictionaryFontPointSize),
                              [this, returnToReaderMenu](const ActivityResult&) {
+                               rescanDroppedDictionaries();
                                resumeReadingPaceTimer("lookup_history_return");
                                if (returnToReaderMenu)
                                  openReaderMenu();
@@ -5195,6 +5204,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       pauseReadingPaceTimer("dictionary_select");
       startActivityForResult(std::make_unique<DictionarySelectActivity>(renderer, mappedInput, epub->getCachePath()),
                              [this, returnToReaderMenu](const ActivityResult&) {
+                               rescanDroppedDictionaries();
                                resumeReadingPaceTimer("dictionary_select_return");
                                if (returnToReaderMenu)
                                  openReaderMenu();
@@ -5828,6 +5838,7 @@ void EpubReaderActivity::onFrontlightPanelClosed() {
   if (sdFontSystem.scalableRenderOptionsGeneration() != ttfRenderGenerationAtPanelOpen) {
     pendingTtfRenderRelayout = true;
   }
+  rescanDroppedDictionaries();
   resumeReadingPaceTimer("frontlight_panel_return");
   requestUpdate();
 }
@@ -7559,10 +7570,13 @@ void EpubReaderActivity::render(RenderLock&& lock) {
                 ESP.getMaxAllocHeap());
       }
 
-      const auto popupFn = [this]() {
-        if (renderer.hasFrameBuffer()) {
-          openingFeedback.showIndexing(renderer);
-        }
+      // A loan waits out the popup's refresh. With heap to spare, lay out during it instead:
+      // inflate then takes its workspace from PSRAM, where the framebuffer lives anyway.
+      const auto canBuildDuringRefresh = [this] {
+        return renderer.isRefreshPending() && psramHeapAvailable() &&
+               MemoryBudget::canAllocatePsram(MemoryBudget::EPUB_TEXT_LAYOUT_MIN_MAX_ALLOC) &&
+               MemoryBudget::hasHeap(MemoryBudget::snapshot(), MemoryBudget::EPUB_TEXT_LAYOUT_MIN_FREE,
+                                     MemoryBudget::EPUB_TEXT_LAYOUT_MIN_MAX_ALLOC);
       };
 
       bool layoutAbortedForLowMemory = false;
@@ -7617,10 +7631,11 @@ void EpubReaderActivity::render(RenderLock&& lock) {
           }
           showIndexingPopup();
           {
-            GfxRenderer::FrameBufferLoan loan(renderer);
-            buildSucceeded =
-                section->createSectionFile(spec, popupFn, nullptr, &attemptLayoutAbortedForLowMemory, buildOptions) ||
-                buildCancelledForBack;
+            std::optional<GfxRenderer::FrameBufferLoan> loan;
+            if (!canBuildDuringRefresh()) loan.emplace(renderer);
+            buildSucceeded = section->createSectionFile(spec, /*popupFn=*/nullptr, nullptr,
+                                                        &attemptLayoutAbortedForLowMemory, buildOptions) ||
+                             buildCancelledForBack;
             if (buildSucceeded && pendingReferenceUnitOffset) {
               pendingResolvedReferencePage = resolvedReferencePage;
             }
@@ -7704,7 +7719,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
             // A loan waits for the passage's waveform. Its layout already found the chapter's
             // HTML and CSS prepared, so nothing here needs the memory.
             std::optional<GfxRenderer::FrameBufferLoan> loan;
-            if (!passageReady) loan.emplace(renderer);
+            if (!passageReady && !(showPopup && canBuildDuringRefresh())) loan.emplace(renderer);
             started = section->startBuild(spec, buildOptions, [this] { showBuildPopup(); });
           }
           if (started) {
@@ -9104,7 +9119,7 @@ bool EpubReaderActivity::renderContents(const Page* const page, const int fontId
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
   }
-  if (pageHasImages && !deferImageLoading && !useKeptPage) {
+  if (pageHasImagesNeedingDecode) {
     // Show the new page's placeholders before ZIP extraction or sidecar
     // materialization. The loan can overwrite the framebuffer, so rebuild
     // the complete page after returning it; the panel keeps the preview.

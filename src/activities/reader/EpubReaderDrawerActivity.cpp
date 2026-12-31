@@ -549,7 +549,6 @@ void EpubReaderDrawerActivity::onExit() {
     [[maybe_unused]] const auto heap = MemoryBudget::snapshot();
     LOG_DBG("ERDM", "Button preview released: free=%lu maxAlloc=%lu", heap.freeHeap, heap.maxAllocHeap);
   }
-  dictionaryRegistry.clear();
   // The reader remains active beneath this drawer. Keep the small catalog for
   // its resident scalable family so reopening Font Size avoids an SD rescan.
 #if CROSSDINK_SCALABLE_FONTS
