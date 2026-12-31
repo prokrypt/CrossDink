@@ -1165,7 +1165,8 @@ bool CrossPointSettings::loadFromFile() {
                                        : "Failed to resave settings after format update");
         }
       }
-      migrateLanguageBinaryFile();
+      // A CrossDink file with a language already took it over; skip the lookup of a missing file on every boot.
+      if (!result || migrateToCurrentPath || doc["language"].isNull()) migrateLanguageBinaryFile();
       return result ? JsonLoadStatus::Loaded : JsonLoadStatus::Failed;
     }
     return JsonLoadStatus::MissingOrEmpty;
@@ -1174,10 +1175,11 @@ bool CrossPointSettings::loadFromFile() {
   // The CrossDink settings file takes precedence even when damaged. Falling
   // through would import another firmware's settings and replace the user's
   // CrossDink preferences.
-  const bool hasCrossDinkSettings = Storage.exists(SETTINGS_FILE_JSON) || Storage.exists(SETTINGS_FILE_JSON_BAK);
   JsonLoadStatus jsonStatus = loadJsonSettings(SETTINGS_FILE_JSON, false);
+  if (jsonStatus == JsonLoadStatus::Loaded) return true;
+  const bool hasCrossDinkSettings = Storage.exists(SETTINGS_FILE_JSON) || Storage.exists(SETTINGS_FILE_JSON_BAK);
   // A save torn mid-write leaves settings.json unreadable; its .bak copy was written first.
-  if (jsonStatus != JsonLoadStatus::Loaded && Storage.exists(SETTINGS_FILE_JSON_BAK)) {
+  if (Storage.exists(SETTINGS_FILE_JSON_BAK)) {
     LOG_ERR("CPS", "%s unreadable; loading %s", SETTINGS_FILE_JSON, SETTINGS_FILE_JSON_BAK);
     jsonStatus = loadJsonSettings(SETTINGS_FILE_JSON_BAK, false);
   }

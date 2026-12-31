@@ -259,41 +259,36 @@ EpdFont bitter16BoldItalicFont(&bitter_16_bolditalic);
 EpdFontFamily bitter16FontFamily(&bitter16RegularFont, &bitter16BoldFont, &bitter16ItalicFont, &bitter16BoldItalicFont);
 
 #endif
-EpdFont smallFont(&inter_8_regular);
+// The Inter UI faces ship with packed bitmaps (fontconvert.py --pack-bitmaps):
+// 75 KB in flash, ~167 KB of PSRAM once drawn. A wake into a book draws only
+// the 8 pt status bar face; runBootTail() unpacks the rest after that frame, so
+// the first menu does not wait for them.
+#define PACKED_UI_FONT(name) \
+  PackedFontData name##Data(name, {name##BitmapsPacked, sizeof(name##BitmapsPacked), name##BitmapsSize})
+PACKED_UI_FONT(inter_8_regular);
+PACKED_UI_FONT(inter_10_regular);
+PACKED_UI_FONT(inter_10_bold);
+PACKED_UI_FONT(inter_12_regular);
+PACKED_UI_FONT(inter_12_bold);
+#undef PACKED_UI_FONT
+
+EpdFont smallFont(&inter_8_regularData);
 EpdFontFamily smallFontFamily(&smallFont);
 
 const EpdFont uiSymbols10Font(&ui_symbols_10);
 
-EpdFont ui10RegularFont(&inter_10_regular);
-EpdFont ui10BoldFont(&inter_10_bold);
+EpdFont ui10RegularFont(&inter_10_regularData);
+EpdFont ui10BoldFont(&inter_10_boldData);
 EpdFontFamily ui10FontFamily(&ui10RegularFont, &ui10BoldFont, nullptr, nullptr, &uiSymbols10Font);
 
-EpdFont ui12RegularFont(&inter_12_regular);
-EpdFont ui12BoldFont(&inter_12_bold);
+EpdFont ui12RegularFont(&inter_12_regularData);
+EpdFont ui12BoldFont(&inter_12_boldData);
 EpdFontFamily ui12FontFamily(&ui12RegularFont, &ui12BoldFont, nullptr, nullptr, &uiSymbols10Font);
 
-// The Inter UI faces ship with packed bitmaps (fontconvert.py --pack-bitmaps):
-// 75 KB in flash, inflated once per boot into ~167 KB of PSRAM before the
-// fonts are registered.
-HeapByteBuffer uiFontBitmapStorage[5];
-
-void attachUiFontBitmaps() {
-  struct UiFontBitmaps {
-    EpdFont& font;
-    PackedAsset bitmaps;
-  };
-  const UiFontBitmaps fonts[] = {
-      {smallFont, {inter_8_regularBitmapsPacked, sizeof(inter_8_regularBitmapsPacked), inter_8_regularBitmapsSize}},
-      {ui10RegularFont,
-       {inter_10_regularBitmapsPacked, sizeof(inter_10_regularBitmapsPacked), inter_10_regularBitmapsSize}},
-      {ui10BoldFont, {inter_10_boldBitmapsPacked, sizeof(inter_10_boldBitmapsPacked), inter_10_boldBitmapsSize}},
-      {ui12RegularFont,
-       {inter_12_regularBitmapsPacked, sizeof(inter_12_regularBitmapsPacked), inter_12_regularBitmapsSize}},
-      {ui12BoldFont, {inter_12_boldBitmapsPacked, sizeof(inter_12_boldBitmapsPacked), inter_12_boldBitmapsSize}},
-  };
-  static_assert(sizeof(fonts) / sizeof(fonts[0]) == sizeof(uiFontBitmapStorage) / sizeof(uiFontBitmapStorage[0]));
-  for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); ++i) {
-    attachPackedBitmaps(fonts[i].font, fonts[i].bitmaps, uiFontBitmapStorage[i]);
+void preloadUiFontBitmaps() {
+  for (const PackedFontData* font :
+       {&inter_8_regularData, &inter_10_regularData, &inter_10_boldData, &inter_12_regularData, &inter_12_boldData}) {
+    font->preload();
   }
 }
 
@@ -1838,6 +1833,11 @@ static void runBootTail(const bool sleeping = false) {
   BatteryDiagnosticLog::record(BatteryDiagnosticLog::Event::Wake, BoardConfig::ACTIVE.name, bootTailRoute);
   bootTailRoute = nullptr;
   if (!sleeping) updateRolledBack = pending_firmware_boot::takeRolledBack();
+  if (!sleeping) {
+    // On the worker core, so input stays live; a draw that comes first unpacks its own face.
+    static WorkerTask uiFontTask;
+    uiFontTask.start([](void*) { preloadUiFontBitmaps(); }, nullptr, 4096, "UiFonts");
+  }
   // Plugin scan (~350 ms of SD reads) after the first frame, on the worker core so
   // input stays live; a query that comes first builds the table or waits on its lock.
   if (!sleeping && SETTINGS.pluginsEnabled) {
@@ -2440,7 +2440,6 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, c
   renderer.insertFont(BITTER_14_FONT_ID, bitter14FontFamily.withSize(BITTER_10_FONT_ID, 14));
   renderer.insertFont(BITTER_16_FONT_ID, bitter16FontFamily.withSize(BITTER_10_FONT_ID, 16));
 #endif
-  attachUiFontBitmaps();
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);

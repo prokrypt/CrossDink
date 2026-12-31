@@ -2,26 +2,29 @@
 
 #include <Logging.h>
 
-#include <new>
-#include <type_traits>
+#include <atomic>
+#include <mutex>
 
-static_assert(std::is_trivially_copyable_v<EpdFontData> && std::is_trivially_destructible_v<EpdFontData>,
-              "EpdFontData is placement-copied into the bitmap buffer and never destroyed");
+namespace {
+// The render task, the preload worker and off-screen page draws can ask for the
+// same face at once. Held for one face's inflate (3.5-6.3 ms) at most.
+std::mutex loadMutex;
+}  // namespace
 
-bool attachPackedBitmaps(EpdFont& font, const PackedAsset& bitmaps, HeapByteBuffer& storage) {
-  if (storage) return true;
-  // The patched EpdFontData sits in front of the bitmaps in one allocation, so
-  // the font costs no internal RAM. Size: bitmaps.rawSize (10-45 KB per UI
-  // font) plus this header; lives as long as the font is registered.
-  constexpr size_t header = (sizeof(EpdFontData) + 7) & ~size_t{7};
-  HeapByteBuffer buffer = inflatePackedAsset(bitmaps, "FONT", PackedAssetFallback::PsramThenDefault, header);
-  if (!buffer) {
-    LOG_ERR("FONT", "Cannot unpack font bitmaps (%u bytes); its text will draw blank", unsigned(bitmaps.rawSize));
-    return false;
+const uint8_t* PackedFontData::load(const EpdFontData* font) {
+  // Only the constructor sets bitmapLoader, on objects that are never const.
+  auto& self = const_cast<PackedFontData&>(static_cast<const PackedFontData&>(*font));
+  std::lock_guard<std::mutex> lock(loadMutex);
+  if (self.bitmap || self.failed) return self.bitmap;
+  // Size: packed.rawSize, 10-45 KB per UI font.
+  self.storage = inflatePackedAsset(self.packed, "FONT", PackedAssetFallback::PsramThenDefault);
+  if (!self.storage) {
+    self.failed = true;
+    LOG_ERR("FONT", "Cannot unpack font bitmaps (%u bytes); its text will draw blank", unsigned(self.packed.rawSize));
+    return nullptr;
   }
-  auto* data = new (buffer.get()) EpdFontData(*font.data);
-  data->bitmap = buffer.get() + header;
-  font.data = data;
-  storage = std::move(buffer);
-  return true;
+  // Glyph draws read `bitmap` without the lock: the bytes must be there first.
+  std::atomic_thread_fence(std::memory_order_release);
+  self.bitmap = self.storage.get();
+  return self.bitmap;
 }
