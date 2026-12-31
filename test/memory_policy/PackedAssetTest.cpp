@@ -1,5 +1,6 @@
 #include <BuildScratch.h>
 #include <PackedAsset.h>
+#include <PackedFontBitmaps.h>
 #include <gtest/gtest.h>
 #include <zlib.h>
 
@@ -86,4 +87,29 @@ TEST_F(PackedAssetTest, RejectsTruncatedStream) {
   packed.resize(packed.size() / 2);
   HeapByteBuffer out = inflatePackedAsset({packed.data(), uint32_t(packed.size()), uint32_t(raw.size())}, "T");
   EXPECT_FALSE(out);
+}
+
+TEST_F(PackedAssetTest, PackedFontUnpacksAtTheFirstDrawOnly) {
+  const auto raw = sample(4096);
+  const auto packed = deflateRaw(raw);
+  const EpdFontData flash{};
+  PackedFontData font(flash, {packed.data(), uint32_t(packed.size()), uint32_t(raw.size())});
+  EXPECT_TRUE(fakeheap::live.empty());
+  EXPECT_EQ(font.bitmap, nullptr);
+
+  const uint8_t* bitmap = font.bitmapLoader(&font);
+  ASSERT_NE(bitmap, nullptr);
+  EXPECT_EQ(memcmp(bitmap, raw.data(), raw.size()), 0);
+  EXPECT_EQ(font.bitmap, bitmap);
+  font.preload();  // the worker finds it loaded: a drawn pointer stays valid
+  EXPECT_EQ(font.bitmap, bitmap);
+}
+
+TEST_F(PackedAssetTest, PackedFontThatCannotUnpackStaysBlank) {
+  const uint8_t corrupt[4] = {0xff, 0xff, 0xff, 0xff};
+  const EpdFontData flash{};
+  PackedFontData font(flash, {corrupt, sizeof(corrupt), 4096});
+  EXPECT_EQ(font.bitmapLoader(&font), nullptr);
+  EXPECT_EQ(font.bitmapLoader(&font), nullptr);
+  EXPECT_EQ(font.bitmap, nullptr);
 }

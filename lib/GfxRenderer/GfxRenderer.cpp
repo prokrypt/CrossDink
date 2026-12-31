@@ -194,9 +194,9 @@ const uint8_t* GfxRenderer::getGlyphBitmap(const EpdFontFamily::GlyphData& resol
       return sdFont->getOverflowBitmap(glyph);  // may be nullptr for zero-width glyphs
     }
   }
-  // A --pack-bitmaps font whose bitmaps were never attached: draw nothing.
-  if (!fontData->bitmap) return nullptr;
-  return &fontData->bitmap[glyph->dataOffset];
+  const uint8_t* bitmap = fontData->bitmap;
+  if (!bitmap && fontData->bitmapLoader) bitmap = fontData->bitmapLoader(fontData);
+  return bitmap ? &bitmap[glyph->dataOffset] : nullptr;
 }
 
 GfxRenderer::BitmapScratchLock::BitmapScratchLock(const GfxRenderer& renderer) : renderer_(renderer) {

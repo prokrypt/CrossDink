@@ -278,6 +278,10 @@ typedef struct EpdFontData {
   const EpdBuiltinGlyph* builtinGlyphs = nullptr;
   const EpdUiGlyph* uiGlyphs = nullptr;
 
+  /// Fonts whose bitmaps are unpacked at the first glyph draw (PackedFontData):
+  /// called while `bitmap` is null, returns it filled in, or nullptr.
+  const uint8_t* (*bitmapLoader)(const EpdFontData*) = nullptr;
+
   // SD caches identify resident glyphs by their original addresses.
   const EpdGlyph& glyphAt(uint32_t index, EpdGlyph& decoded) const {
     if (builtinGlyphs) {
