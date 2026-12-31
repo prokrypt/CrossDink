@@ -13,6 +13,7 @@
 #include <Logging.h>
 #include <PowerCounters.h>
 #include <PsramRing.h>
+#include <SleepMarker.h>
 #include <WiFi.h>
 #include <esp_attr.h>
 #include <esp_psram.h>
@@ -342,8 +343,8 @@ void onBoot() {
   if (events != 0) PowerLog::noteCharger();  // charged while asleep: not a drain interval
   s.sleepEventCount = 0;
   char detail[96];
-  int n =
-      snprintf(detail, sizeof(detail), "reset=%s wake=%s", resetReasonName(esp_reset_reason()), wakeupCauseName(cause));
+  int n = snprintf(detail, sizeof(detail), "reset=%s wake=%s%s", resetReasonName(esp_reset_reason()),
+                   wakeupCauseName(cause), SleepMarker::bootDetail());
   if (s.pendingFalseWakes != 0 && n > 0 && n < static_cast<int>(sizeof(detail))) {
     snprintf(detail + n, sizeof(detail) - n, " false_wakes=%lu awake_ms=%lu",
              static_cast<unsigned long>(s.pendingFalseWakes), static_cast<unsigned long>(s.pendingFalseWakeMs));

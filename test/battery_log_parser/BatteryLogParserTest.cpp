@@ -10,7 +10,8 @@ namespace {
 
 const char* const ROWS[] = {
     "epoch_utc,local_time,uptime_ms,pct,mv,chg,usb,temp_c,light_pct,event,detail",
-    "1790896747,2026-10-01 16:19:07,549,82.30,4020,0,0,32.5,0,boot,reset=POWERON wake=UNDEFINED",
+    "1790896747,2026-10-01 16:19:07,549,82.30,4020,0,0,32.5,0,boot,reset=POWERON wake=UNDEFINED marker=asleep "
+    "power=held",
     "1790896760,2026-10-01 16:19:20,13000,82.28,4019,0,0,32.5,0,wifi_on,",
     "1790897000,2026-10-01 16:23:20,253000,82.10,4015,0,0,32.5,30,light,",
     "1790897600,2026-10-01 16:33:20,853000,81.70,4010,0,0,32.5,30,pct,",

@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include "HalGPIO.h"
+#include "SleepMarker.h"
 
 HalPowerManager powerManager;  // Singleton instance
 
@@ -324,6 +325,8 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool fullWake, bool powerOff
   setSleepStep("serial end");
   logSerial.end();
 #endif
+
+  SleepMarker::sleeping(powerOff);  // before the latch: Power Off can cut the supply there
 
 #if !SOC_PM_SUPPORT_EXT1_WAKEUP
   // Release every configured battery latch. BoardConfig owns the pin mapping;
