@@ -306,6 +306,27 @@ class SdCardFont {
   bool leanContent_ = false;
   char filePath_[128] = {};
 
+  // Largest glyph bitmap of the optional sizes scanned last. Only a file whose
+  // whole glyph table passed the scan is recorded. Kept in RTC memory on the
+  // device, so a deep-sleep wake need not read those tables again.
+  struct CarriedScans {
+    struct Entry {
+      uint32_t contentHash;
+      uint32_t fileSize;
+      uint32_t bitmapBytes;
+    };
+    uint32_t magic;
+    uint16_t version;
+    uint16_t size;
+    Entry entries[4];  // newest first: two optional sizes for two fonts
+    uint32_t check;
+  };
+  static CarriedScans carriedScans_;
+  static uint32_t carriedCheck(const CarriedScans& record);
+  static bool carriedValid(const CarriedScans& record);
+  static bool findCarriedScan(uint32_t contentHash, uint64_t fileSize, uint16_t& bitmapBytes);
+  static void carryScan(uint32_t contentHash, uint64_t fileSize, uint16_t bitmapBytes);
+
   // Overflow context: glyphMissHandler needs to know which style it's serving
   struct OverflowContext {
     SdCardFont* self;

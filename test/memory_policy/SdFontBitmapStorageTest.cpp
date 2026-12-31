@@ -1,10 +1,15 @@
 #include <Arduino.h>
 #include <HalStorage.h>
 #include <PoolBudget.h>
-#include <SdCardFont.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <deque>
+
+#include "EpdFont.h"
+#define private public
+#include <SdCardFont.h>
+#undef private
 
 namespace {
 // CrossDink findGlyph decodes compact records into caller storage; miss-path pointers are returned as-is.
@@ -83,6 +88,7 @@ struct SdFontBitmapStorageTest : testing::Test {
   void SetUp() override {
     fakeheap::reset();
     Storage.reset();
+    SdCardFont::carriedScans_ = {};
     Storage.put("font.cpfont", fixture());
   }
   void TearDown() override {
@@ -403,4 +409,72 @@ TEST_F(SdFontBitmapStorageTest, ContentCacheCollisionsAndOversizedGlyphsPreserve
   }
   EXPECT_EQ(fakeheap::internal.attempts, 0);
   EXPECT_EQ(Storage.openHandles("collisions.cpfont"), 0);
+}
+
+// Reads made by one optional-size load; its own table and ligature reads never change.
+size_t loadReads(const char* path) {
+  SdCardFont font;
+  auto& data = Storage.data(path);
+  data.readCalls = 0;
+  EXPECT_TRUE(font.load(path, 12 * 1024));
+  EXPECT_EQ(font.contentBitmapBytes_, 8);
+  return data.readCalls;
+}
+
+TEST_F(SdFontBitmapStorageTest, GlyphScanIsCarriedPerFile) {
+  Storage.put("styles.cpfont", multiStyleFixture(false));
+  const size_t scanned = loadReads("styles.cpfont");
+  const size_t carried = loadReads("styles.cpfont");
+  EXPECT_EQ(scanned, carried + 4);  // One glyph-table batch per style.
+
+  auto changed = multiStyleFixture(false);
+  changed.push_back(0);  // Size differs.
+  Storage.put("styles.cpfont", changed);
+  EXPECT_EQ(loadReads("styles.cpfont"), scanned);
+  changed[44]++;  // Table of contents differs.
+  Storage.put("styles.cpfont", changed);
+  EXPECT_EQ(loadReads("styles.cpfont"), scanned);
+  Storage.put("styles.cpfont", multiStyleFixture(false));
+  EXPECT_EQ(loadReads("styles.cpfont"), carried);  // Entries do not replace each other.
+
+  SdCardFont::carriedScans_.entries[2].bitmapBytes ^= 1;
+  EXPECT_EQ(loadReads("styles.cpfont"), scanned);
+  EXPECT_EQ(loadReads("styles.cpfont"), carried);
+}
+
+TEST_F(SdFontBitmapStorageTest, GlyphScanIsNotCarriedForRejectedFile) {
+  auto bytes = fixture();
+  put16(bytes, 64 + 24 + offsetof(EpdGlyph, dataLength), 5000);
+  Storage.put("bad.cpfont", bytes);
+  SdCardFont font;
+  EXPECT_FALSE(font.load("bad.cpfont", 12 * 1024));
+  EXPECT_FALSE(font.load("bad.cpfont", 12 * 1024));
+}
+
+// Same header, contents table and size, but a glyph larger than the carried scan saw.
+TEST_F(SdFontBitmapStorageTest, CarriedScanOfReplacedFileNeverOverrunsAndIsDropped) {
+  SdCardFont font;
+  ASSERT_TRUE(font.load("font.cpfont", 12 * 1024));
+  auto bytes = fixture();
+  EpdGlyph glyph{};
+  glyph.width = 16;
+  glyph.height = 8;
+  glyph.advanceX = 128;
+  glyph.dataLength = 16;
+  memcpy(bytes.data() + 64 + 24, &glyph, sizeof(glyph));
+  Storage.put("font.cpfont", bytes);
+
+  ASSERT_TRUE(font.load("font.cpfont", 12 * 1024));
+  ASSERT_EQ(font.contentBitmapBytes_, 8);
+  EXPECT_EQ(font.getEpdFont()->findGlyph(gScratchGlyph, 'A'), nullptr);  // Scratch path.
+  ASSERT_EQ(font.prewarm("", 1), 0);
+  EXPECT_EQ(font.getEpdFont()->findGlyph(gScratchGlyph, 'A'), nullptr);  // PSRAM slot path.
+
+  ASSERT_TRUE(font.load("font.cpfont", 12 * 1024));
+  EXPECT_EQ(font.contentBitmapBytes_, 16);
+  const auto* drawn = font.getEpdFont()->findGlyph(gScratchGlyph, 'A');
+  ASSERT_NE(drawn, nullptr);
+  const auto* pixels = font.getOverflowBitmap(drawn);
+  ASSERT_NE(pixels, nullptr);
+  for (unsigned i = 0; i < 16; ++i) EXPECT_EQ(pixels[i], i);
 }

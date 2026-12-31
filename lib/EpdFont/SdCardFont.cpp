@@ -7,9 +7,15 @@
 #include <UniqueCodepointSet.h>
 #include <Utf8.h>
 
+#if defined(ESP_PLATFORM)
+#include <esp_attr.h>
+#endif
+
 #include <algorithm>
 #include <climits>
+#include <cstddef>
 #include <cstring>
+#include <iterator>
 #include <memory>
 
 #include "EpdFontFamily.h"
@@ -175,9 +181,49 @@ bool ensureArrayCapacity(T*& buffer, Capacity& capacity, const uint32_t needed) 
   return buffer != nullptr;
 }
 
+constexpr uint32_t CARRIED_SCANS_MAGIC = 0x474E4353;  // "SCNG"
+constexpr uint16_t CARRIED_SCANS_VERSION = 1;
 }  // namespace
 
 SdCardFont::~SdCardFont() { freeAll(); }
+
+// --- Carried glyph scans ---
+
+#if defined(ESP_PLATFORM)
+RTC_NOINIT_ATTR
+#endif
+SdCardFont::CarriedScans SdCardFont::carriedScans_;
+
+uint32_t SdCardFont::carriedCheck(const CarriedScans& record) {
+  return fnv1a(reinterpret_cast<const uint8_t*>(&record), offsetof(CarriedScans, check));
+}
+
+bool SdCardFont::carriedValid(const CarriedScans& record) {
+  return record.magic == CARRIED_SCANS_MAGIC && record.version == CARRIED_SCANS_VERSION &&
+         record.size == sizeof(CarriedScans) && record.check == carriedCheck(record);
+}
+
+// Entries are keyed by content, so unlike the font inventory they stay valid
+// after any reset that keeps RTC memory.
+bool SdCardFont::findCarriedScan(const uint32_t contentHash, const uint64_t fileSize, uint16_t& bitmapBytes) {
+  const CarriedScans record = carriedScans_;  // checked and read as one copy
+  if (!carriedValid(record)) return false;
+  const auto* entry = std::find_if(std::begin(record.entries), std::end(record.entries), [&](const auto& e) {
+    return e.contentHash == contentHash && e.fileSize == fileSize;
+  });
+  if (entry == std::end(record.entries)) return false;
+  bitmapBytes = static_cast<uint16_t>(entry->bitmapBytes);
+  return true;
+}
+
+void SdCardFont::carryScan(const uint32_t contentHash, const uint64_t fileSize, const uint16_t bitmapBytes) {
+  CarriedScans record = carriedScans_;
+  if (!carriedValid(record)) record = {CARRIED_SCANS_MAGIC, CARRIED_SCANS_VERSION, sizeof(CarriedScans), {}, 0};
+  std::copy_backward(std::begin(record.entries), std::end(record.entries) - 1, std::end(record.entries));
+  record.entries[0] = {contentHash, static_cast<uint32_t>(fileSize), bitmapBytes};
+  record.check = carriedCheck(record);
+  carriedScans_ = record;
+}
 
 // --- Per-style free/cleanup ---
 
@@ -844,6 +890,7 @@ bool SdCardFont::load(const char* path, const size_t residentLimit, const size_t
       freeAll();
       return false;
     }
+    const bool carried = findCarriedScan(hash, fileSize_, contentBitmapBytes_);
     ContentIntervals tables[MAX_STYLES]{};
     uint8_t tableCount = 0;
     for (const auto& s : styles_) {
@@ -862,12 +909,14 @@ bool SdCardFont::load(const char* path, const size_t residentLimit, const size_t
         freeAll();
         return false;
       }
-      if (!inspectContentGlyphs(file, s.glyphsFileOffset, s.header.glyphCount, contentBitmapBytes_)) {
+      if (!carried && !inspectContentGlyphs(file, s.glyphsFileOffset, s.header.glyphCount, contentBitmapBytes_)) {
         file.close();
         freeAll();
         return false;
       }
     }
+    if (!carried) carryScan(hash, fileSize_, contentBitmapBytes_);
+    LOG_DBG("SDCF", "Largest glyph: %u bytes (%s)", contentBitmapBytes_, carried ? "carried" : "scanned");
     if (contentBitmapBytes_ > residentLimit - residentBytes) {
       LOG_DBG("SDCF", "Content size exceeds %zu-byte resident budget", residentLimit);
       file.close();
@@ -2523,6 +2572,7 @@ const EpdGlyph* SdCardFont::onGlyphMiss(void* ctx, uint32_t codepoint) {
   if (!self->metricsDepth_ && tempGlyph.dataLength > 0) {
     if (self->leanContent_ && tempGlyph.dataLength > self->contentBitmapBytes_) {
       LOG_ERR("SDCF", "Content bitmap changed beyond its fixed scratch");
+      carriedScans_.magic = 0;  // the next load scans this file again
       file.close();
       return nullptr;
     }
