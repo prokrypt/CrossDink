@@ -19,6 +19,7 @@
 #include <Xtc.h>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include "CrossPointSettings.h"
@@ -593,7 +594,10 @@ void ActivityManager::renderTaskLoop() {
         // Before the first frame (boot wake) that frame arms the off instead,
         // so a slow book open never powers it off in between.
 #ifndef SIMULATOR
-        RenderLock wakeLock;
+        // Before the first frame nothing else drives the panel (display calls also
+        // take the bus lock), so setup() opens the first screen meanwhile.
+        std::optional<RenderLock> wakeLock;
+        if (lastFrameMs != 0) wakeLock.emplace();
         if (display.powerOnIdle()) LOG_DBG("ACT", "Panel booster on early");
 #endif
         if (lastFrameMs != 0) {
@@ -712,6 +716,8 @@ void ActivityManager::renderTaskLoop() {
       xTaskNotify(waiter, 1, eIncrement);
     }
 
+    // The frame is sent: runBootTail() works under its waveform.
+    if (!ghostBuster) firstFrameRendered.store(true, std::memory_order_release);
     // A deferred refresh is still running on the panel: a menu's, or the early
     // ink of a reopened book whose first page matched it. Release the render
     // lock so input and screen changes proceed meanwhile, and finish the refresh
@@ -758,10 +764,7 @@ void ActivityManager::renderTaskLoop() {
       idlePanelOffArmed = true;
       idlePanelOffMs = PANEL_OFF_POLL_MS;
     }
-    if (!ghostBuster) {
-      lastFrameMs = millis();
-      firstFrameRendered.store(true, std::memory_order_release);
-    }
+    if (!ghostBuster) lastFrameMs = millis();
     // Renders leave work for the loop (queued page turns, toasts, alerts,
     // prerender timers): one pass now instead of at the next idle tick.
     InputTask::wakeLoop();

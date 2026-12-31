@@ -260,9 +260,8 @@ EpdFontFamily bitter16FontFamily(&bitter16RegularFont, &bitter16BoldFont, &bitte
 
 #endif
 // The Inter UI faces ship with packed bitmaps (fontconvert.py --pack-bitmaps):
-// 75 KB in flash, ~167 KB of PSRAM once drawn. A wake into a book draws only
-// the 8 pt status bar face; runBootTail() unpacks the rest after that frame, so
-// the first menu does not wait for them.
+// 75 KB in flash, ~167 KB of PSRAM. The UI core unpacks them while setup() opens
+// the first screen; a draw that comes sooner unpacks the face it needs.
 #define PACKED_UI_FONT(name) \
   PackedFontData name##Data(name, {name##BitmapsPacked, sizeof(name##BitmapsPacked), name##BitmapsSize})
 PACKED_UI_FONT(inter_8_regular);
@@ -394,6 +393,8 @@ RTC_NOINIT_ATTR uint32_t silentRebootFrontlight;
 // state.json saves an SD write on every wake; power loss clears it, so a cold
 // boot shows the splash.
 RTC_NOINIT_ATTR uint32_t splashlessWakeMagic;
+// This sleep wrote SLEEP_FRAME_FILE; without it a wake skips the lookup.
+RTC_NOINIT_ATTR uint32_t sleepFrameMagic;
 // CRC of the Quick Resume frame this sleep left on the glass. Only a matching
 // file may be seeded as the panel's OLD plane: a stale one would drive every
 // mismatched pixel one way. Guarded per plan/rtc-memory-compat.md; setup()
@@ -412,6 +413,7 @@ static uint32_t quickResumeRecordCrc(const QuickResumeFrame& record) {
   return uzlib_crc32(&record, offsetof(QuickResumeFrame, crc), 0);
 }
 constexpr uint32_t SPLASHLESS_WAKE_MAGIC = 0x534C5750;         // "SLWP"
+constexpr uint32_t SLEEP_FRAME_MAGIC = 0x53465257;             // "SFRW"
 constexpr uint32_t SILENT_FIRMWARE_UPDATE_MAGIC = 0x46574E55;  // "FWNU"
 constexpr uint32_t SILENT_REBOOT_FRONTLIGHT_OFF = 0xC1EA1100;
 constexpr uint32_t SILENT_REBOOT_FRONTLIGHT_ON = 0xC1EA1101;
@@ -1613,6 +1615,7 @@ constexpr char SLEEP_FRAME_FILE[] = "/.crossdink/sleep_frame.bin";
 static void saveSleepFrameBuffer() {
   HalFile file;
   if (!Storage.openFileForWrite("SLP", SLEEP_FRAME_FILE, file)) return;
+  sleepFrameMagic = SLEEP_FRAME_MAGIC;
   const size_t size = renderer.getBufferSize();
   const bool written = file.write(renderer.getFrameBuffer(), size) == size;
   file.close();
@@ -1822,8 +1825,13 @@ static esp_timer_handle_t bootGuard = nullptr;
 // (its panel waveform then covers the SD writes) or after BOOT_TAIL_MAX_MS.
 static const char* bootTailRoute = nullptr;  // non-null: the wake row is still owed
 static bool bootTailDictionary = false;
+static bool bootTailPluginRecovery = false;
 static bool updateRolledBack = false;  // the loop owes a toast
 constexpr uint32_t BOOT_TAIL_MAX_MS = 5000;
+
+static void recoverPluginInstall() {
+  if (!PluginBundle::recoverPending()) LOG_ERR("PLUG", "Plugin install recovery pending");
+}
 
 // sleeping: a sleep before the first loop pass (the Up+Down clock) or the first
 // frame still owes the wake row ahead of its sleep row; the next boot checks the dictionary.
@@ -1833,11 +1841,8 @@ static void runBootTail(const bool sleeping = false) {
   BatteryDiagnosticLog::record(BatteryDiagnosticLog::Event::Wake, BoardConfig::ACTIVE.name, bootTailRoute);
   bootTailRoute = nullptr;
   if (!sleeping) updateRolledBack = pending_firmware_boot::takeRolledBack();
-  if (!sleeping) {
-    // On the worker core, so input stays live; a draw that comes first unpacks its own face.
-    static WorkerTask uiFontTask;
-    uiFontTask.start([](void*) { preloadUiFontBitmaps(); }, nullptr, 4096, "UiFonts");
-  }
+  // Two lookups of files that exist only after an interrupted plugin install; before the scan below.
+  if (!sleeping && bootTailPluginRecovery) recoverPluginInstall();
   // Plugin scan (~350 ms of SD reads) after the first frame, on the worker core so
   // input stays live; a query that comes first builds the table or waits on its lock.
   if (!sleeping && SETTINGS.pluginsEnabled) {
@@ -2187,6 +2192,7 @@ void enterDeepSleep(bool fromTimeout, bool powerOff) {
     // it visible until the first useful reader or Home paint replaces it.
     // Drop the last sleep's frame CRC first: the glass changes from here on.
     rtcQuickResumeFrame = {};
+    sleepFrameMagic = 0;
     splashlessWakeMagic = SPLASHLESS_WAKE_MAGIC;
 
     // Commit to sleeping before goToSleep() runs the outgoing activity's onExit():
@@ -2443,6 +2449,8 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, c
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
+  static WorkerTask uiFontTask;
+  uiFontTask.start([](void*) { preloadUiFontBitmaps(); }, nullptr, 4096, "UiFonts", /*uiCore=*/true);
   filenameFontSystem.enableOnDemand(renderer);
   // Network screens can return Home without another reboot. Keep the lookup
   // callback available for the next reader, without loading font data here.
@@ -2852,8 +2860,10 @@ void setup() {
   // Before anything reads progress.bin: replay a position a crash or reset kept
   // off the card (it supersedes a held exit copy of the same book).
   ReaderProgressShadow::recoverPending();
-  if (!PluginBundle::recoverPending()) LOG_ERR("PLUG", "Plugin install recovery pending");
   SETTINGS.loadFromFile();
+  // An app as Home opens from its plugin folder before the boot tail runs.
+  bootTailPluginRecovery = !(SETTINGS.pluginsEnabled && SETTINGS.customHomeApp[0]);
+  if (!bootTailPluginRecovery) recoverPluginInstall();
 #if CROSSDINK_GOODIES
   knobs::load(mappedInputManager.isPressed(MappedInputManager::Button::Back));
 #endif
@@ -2937,7 +2947,9 @@ void setup() {
 #endif
   const bool hasValidSleepFrame = resume == BootResume::SplashlessWake && isUc8279X3 && preflightSleepFrameBuffer();
   const bool shouldRestoreSleepFrame =
-      resume == BootResume::SplashlessWake && (isUc8279X3 ? hasValidSleepFrame : Storage.exists(SLEEP_FRAME_FILE));
+      resume == BootResume::SplashlessWake &&
+      // cppcheck-suppress knownConditionTrueFalse ; true only on X3 panels
+      (isUc8279X3 ? hasValidSleepFrame : sleepFrameMagic == SLEEP_FRAME_MAGIC && Storage.exists(SLEEP_FRAME_FILE));
   bool allowFastInitialReaderRefresh = false;
   bool x4WakeCanFastPaint = false;
   // A retained page is useful opening feedback even when a fast refresh is unavailable.

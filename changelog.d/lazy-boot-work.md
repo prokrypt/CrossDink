@@ -1,2 +1,2 @@
 Changed:
-Waking into a book starts sooner: menu fonts are unpacked after the first page is on screen, and settings files that do not exist are no longer looked up at every start.
+Waking and starting are faster: the first screen loads while the panel powers up, menu fonts unpack in the background, and files that only exist after an old import, a Quick Resume sleep or an interrupted plugin install are no longer looked up before the first screen.
