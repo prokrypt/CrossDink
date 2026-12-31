@@ -30,6 +30,8 @@ class FrontlightPanelActivity final : public Activity {
   freeink::ui::GfxRendererTarget uiTarget;  // must precede `app`: the app holds a reference to it
   UiApp app;
   std::atomic<bool> uiReady{false};
+  std::atomic<bool> firstFrameDrawn{false};  // set by the render task
+  bool readingStatsPrepared = false;
 
   uint8_t brightness = 60;
   uint8_t warmth = 50;
@@ -80,6 +82,7 @@ class FrontlightPanelActivity final : public Activity {
   void activateQuickAction(int index);
   void openSyncDialog();
   void closeSyncDialog();
+  void prepareReadingStats();
   void openReadingStats();
   void openGlobalSettings();
   void drawHeader();
@@ -94,6 +97,7 @@ class FrontlightPanelActivity final : public Activity {
                                    FrontlightPanelContext context = {});
   void onEnter() override;
   void onExit() override;
+  void onCovered() override;
   // Keep the visible sliders and exit-time save in sync with a global edge action.
   void onExternalFrontlightChange() override;
   void loop() override;

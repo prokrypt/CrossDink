@@ -140,6 +140,12 @@ bool PackHomeUi::shows(const TPH::Stat stat) const {
   return false;
 }
 
+bool PackHomeUi::mayOpen(const TPH::Action action) const {
+  return std::any_of(layout.entries, layout.entries + layout.entryCount, [action](const TPH::Entry& entry) {
+    return entry.action == action || entry.action == TPH::Action::Page;
+  });
+}
+
 bool PackHomeUi::showsCard(const int book) const {
   const int stop = stopForBook(book);
   return stop >= 0 && layout.blocks[stops[stop].block].style == TPH::Style::Single;

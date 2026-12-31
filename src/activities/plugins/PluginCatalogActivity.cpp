@@ -542,16 +542,21 @@ void PluginCatalogActivity::downloadItem(int index) {
   pendingWork = Work::Download;
 }
 
-void PluginCatalogActivity::enterPluginPicker() {
+void PluginCatalogActivity::readInstalledPlugins() {
   {
     // Share the same installed directories between the picker and event subscriptions.
     const auto entries = PluginLocations::scanPlugins();
     pluginevents::refreshSubscriptions(entries);
-    Storage.remove(BROWSE_TMP_PATH);
-    pendingWork = Work::None;
-    closeRouting();
     installedPlugins = discoverPlugins(entries);
+    // The scan skips quarantined folders; the disk probe also answers with plugins turned off.
+    pluginHubAvailable =
+        std::any_of(entries.begin(), entries.end(),
+                    [](const PluginLocations::Entry& entry) { return entry.name == "pluginhub" && entry.hasDevice; }) ||
+        PluginHubInstallActivity::isAvailable();
   }
+  pluginListCurrent = true;
+  listedPluginsEnabled = SETTINGS.pluginsEnabled;
+  listedLanguage = I18N.getLanguage();
   // Disclose which device events each plugin receives (and so what reading
   // activity it can send off the device). Events precede the optional summary.
   static constexpr StrId EVENT_LABELS[] = {StrId::STR_EVENT_BOOK_OPEN, StrId::STR_EVENT_BOOK_CLOSE,
@@ -571,8 +576,17 @@ void PluginCatalogActivity::enterPluginPicker() {
     snprintf(line, sizeof(line), tr(STR_PLUGIN_RECEIVES_EVENTS), events.c_str());
     plugin.description = plugin.description.empty() ? line : std::string(line) + ". " + plugin.description;
   }
+}
 
-  pluginHubAvailable = PluginHubInstallActivity::isAvailable();
+void PluginCatalogActivity::enterPluginPicker(const bool reread) {
+  Storage.remove(BROWSE_TMP_PATH);
+  pendingWork = Work::None;
+  closeRouting();
+  // The light drawer's Settings can change the plugin switch and the language under an open catalog.
+  if (reread || !pluginListCurrent || listedPluginsEnabled != SETTINGS.pluginsEnabled ||
+      listedLanguage != I18N.getLanguage()) {
+    readInstalledPlugins();
+  }
   showPluginHubInstallRow = !pluginHubAvailable && !SETTINGS.pluginHubPromptHidden;
   manifestPath.clear();
   manifest = Manifest{};
@@ -671,7 +685,7 @@ void PluginCatalogActivity::enterCatalog() {
 // Leaving the open catalog (Back at its root, or Back out of an error /
 // sign-in screen): return to the plugin picker. Wi-Fi stays up so the next
 // pick connects instantly; onExit tears it down when the activity ends.
-void PluginCatalogActivity::exitCatalog() { enterPluginPicker(); }
+void PluginCatalogActivity::exitCatalog() { enterPluginPicker(/*reread=*/false); }
 
 void PluginCatalogActivity::resetBrowse() {
   clearItems();
@@ -1170,6 +1184,7 @@ void PluginCatalogActivity::pollAuthNow() {
 }
 
 void PluginCatalogActivity::downloadItemNow(const int itemIndex) {
+  pluginListCurrent = false;  // it may install or update a plugin
   // Own only the selected item's metadata while TLS needs the catalog's heap.
   Item item;
   {

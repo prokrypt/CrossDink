@@ -102,15 +102,46 @@ bool isNearbyTransferFile(const std::string& path) {
   return FsHelpers::hasEpubExtension(path) || FsHelpers::hasXtcExtension(path) || FsHelpers::hasTxtExtension(path);
 }
 
-FrontlightPanelContext buildFrontlightPanelContext(Activity& activity, GfxRenderer& renderer,
-                                                   MappedInputManager& mappedInput) {
+// The Stats screen the light drawer opens. The screen below is alive and covered while the drawer is open.
+std::unique_ptr<Activity> buildFrontlightReadingStats(const FrontlightPanelContext& context, GfxRenderer& renderer,
+                                                      MappedInputManager& mappedInput) {
+  if (context.activeReaderBook) {
+    auto activity = context.sourceActivity->createFrontlightReadingStatsActivity();
+    if (activity || context.activeEpub) return activity;
+  }
+
+  const GlobalReadingStats global = GlobalReadingStats::load();
+  std::string cachePath;
+  std::string statsTitle = tr(STR_READING_STATS);
+  BookReadingStats bookStats;
+  float progress = -1.0f;
+  if (!context.activeReaderBook && !context.bookPath.empty()) {
+    cachePath = Epub::cachePathForFilePath(context.bookPath, "/.crossdink");
+    if (BookStatsTracking::isBookEnabled(cachePath)) {
+      statsTitle = context.bookTitle;
+      bookStats = BookReadingStats::load(cachePath);
+    } else {
+      cachePath.clear();
+    }
+    const RecentBook book{context.bookPath, context.bookTitle, {}, {}};
+    progress = RecentBookProgress::loadCachedEpubPercent(book);
+  }
+  auto statsActivity =
+      GlobalReadingStats::hasSyncedStats()
+          ? makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, statsTitle, cachePath, bookStats, progress,
+                                                 false, 0, global, GlobalReadingStats::loadAggregated(global))
+          : makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, statsTitle, cachePath, bookStats, progress,
+                                                 false, 0, global);
+  if (statsActivity && !cachePath.empty()) statsActivity->setSyncBookPath(context.bookPath);
+  return statsActivity;
+}
+
+FrontlightPanelContext buildFrontlightPanelContext(Activity& activity) {
   FrontlightPanelContext context;
   context.sourceActivity = &activity;
+  context.buildReadingStats = &buildFrontlightReadingStats;
   const std::string currentPath = activity.getCurrentBookPath();
   const bool currentBookValid = isNearbyTransferFile(currentPath) && Storage.exists(currentPath.c_str());
-  const bool currentEpubValid = FsHelpers::hasEpubExtension(currentPath) && currentBookValid;
-  const bool lastValid = !APP_STATE.openEpubPath.empty() && FsHelpers::hasEpubExtension(APP_STATE.openEpubPath) &&
-                         Storage.exists(APP_STATE.openEpubPath.c_str());
   context.activeReaderBook = hasFrontlightActiveReaderBook(activity.isReaderActivity(), currentBookValid);
   context.showReadingStatsAction = SETTINGS.shouldTrackReadingStats();
   if (context.activeReaderBook) {
@@ -122,58 +153,29 @@ FrontlightPanelContext buildFrontlightPanelContext(Activity& activity, GfxRender
     }
     context.bookTitle = activity.getCurrentBookTitle();
     context.bookPath = currentPath;
-    context.activeEpub = activity.isEpubReaderActivity() && currentEpubValid;
+    context.activeEpub = activity.isEpubReaderActivity() && FsHelpers::hasEpubExtension(currentPath);
     if (activity.getFrontlightPanelBookDetails(context.bookDetails)) {
       context.showReaderDetails =
           shouldShowStickyReaderDetails(hasStickyReaderDetailsPanel(), Frontlight.present(), context.activeReaderBook);
       context.bookTitle = context.bookDetails.title;
     }
-    if (context.showReadingStatsAction) context.readingStatsActivity = activity.createFrontlightReadingStatsActivity();
-    if (context.activeEpub) {
-      context.bookPath = currentPath;
-      return context;
-    }
-    if (context.readingStatsActivity) return context;
+    return context;
   }
 
-  const FrontlightBookSource source = chooseFrontlightBookSource(false, false, lastValid && !context.activeReaderBook);
-
-  if (!SETTINGS.shouldTrackReadingStats()) return context;
-  const GlobalReadingStats global = GlobalReadingStats::load();
-  std::string cachePath;
-  std::string statsTitle;
-  BookReadingStats bookStats;
-  float progress = -1.0f;
-  if (source == FrontlightBookSource::LastBook) {
+  if (!context.showReadingStatsAction) return context;
+  const bool lastValid = !APP_STATE.openEpubPath.empty() && FsHelpers::hasEpubExtension(APP_STATE.openEpubPath) &&
+                         Storage.exists(APP_STATE.openEpubPath.c_str());
+  if (chooseFrontlightBookSource(false, false, lastValid) == FrontlightBookSource::LastBook) {
     context.bookPath = APP_STATE.openEpubPath;
     context.bookTitle = fileNameFromPath(context.bookPath);
-    statsTitle = context.bookTitle;
-    cachePath = Epub::cachePathForFilePath(context.bookPath, "/.crossdink");
-    if (BookStatsTracking::isBookEnabled(cachePath))
-      bookStats = BookReadingStats::load(cachePath);
-    else {
-      cachePath.clear();
-      statsTitle = tr(STR_READING_STATS);
-    }
-    const RecentBook book{context.bookPath, context.bookTitle, {}, {}};
-    progress = RecentBookProgress::loadCachedEpubPercent(book);
   } else {
-    statsTitle = tr(STR_READING_STATS);
-    if (!context.activeReaderBook) context.bookTitle = statsTitle;
+    context.bookTitle = tr(STR_READING_STATS);
   }
-  auto statsActivity =
-      GlobalReadingStats::hasSyncedStats()
-          ? makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, statsTitle, cachePath, bookStats, progress,
-                                                 false, 0, global, GlobalReadingStats::loadAggregated(global))
-          : makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, statsTitle, cachePath, bookStats, progress,
-                                                 false, 0, global);
-  if (statsActivity && !cachePath.empty()) statsActivity->setSyncBookPath(context.bookPath);
-  context.readingStatsActivity = std::move(statsActivity);
   return context;
 }
 
 bool openFrontlightPanel(Activity& activity, GfxRenderer& renderer, MappedInputManager& mappedInput) {
-  FrontlightPanelContext context = buildFrontlightPanelContext(activity, renderer, mappedInput);
+  FrontlightPanelContext context = buildFrontlightPanelContext(activity);
   auto panel = makeUniqueNoThrow<FrontlightPanelActivity>(renderer, mappedInput, std::move(context));
   if (!panel) {
     LOG_ERR("ACT", "OOM opening frontlight panel");

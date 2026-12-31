@@ -565,6 +565,8 @@ void LibraryActivity::applyFilter() {
           cachePath = "/.crosspoint/epub_" + std::to_string(pathHash);
           if (!Storage.exists(cachePath.c_str())) {
             cachePath = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(path));
+            // Never opened: no folder, no stats to look for.
+            if (!Storage.exists(cachePath.c_str())) cachePath.clear();
           }
         }
       } else if (type == library::FileXtc) {
@@ -1101,20 +1103,26 @@ bool LibraryActivity::rowFinished(const int row) {
   const uint16_t ordinal = ordinalForRow(row);
   if (ordinal == UINT16_MAX || !index.readRecord(ordinal, record)) return false;
   std::string cachePath;
+  bool found = false;
   if (FsHelpers::hasEpubExtension(rowScratch.path)) {
     // The index holds the content key, so no book tail is read.
     uint64_t key = 0;
-    if (index.readContentKey(record, key) && key != 0) cachePath = "/.crossdink/epub_" + std::to_string(key);
+    if (index.readContentKey(record, key) && key != 0) {
+      cachePath = "/.crossdink/epub_" + std::to_string(key);
+      found = Storage.exists(cachePath.c_str());
+    }
     uint64_t pathHash = 0;
-    if ((cachePath.empty() || !Storage.exists(cachePath.c_str())) && index.readPathHash(record, pathHash)) {
+    if (!found && index.readPathHash(record, pathHash)) {
       cachePath = "/.crosspoint/epub_" + std::to_string(pathHash);
+      found = Storage.exists(cachePath.c_str());
     }
   } else if (FsHelpers::hasXtcExtension(rowScratch.path)) {
     std::string path;
     if (!index.readPath(record, path)) return false;
     cachePath = Xtc(path, "/.crossdink").getCachePath();
+    found = Storage.exists(cachePath.c_str());
   }
-  return !cachePath.empty() && Storage.exists(cachePath.c_str()) && BookReadingStats::load(cachePath).isCompleted;
+  return found && BookReadingStats::load(cachePath).isCompleted;
 }
 
 void LibraryActivity::fillRow(const int row, CachedRow& out) {

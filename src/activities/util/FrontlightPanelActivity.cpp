@@ -126,6 +126,10 @@ void FrontlightPanelActivity::onExit() {
   Activity::onExit();
 }
 
+void FrontlightPanelActivity::onCovered() {
+  if (context.sourceActivity) context.sourceActivity->onFrontlightPanelCovered();
+}
+
 void FrontlightPanelActivity::onExternalFrontlightChange() {
   brightness = Frontlight.brightness();
   warmth = Frontlight.warmth();
@@ -221,11 +225,15 @@ void FrontlightPanelActivity::close() {
   finish();
 }
 
+void FrontlightPanelActivity::prepareReadingStats() {
+  if (!context.showReadingStatsAction || !SETTINGS.shouldTrackReadingStats()) return;
+  if (context.readingStatsActivity || !context.buildReadingStats) return;
+  context.readingStatsActivity = context.buildReadingStats(context, renderer, mappedInput);
+}
+
 void FrontlightPanelActivity::openReadingStats() {
   if (!context.showReadingStatsAction || !SETTINGS.shouldTrackReadingStats()) return;
-  if (!context.readingStatsActivity && context.sourceActivity) {
-    context.readingStatsActivity = context.sourceActivity->createFrontlightReadingStatsActivity();
-  }
+  prepareReadingStats();
   if (!context.readingStatsActivity) return;
   startActivityForResult(std::move(context.readingStatsActivity), [this](const ActivityResult&) { close(); });
 }
@@ -370,12 +378,17 @@ void FrontlightPanelActivity::loop() {
     return;
   }
 
-  if (context.showReaderDetails) return;
+  if (!context.showReaderDetails) {
+    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Left},
+                                         [this] { adjustBrightness(-BRIGHTNESS_STEP); });
+    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Right},
+                                         [this] { adjustBrightness(BRIGHTNESS_STEP); });
+  }
 
-  buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Left},
-                                       [this] { adjustBrightness(-BRIGHTNESS_STEP); });
-  buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Right},
-                                       [this] { adjustBrightness(BRIGHTNESS_STEP); });
+  // The Stats screen's card reads wait for the first frame, and any touch goes first.
+  if (firstFrameDrawn.load(std::memory_order_acquire) && !std::exchange(readingStatsPrepared, true)) {
+    prepareReadingStats();
+  }
 }
 
 Rect FrontlightPanelActivity::homeButtonRect() const {
@@ -750,5 +763,7 @@ void FrontlightPanelActivity::render(RenderLock&&) {
   // The dialog is the topmost layer.
   if (optionPopup.isActive()) optionPopup.render(renderer);
 
+  // Before the blocking send: loop() on the other core reads the stats while the panel refreshes.
+  firstFrameDrawn.store(true, std::memory_order_release);
   renderer.displayBuffer();
 }

@@ -743,3 +743,31 @@ TEST_F(DailyReading, RangeSpansMonthsAndIncludesUnsavedTime) {
   EXPECT_EQ(seconds[26], 7200u);
   EXPECT_EQ(seconds[27], 42u);
 }
+TEST_F(DailyReading, SummaryReadsEachMonthOnce) {
+  const uint32_t today = dateDay(2026, 8) + 20;
+  for (uint32_t i = 0; i < 7; ++i) ASSERT_TRUE(write(today - i, {(i + 1) * 70, 0}));
+  uint32_t seconds;
+  faults.reads = 0;
+  ASSERT_TRUE(secondsFor(today, seconds));
+  const size_t monthReads = faults.reads;
+  faults.reads = 0;
+  const auto summary = summarize(today);
+  EXPECT_EQ(faults.reads, monthReads);
+  EXPECT_TRUE(summary.hasToday);
+  EXPECT_EQ(summary.todaySeconds, 70u);
+  EXPECT_TRUE(summary.hasSevenDayAverage);
+  EXPECT_EQ(summary.sevenDayAverageSeconds, 280u);
+}
+TEST_F(DailyReading, SummaryKeepsTodayWhenAnOlderMonthIsCorrupt) {
+  const uint32_t today = readingStatsDayIndex({2026, 9, 2});
+  ASSERT_TRUE(write(today, {60, 0}));
+  ASSERT_TRUE(write(today - 3, {70, 0}));
+  for (const char slot : {'a', 'b'}) {
+    const auto file = Storage.files.find(monthFile("2026-08", slot));
+    if (file != Storage.files.end() && file->second->bytes.size() > 20) file->second->bytes[20] ^= 1;
+  }
+  const auto summary = summarize(today);
+  EXPECT_TRUE(summary.hasToday);
+  EXPECT_EQ(summary.todaySeconds, 60u);
+  EXPECT_FALSE(summary.hasSevenDayAverage);
+}

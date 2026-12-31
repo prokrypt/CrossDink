@@ -453,9 +453,14 @@ Summary summarize(uint32_t today) {
   Summary summary;
   uint64_t total = 0;
   summary.hasSevenDayAverage = today + 1 >= days;
+  // One read per month; day by day when a month cannot be read, so the other days still count.
+  uint32_t range[days];
+  const bool ranged = today + 1 >= days && secondsForRange(today + 1 - days, range, days);
   for (uint32_t offset = 0; offset < days && offset <= today; ++offset) {
     uint32_t seconds = 0;
-    if (!secondsFor(today - offset, seconds)) {
+    if (ranged) {
+      seconds = range[days - 1 - offset];
+    } else if (!secondsFor(today - offset, seconds)) {
       LOG_ERR("DailyStats", "Cannot read daily counter for day %lu", static_cast<unsigned long>(today - offset));
       summary.hasSevenDayAverage = false;
       continue;

@@ -175,6 +175,8 @@ class Activity {
   virtual bool isEpubReaderActivity() const { return false; }
   virtual std::unique_ptr<Activity> createFrontlightReadingStatsActivity() { return {}; }
   virtual void onFrontlightPanelOpened() {}
+  // A screen opened from the light drawer covers it (RenderLock held).
+  virtual void onFrontlightPanelCovered() {}
   virtual void onFrontlightPanelClosed() { requestUpdate(); }
   // Readers with per-book overrides can temporarily restore their global
   // defaults around this write. Other activities persist normally.

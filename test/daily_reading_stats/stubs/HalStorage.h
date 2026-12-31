@@ -23,6 +23,7 @@ struct HostFaults {
   size_t readErrorAfter = 0;
   bool shortRead = false;
   size_t writes = 0;
+  size_t reads = 0;  // openFileForRead() calls
 };
 inline HostFaults faults;
 class HalFile : public Print {
@@ -131,6 +132,7 @@ class HalStorage {
     return openFileForRead(moduleName, path, file);
   }
   bool openFileForRead(const char*, const std::string& path, HalFile& file) {
+    ++faults.reads;
     if (faults.failReadPath == path) return false;
     const auto it = files.find(path);
     if (it == files.end()) return false;

@@ -13,6 +13,8 @@
 #include <limits>
 #include <string_view>
 
+#include "util/AnyFileIn.h"
+
 namespace {
 constexpr uint8_t LEGACY_VERSION = 2;
 constexpr uint8_t COUNT_U16_VERSION = 3;
@@ -877,10 +879,7 @@ bool BookmarkStore::rollbackRenameMigration(RenameMigration& migration) {
   return ok;
 }
 
-bool BookmarkStore::hasAnyBookmarks() {
-  if (!Storage.exists(BOOKMARKS_DIR)) return false;
-  return !Storage.listFiles(BOOKMARKS_DIR, 1).empty();
-}
+bool BookmarkStore::hasAnyBookmarks() { return anyFileIn("BKS", BOOKMARKS_DIR); }
 
 bool BookmarkStore::getAllBookmarkedBooks(std::vector<BookmarkedBookEntry>& out) {
   if (!Storage.exists(BOOKMARKS_DIR)) return true;
