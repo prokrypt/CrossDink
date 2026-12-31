@@ -169,7 +169,7 @@ std::string getRecentBookCachePath(const RecentBook& book) {
 }
 
 // The helpers below take the book's getRecentBookCachePath(): resolving it costs card lookups.
-BookReadingStats visibleRecentBookStats(const std::string& cachePath, BookReadingStats stats) {
+BookReadingStats visibleRecentBookStats(const std::string& cachePath, const BookReadingStats& stats) {
   if (!BookStatsTracking::isEnabled(cachePath)) {
     BookReadingStats paceOnly;
     paceOnly.setAverageForwardPageMillis(stats.averageForwardPageMillis());

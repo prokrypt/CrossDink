@@ -51,9 +51,17 @@ int main() {
   assert(feedback.showIfDue(renderer));
   feedback.showIndexing(renderer);
   assert(GUI.draws == 5 && renderer.clears == 1);
-  feedback.showIndexing(renderer);  // Indexing over Indexing keeps the old behavior.
+  BookLoadingFeedback reader = feedback;
+  reader.showIndexing(renderer);  // The loader's popup is still on the panel.
+  assert(GUI.draws == 5);
+  renderer.orientation = 1;
+  reader.showIndexing(renderer);  // The reader turned the screen.
   assert(GUI.draws == 6 && renderer.clears == 1);
+  reader.finish();  // A page replaced it.
+  reader.showIndexing(renderer);
+  assert(GUI.draws == 7);
+  reader.finish();
   renderer.available = false;
-  feedback.showIndexing(renderer);  // Never touch lent build scratch.
-  assert(GUI.draws == 6);
+  reader.showIndexing(renderer);  // Never touch lent build scratch.
+  assert(GUI.draws == 7);
 }

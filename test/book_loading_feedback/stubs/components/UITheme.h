@@ -5,3 +5,6 @@ struct TestTheme {
   void drawPopup(GfxRenderer&, const char*) { ++draws; }
 };
 extern TestTheme GUI;
+struct UITheme {
+  static void drawDeferredPopup(GfxRenderer& renderer, const char* message) { GUI.drawPopup(renderer, message); }
+};
