@@ -32,6 +32,7 @@
 #include <XteinkDetect.h>
 #endif
 #ifndef SIMULATOR
+#include <SleepMarker.h>
 #include <esp_flash.h>
 #include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
@@ -1894,6 +1895,7 @@ static void armBootGuard() {
 
 static void disarmBootGuard() {
 #ifndef SIMULATOR
+  SleepMarker::bootDone();
   if (bootGuard == nullptr) return;
   esp_timer_stop(bootGuard);
   esp_timer_delete(bootGuard);
@@ -2513,6 +2515,7 @@ void setup() {
   // handling never time-slices with a worker; the loop blocks or sleeps a tick
   // every pass, which is when they run.
   vTaskPrioritySet(nullptr, 2);
+  SleepMarker::wakeStarted();  // before the power latch: a dip there must find "waking"
 #endif
   BoardConfig::holdPowerRails();
   registerWifiStaTracking();
@@ -2583,8 +2586,16 @@ void setup() {
             flash ? (unsigned long)(flash->size >> 20) : 0UL);
   }
 #endif
-  LOG_INF("BOOT", "Reset diagnostic: reset=%d(%s) sleepWake=%d(%s)", static_cast<int>(rawResetReason),
-          resetReasonName(rawResetReason), static_cast<int>(rawWakeupCause), wakeupCauseName(rawWakeupCause));
+#ifdef SIMULATOR
+  const char* const sleepMarker = "";
+  const char* const sleepMarkerWrite = "";
+#else
+  const char* const sleepMarker = SleepMarker::bootDetail();
+  const char* const sleepMarkerWrite = SleepMarker::wakeWrite();
+#endif
+  LOG_INF("BOOT", "Reset diagnostic: reset=%d(%s) sleepWake=%d(%s)%s%s", static_cast<int>(rawResetReason),
+          resetReasonName(rawResetReason), static_cast<int>(rawWakeupCause), wakeupCauseName(rawWakeupCause),
+          sleepMarker, sleepMarkerWrite);
   PerfLog::logLastSleep();
 #ifndef SIMULATOR
   HalPowerManager::logLastSleepSteps();
