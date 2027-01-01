@@ -1216,10 +1216,19 @@ bool CrossPointSettings::loadFromFile() {
         return false;
       }
     }
+  } else {
+    applyNewReaderDefaults();
   }
 
   // No settings files at all -- check for standalone language.bin
   return migrateLanguageBinaryFile();
+}
+
+void CrossPointSettings::applyNewReaderDefaults() {
+  sleepScreen = COVER;
+  frontlightBrightness = 30;
+  frontlightTimeout = 3;               // 10 min
+  homeButtonDoubleTapAction = IGNORE;  // a set double tap delays every Home tap by homeDoubleTapMs
 }
 
 bool CrossPointSettings::migrateLanguageBinaryFile() {

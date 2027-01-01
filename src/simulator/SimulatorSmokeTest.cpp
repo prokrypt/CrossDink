@@ -608,6 +608,31 @@ class SimulatorSmokeTest {
       fail("Torn CrossDink settings.json did not fall back to its .bak copy");
     }
 
+    // New-reader defaults need a card with no settings file at all: a saved file keeps its
+    // choices, and a key it lacks loads as the member initializer.
+    const uint8_t savedSleepScreen = SETTINGS.sleepScreen;
+    const uint8_t savedBrightness = SETTINGS.frontlightBrightness;
+    const uint8_t savedLightTimeout = SETTINGS.frontlightTimeout;
+    const uint8_t savedHomeDoubleTap = SETTINGS.homeButtonDoubleTapAction;
+    if (!Storage.writeFile(crossDinkSettingsPath, crossDinkJson)) fail("Could not write the saved-settings fixture");
+    SETTINGS.sleepScreen = CrossPointSettings::DARK;
+    if (!SETTINGS.loadFromFile() || SETTINGS.sleepScreen != CrossPointSettings::DARK) {
+      fail("New-reader defaults changed a saved settings file");
+    }
+    for (const char* path : {crossDinkSettingsPath, CROSSDINK_SETTINGS_FILE_BAK, LEGACY_SETTINGS_FILE_JSON}) {
+      if (Storage.exists(path) && !Storage.remove(path)) fail("Could not clear settings for the new-reader test");
+    }
+    SETTINGS.loadFromFile();
+    if (SETTINGS.sleepScreen != CrossPointSettings::COVER || SETTINGS.frontlightBrightness != 30 ||
+        SETTINGS.getFrontlightTimeoutMs() != 10UL * 60UL * 1000UL ||
+        SETTINGS.homeButtonDoubleTapAction != CrossPointSettings::IGNORE) {
+      fail("A card without settings did not get the new-reader defaults");
+    }
+    SETTINGS.sleepScreen = savedSleepScreen;
+    SETTINGS.frontlightBrightness = savedBrightness;
+    SETTINGS.frontlightTimeout = savedLightTimeout;
+    SETTINGS.homeButtonDoubleTapAction = savedHomeDoubleTap;
+
     if (hadCrossDinkSettings) {
       if (!Storage.writeFile(crossDinkSettingsPath, savedCrossDinkSettings))
         fail("Could not restore CrossDink settings");

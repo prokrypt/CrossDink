@@ -1711,7 +1711,7 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
 
   const auto coverImageHref = bookMetadataCache->coreMetadata.coverItemHref;
   if (coverImageHref.empty()) {
-    LOG_ERR("EBP", "No known cover image");
+    LOG_DBG("EBP", "No known cover image");
     return false;
   }
 

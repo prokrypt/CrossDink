@@ -956,6 +956,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   static std::atomic<uint32_t> saves;
   bool loadFromBinaryFile();
   bool migrateLanguageBinaryFile();
+  // Defaults for a reader with no settings file yet. The member initializers are also what a
+  // missing key in a saved file loads as, so changing one would change saved settings.
+  void applyNewReaderDefaults();
 
  public:
   float getReaderLineCompression() const;
