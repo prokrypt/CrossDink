@@ -1,2 +1,0 @@
-Changed:
-Screens wait less for background reading. Font options and the font list open without a "Loading" message unless fonts really have to be read, and that reading now happens while the message appears; the same goes for "Looking up" in the dictionary. Leaving File Transfer, opening an OPDS catalog and staying connected to Wi-Fi no longer pause the reader to re-read plugins or the Library, and Sync, Nearby, OPDS and USB Drive skip preparing the font list they do not use.
