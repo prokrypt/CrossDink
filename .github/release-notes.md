@@ -1,4 +1,11 @@
-Happy new years!
+Happy New Year!
+
+## Warnings
+
+- **An unlocked device is highly recommended.** On a USB-locked device you cannot flash firmware over USB, so USB cannot help you recover if an update goes wrong.
+- **Only the X4 Pro is tested.** The X4 Classic and Sticky builds compile, but we have not run them on those devices.
+
+## About
 
 The first release of CrossDink, a fork of CrossInk for readers with the dual-core ESP32-S3. It has CrossInk's reader, fonts and stats, plus these changes since CrossInk 1.6.0.
 
@@ -39,8 +46,8 @@ Books are laid out again the first time you open them. All changes are in the [c
 | Device | File | Status |
 | --- | --- | --- |
 | Xteink X4 Pro | `firmware-x4-pro-v*.bin` | Main device; tested as a debug build of the same code |
-| Xteink X4 Classic | `firmware-x4-classic-v*.bin` | **Untested:** it builds, but we have not run it on this device |
-| Seeed Studio Sticky | `firmware-sticky-v*.bin` | **Untested:** it builds, but we have not run it on this device |
+| Xteink X4 Classic | `firmware-x4-classic-v*.bin` | **Untested** |
+| Seeed Studio Sticky | `firmware-sticky-v*.bin` | **Untested** |
 
 The Xteink X3 and X4 are not supported.
 
