@@ -448,6 +448,7 @@ First CrossDink release, for the Xteink X4 Pro, Xteink X4 Classic and Seeed Stud
 
 ### Fixed
 
+- Waking from sleep no longer lets go of the pin that keeps the reader powered on, not even for an instant. Before, a wake could briefly drop it, which may be why an X4 Pro once started from cold after hours asleep.
 - Password fields: while typing, the last character stays readable as a whole character, so an accented or non-Latin character no longer shows as a masked symbol plus a stray byte.
 - Settings > Reader > Font Download: installed font rows are no longer dimmed; they stay tappable to delete the font, as before.
 - Settings > About shows the display controller the firmware detected at startup (for example SSD2677 on a reTerminal Sticky with that panel) instead of the board profile's default name.
