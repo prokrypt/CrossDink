@@ -1,3 +1,5 @@
+Happy new years!
+
 The first release of CrossDink, a fork of CrossInk for readers with the dual-core ESP32-S3. It has CrossInk's reader, fonts and stats, plus these changes since CrossInk 1.6.0.
 
 ## Highlights
