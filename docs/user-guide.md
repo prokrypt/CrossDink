@@ -181,10 +181,10 @@ device model and build.
 #### 3.6.1 Display
 
 - **Sleep Screen**: Which sleep screen to display when the device sleeps:
-  - "Dark" (default) - The default dark CrossDink logo sleep screen
+  - "Dark" - The dark CrossDink logo sleep screen
   - "Light" - The same default sleep screen, on a white background
   - "Custom" - Custom images from the SD card; see [Sleep Screen](#37-sleep-screen) below for more information
-  - "Cover" - The book cover image (Note: this is experimental and may not work as expected)
+  - "Cover" (default on a new install) - The cover of the last opened book; "Dark" if there is no book or cover
   - "None" - A blank screen
   - "Cover + Custom" - The book cover image while actively reading, falls back to "Custom" behavior otherwise
   - "Page Overlay" - Uses an image to overlay on top of the current page. Best used with transparent `.png` files or black and white `.bmp` files.
@@ -663,10 +663,10 @@ The **Sleep Screen** setting controls what is displayed when the device goes to 
 
 | Mode               | Behavior                                                                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Dark** (default) | The CrossDink logo on a dark background.                                                                                                                |
+| **Dark**           | The CrossDink logo on a dark background.                                                                                                                |
 | **Light**          | The CrossDink logo on a white background.                                                                                                               |
 | **Custom**         | A custom image from the SD card (see below). Falls back to **Dark** if no custom image is found.                                                       |
-| **Cover**          | The cover of the currently open book. Falls back to **Dark** if no book is open.                                                                       |
+| **Cover**          | The cover of the last opened book. Falls back to **Dark** if there is no book or it has no cover.                                                      |
 | **Cover + Custom** | The cover of the currently open book, shown only while actively reading. Falls back to **Custom** behavior when not reading.                           |
 | **Page Overlay**   | Keeps the current reader page visible and draws a sleep wallpaper over it. If no wallpaper is available, the page remains visible while reading.       |
 | **Minimal**        | A compact sleep screen based on the Minimal home layout.                                                                                               |
