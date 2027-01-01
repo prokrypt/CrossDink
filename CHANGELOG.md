@@ -4,18 +4,6 @@ This changelog lists changes made in CrossDink. CrossDink started from CrossInk 
 
 ## [Unreleased]
 
-### Added
-- X4 Pro: after a power-on reset, the boot log says whether the power was lost asleep, waking or in use, and whether Power was held.
-
-### Changed
-- Books that use a font from the SD card open faster after the reader wakes from sleep, because the heading sizes are no longer read through in full each time.
-- Waking and starting are faster: the first screen loads while the panel powers up, menu fonts unpack in the background, and files that only exist after an old import, a Quick Resume sleep or an interrupted plugin install are no longer looked up before the first screen.
-- Books, Home and the reader menu open slightly sooner: all-time reading stats, synced stats and the dictionary list are now read from the card just after the first frame instead of before it.
-- Books open slightly sooner, with fewer card reads, a new chapter is laid out while the "Indexing" popup is still being drawn, and pages with already prepared pictures no longer wait for the previous screen refresh.
-
-### Fixed
-- The reader menu's dictionary list no longer comes up empty the second time the menu is opened in a book.
-
 ## [1.7.0] - 2027-01-01
 
 First CrossDink release, for the Xteink X4 Pro, Xteink X4 Classic and Seeed Studio Sticky. The X4 Classic and Sticky builds are untested on real devices. The changes below are since CrossInk 1.6.0; a reader that already runs a CrossDink 1.6.0 build gets this release with Settings > System > Check for Updates.
@@ -189,6 +177,7 @@ First CrossDink release, for the Xteink X4 Pro, Xteink X4 Classic and Seeed Stud
 - The web status API (`/api/status`) reports the device's eFuse security state (flash encryption, secure boot, JTAG, USB-Serial-JTAG, download mode) and whether it is locked against reflashing. Debug builds log the same line at boot and in the PSRAM log header.
 - Debug builds: the boot log names the exact panel controller (UC8179, SSD1677, ...), how it was detected, and the panel's VER/MTP product id and LUT version. Every PSRAM log grab (/api/psram-log, CMD:PSRAMLOG) starts with a header: device, serial, build, env, panel, uptime and heap.
 - X4 Pro (debug builds): remote command `SLEEPREBOOT` (USB serial `CMD:SLEEPREBOOT`, Wi-Fi `POST /api/cmd`, token required) runs Goodies > Sleep-reboot-log without a tap: 0.5 s after the reply, the real sleep path, then a restart instead of power-down, so the PSRAM log keeps the sleep and the Wi-Fi remote rejoins on its own.
+- X4 Pro: after a power-on reset, the boot log says whether the power was lost asleep, waking or in use, and whether Power was held.
 
 ### Changed
 
@@ -427,6 +416,12 @@ First CrossDink release, for the Xteink X4 Pro, Xteink X4 Classic and Seeed Stud
 - TTF fonts opened from memory get a second FreeType instance for background work on the second core, so later background layout and drawing do not wait for the screen's font lock. Fonts streamed from the SD card still use the screen's instance.
 - File Transfer and Calibre on a Wi-Fi network now idle in modem sleep and light sleep between transfers, and switch to full power from the first byte of a request or upload until 0.5 s after the last one. Log tail and status polls (`/api/psram-log`, `/api/status`) drop back as soon as they are answered, so a log watcher no longer keeps the device awake. Hotspot mode keeps the radio fully on.
 - The firmware is renamed CrossDink, with a new two-drop logo on the boot screen and web portal, and every remaining CrossInk name in code, build flags, scripts and docs is now CrossDink.
+- Less work runs before a screen shows: files only needed in rare cases are skipped, and reading stats, the dictionary list and menu fonts load after the first frame or beside it. Typical times on an X4 Pro, against the test build just before this change: restart to first screen 1.14 s (was 1.33 s), first open of a new book 2.16 s (2.21 s), reopening a book 0.37 s (0.41 s), reader menu 0.64 s (0.69 s), Library 1.31 s (1.40 s). Page turns and Settings take as long as before.
+- Opening a new book draws the "Indexing" message once instead of twice. When enough memory is free, which is often not so with Wi-Fi on, a chapter is laid out while that message appears.
+- Heading sizes of a font on the SD card are remembered through sleep instead of being read in full at every wake.
+- Settings: Font Options and the font list show "Loading" only when fonts really have to be read.
+- Cover Grid and theme pack Homes draw once instead of twice when they open.
+- Plugins are scanned again only after a plugin file changed, instead of every 30 seconds while the reader is online.
 
 #### Debug builds and development
 
@@ -718,6 +713,7 @@ First CrossDink release, for the Xteink X4 Pro, Xteink X4 Classic and Seeed Stud
 - Pictures: a JPEG whose decode was interrupted (turning on to the next picture page at once, or leaving the book while a picture was still being prepared) is no longer saved as a finished picture with a black lower part; it is prepared again the next time the page is shown. In the picture zoom viewer, a touch during a zoom step no longer leaves the picture blank at that zoom level, and no longer turns the next frame into a full flashing refresh. Pictures saved cut off by an earlier build stay that way until Delete Book Cache is used on that book.
 - User-made apps, from the pre-release check: an app can convert a picture up to 2,048 pixels high (the limit was 512, so a full-screen picture failed) and gets the whole picture instead of a square cut from its middle. A Home launcher shows a book's progress before the book has been opened on this reader, rounded as on Home. The Home Launcher list shows app titles, not folder names. App Failed stays on screen for a second. Holding an app's top-left corner leaves any app, not only a Home launcher.
 - From the pre-release check: settings are no longer written out again at every start and wake while the reader has no name; a web page load the browser cut off logs one error instead of one per piece; going to sleep before anything was read no longer logs a failed reading-stats backup; the user guide no longer lists progressive JPEGs as unsupported. A short message such as "App Failed" could vanish at once, about every other time, instead of staying for its second; it now always stays until its second is over or you touch or press something.
+- The reader menu's dictionary list no longer comes up empty the second time the menu is opened in a book.
 
 #### Debug builds and development
 
