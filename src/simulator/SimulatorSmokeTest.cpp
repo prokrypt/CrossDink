@@ -614,6 +614,7 @@ class SimulatorSmokeTest {
     const uint8_t savedBrightness = SETTINGS.frontlightBrightness;
     const uint8_t savedLightTimeout = SETTINGS.frontlightTimeout;
     const uint8_t savedHomeDoubleTap = SETTINGS.homeButtonDoubleTapAction;
+    if (!Storage.writeFile(crossDinkSettingsPath, crossDinkJson)) fail("Could not write the saved-settings fixture");
     SETTINGS.sleepScreen = CrossPointSettings::DARK;
     if (!SETTINGS.loadFromFile() || SETTINGS.sleepScreen != CrossPointSettings::DARK) {
       fail("New-reader defaults changed a saved settings file");
